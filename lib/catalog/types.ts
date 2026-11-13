@@ -354,6 +354,7 @@ export type {
     Curation,
     Implementation,
     MediaItem,
+    Organisation,
     Reference,
     Resources,
 } from '@/lib/catalog/schema'
@@ -366,6 +367,8 @@ export type {
  * id and version between row and fetched manifest and refuses on mismatch.
  */
 export interface CatalogSummary extends CatalogManifest {
+    /** Code of the organisation `maintainer` names, see {@link Organisation}. */
+    maintainerOrg?: string
     /**
      * Absent for local mock fixtures (which need no fetch), for tombstoned rows
      * whose historical pin data is deliberately not parsed, and for DESCRIBED
@@ -413,6 +416,8 @@ export interface AddonEntry {
     name: string
     description: string
     author: string
+    /** Code of the organisation `author` names. */
+    authorOrg?: string
     categories: string[]
     repository?: string
     iconUrl?: string
@@ -462,6 +467,7 @@ export interface RepoListIndex {
     addons: AddonEntry[]
     useCases: CatalogSummary[]
     dataStructures: CatalogSummary[]
+    organisations: Organisation[]
 }
 
 /** Freshness metadata for the "catalogue as of …" hint in the UI. */
