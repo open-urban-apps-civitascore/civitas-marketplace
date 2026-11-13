@@ -51,6 +51,10 @@ export interface ExportOptions {
     displayName: string
     description: string
     maintainer: string
+    /** Code of the organisation `maintainer` names. */
+    maintainerOrg?: string
+    /** New organisations for the catalogue's list, see `PackageManifest.organisations`. */
+    organisations?: Organisation[]
     license: string
     keywords: string[]
     /** The subject area, a segment of every identity the package gives. */
@@ -597,6 +601,8 @@ export function transformSnapshots(snapshots: InstanceSnapshot[], options: Expor
         description: options.description,
         version: options.version,
         maintainer: options.maintainer,
+        ...(options.maintainerOrg ? { maintainerOrg: options.maintainerOrg } : {}),
+        ...(options.organisations?.length ? { organisations: options.organisations } : {}),
         license: options.license,
         keywords: options.keywords,
         domain,
