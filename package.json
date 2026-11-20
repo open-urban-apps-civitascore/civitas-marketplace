@@ -15,10 +15,10 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^4.0.78",
-    "@ai-sdk/react": "^4.0.140",
+    "@ai-sdk/anthropic": "^4.0.106",
+    "@ai-sdk/react": "^4.0.181",
     "@radix-ui/react-select": "2.2.6",
-    "ai": "^7.0.137",
+    "ai": "^7.0.177",
     "clsx": "^2.1.1",
     "leaflet": "1.9.4",
     "lucide-react": "^1.28.0",
@@ -43,6 +43,7 @@
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5",
-    "vitest": "^4.1.11"
+    "vite": "^8.3.8",
+    "vitest": "^4.1.12"
   }
 }
