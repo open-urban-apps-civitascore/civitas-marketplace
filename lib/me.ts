@@ -1,3 +1,4 @@
+import { portalFetch } from '@/lib/portal/client'
 import { getAccessToken } from '@/lib/session'
 
 /**
@@ -9,10 +10,7 @@ export async function fetchMe(token?: string): Promise<unknown | undefined> {
     // Outside the try block: a missing session redirects by throwing. A route handler hands in the token it checked itself.
     const accessToken = token ?? (await getAccessToken())
     try {
-        const res = await fetch(`${process.env.API_BASE_URL}:${process.env.API_PORT}/v1/users/me`, {
-            headers: { Authorization: `Bearer ${accessToken}` },
-            cache: 'no-store',
-        })
+        const res = await portalFetch(accessToken, '/v1/users/me')
         return res.ok ? await res.json() : undefined
     } catch {
         return undefined

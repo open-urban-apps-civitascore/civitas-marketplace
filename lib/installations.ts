@@ -5,6 +5,7 @@ import {
     partitionInstallations,
     readAllInstallations,
 } from '@/lib/installation-list'
+import { portalFetch } from '@/lib/portal/client'
 import { getAccessToken } from '@/lib/session'
 
 interface InstallationRow {

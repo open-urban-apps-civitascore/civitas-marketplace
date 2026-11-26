@@ -1,3 +1,5 @@
+import { portalFetch } from '@/lib/portal/client'
+
 /**
  * The datapool a dataset belongs to, read from the dataset itself.
  *
@@ -55,13 +57,7 @@ export async function fetchDatasetOverview(
     accessToken: string,
 ): Promise<DatasetOverview | null> {
     try {
-        const res = await fetch(
-            `${process.env.API_BASE_URL}:${process.env.API_PORT}/v1/datasets/${encodeURIComponent(dataSetId)}`,
-            {
-                headers: { Authorization: `Bearer ${accessToken}` },
-                cache: 'no-store',
-            },
-        )
+        const res = await portalFetch(accessToken, `/v1/datasets/${encodeURIComponent(dataSetId)}`)
         if (!res.ok) return null
 
         const dataset: unknown = await res.json()

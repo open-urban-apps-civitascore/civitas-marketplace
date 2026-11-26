@@ -144,3 +144,16 @@ describe('simulator client', () => {
         await expect(switchSimulation('missing', true)).rejects.toThrow('No such simulation.')
     })
 })
+
+describe('the log line of a failed simulator call', () => {
+    afterEach(() => vi.restoreAllMocks())
+
+    it('names method, path and status, never the token', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ error: 'Broker weg' }, 502)))
+        await expect(switchSimulation('inst--stream', true)).rejects.toThrow('Broker weg')
+        const line = String(warn.mock.calls[0][0])
+        expect(line).toMatch(/^\[simulator\] POST \/simulations\/inst--stream\/switch_on → 502 \(\d+ ms\)$/)
+        expect(line).not.toContain('test-access-token')
+    })
+})

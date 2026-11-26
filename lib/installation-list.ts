@@ -1,14 +1,13 @@
+import { portalListAll, type PortalList } from '@/lib/portal/client'
+
+export type InstallationList<Row> = PortalList<Row>
+
 /**
  * Reads the installations of this instance (`GET /v1/use-cases`) completely.
  *
- * The platform answers in pages, and its default page holds 20 rows. A reader
- * that takes one page hides the older installations without a word. An
- * instance collects rows quickly, because an uninstalled installation stays in
- * the record. The catalogue badge and the page "Installiert" both read through
- * here, so that they cannot disagree about what is installed.
- *
- * No session import on purpose: the caller passes the token, and the module
- * stays testable without the framework.
+ * An instance collects rows quickly, because an uninstalled installation stays in the record, so
+ * one page would hide the older ones. The catalogue badge and the page "Installiert" both read
+ * through here, so that they cannot disagree about what is installed.
  */
 
 import { installedDataSets, type DataSetLine } from '@/lib/installation-dataset'

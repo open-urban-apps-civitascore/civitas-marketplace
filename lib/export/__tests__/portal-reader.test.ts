@@ -126,8 +126,8 @@ type Route = unknown | (() => Response)
 function instanceRoutes(structures: FakeStructure[] = STRUCTURES): Record<string, Route> {
     const routes: Record<string, Route> = {
         [`/v1/datasets/${DATASET}`]: { id: DATASET, name: 'Jungbaum-Bewässerung' },
-        [`/v1/datasets/${DATASET}/pipelines?size=100`]: { content: PIPELINES.map(({ id }) => ({ id, name: id })), last: true },
-        [`/v1/datasets/${DATASET}/datasinks?size=100`]: { content: SINKS, last: true },
+        [`/v1/datasets/${DATASET}/pipelines?size=200&page=0`]: { content: PIPELINES.map(({ id }) => ({ id, name: id })), last: true },
+        [`/v1/datasets/${DATASET}/datasinks?size=200&page=0`]: { content: SINKS, last: true },
         '/v1/datasources/src-kataster': {
             id: 'src-kataster',
             name: 'Jungbaumkataster-DB',
@@ -487,7 +487,7 @@ describe('readUseCase', () => {
 
     it('still fails when the pipelines cannot be read', async () => {
         const routes = instanceRoutes()
-        routes[`/v1/datasets/${DATASET}/pipelines?size=100`] = problem(500, 'Interner Fehler')
+        routes[`/v1/datasets/${DATASET}/pipelines?size=200&page=0`] = problem(500, 'Interner Fehler')
         fakePortal(routes)
         await expect(readUseCase('token', DATASET)).rejects.toBeInstanceOf(PortalReadError)
     })

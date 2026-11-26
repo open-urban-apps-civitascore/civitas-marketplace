@@ -5,6 +5,7 @@ import {
     clientFor,
     commitBefore,
     findMergeRequests,
+    getProject,
     HeldBranchError,
     openMergeRequest,
     parseProjectUrl,
@@ -434,5 +435,27 @@ describe('commitBefore', () => {
         expect(await commitBefore(client, 10, merged({ merge_commit_sha: 'merge' }))).toBe('base-before')
         expect(await commitBefore(client, 10, merged({ merge_commit_sha: null, squash_commit_sha: 'squash' }))).toBe('base-before-squash')
         expect(await commitBefore(client, 10, merged({}))).toBe('base-before-ff')
+    })
+})
+
+describe('the log line of a failed GitLab call', () => {
+    afterEach(() => vi.restoreAllMocks())
+
+    it('names method, address and status, never the token', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const fetchImpl = (async () => new Response('{}', { status: 500, statusText: 'Internal Server Error' })) as typeof fetch
+        const client = clientFor('https://gitlab.example/group/catalog', 'secret-bot-token', fetchImpl)
+        await expect(getProject(client, 'group/catalog')).rejects.toThrow()
+        expect(warn).toHaveBeenCalledTimes(1)
+        const line = String(warn.mock.calls[0][0])
+        expect(line).toMatch(/^\[gitlab\] GET https:\/\/gitlab\.example\/api\/v4\/projects\/group%2Fcatalog → 500 Internal Server Error \(\d+ ms\)$/)
+        expect(line).not.toContain('secret-bot-token')
+    })
+
+    it('is not written for a 404, which callers read as "not there"', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const fetchImpl = (async () => new Response('{}', { status: 404 })) as typeof fetch
+        await expect(getProject(clientFor('https://gitlab.example/group/gone', 'token', fetchImpl), 'group/gone')).rejects.toThrow()
+        expect(warn).not.toHaveBeenCalled()
     })
 })

@@ -11,6 +11,7 @@ import {
     summarizeInstallation,
     type InstallationReceipt,
 } from '@/lib/install-payload'
+import { portalFetch } from '@/lib/portal/client'
 import { getAccessToken, requireSession } from '@/lib/session'
 import { isSimulatorConfigured } from '@/lib/simulator/client'
 
