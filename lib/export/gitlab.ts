@@ -1,5 +1,7 @@
 // GitLab side of sharing. It only proposes, or withdraws the bot's own proposal: no code path merges.
 
+import 'server-only'
+
 import { sinceStart, startedOver } from '@/lib/export/declines'
 import { declineReasonOf, withdrawalMarkIn, withdrawalNoteIn, type DeclineReason } from '@/lib/export/merge-request-text'
 import { GitLabPausedError, throughGate } from '@/lib/gitlab-gate'

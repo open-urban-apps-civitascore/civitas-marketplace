@@ -1,3 +1,5 @@
+import 'server-only'
+
 import type { JWT } from 'next-auth/jwt'
 
 export function isTokenExpired(expiresAt?: number): boolean {

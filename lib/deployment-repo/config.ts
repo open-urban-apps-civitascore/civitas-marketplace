@@ -1,3 +1,5 @@
+import 'server-only'
+
 /**
  * Which deployment repository this marketplace proposes add-on installs to.
  *

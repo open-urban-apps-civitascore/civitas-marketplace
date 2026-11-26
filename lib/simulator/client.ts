@@ -1,3 +1,5 @@
+import 'server-only'
+
 import type { GeneratorSpec } from '@/lib/catalog/types'
 import { logFailedCall, messageOf, statusOf } from '@/lib/server-log'
 import { getAccessToken } from '@/lib/session'
