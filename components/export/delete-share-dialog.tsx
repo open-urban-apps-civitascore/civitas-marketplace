@@ -8,7 +8,7 @@ import { Modal } from '@/components/ui/modal'
 import { Notice, Pending, type NoticeTone } from '@/components/ui/notice'
 import { deleteShare, planShareDeletion } from '@/lib/export-actions'
 import type { InProgressItem } from '@/lib/export/in-progress-items'
-import { fileCount, type DeletionPlan, type DeletionScope } from '@/lib/export/share-deletion'
+import type { DeletionPlan, DeletionScope } from '@/lib/export/share-deletion'
 import { draftStartedOn, type ShareDraft } from '@/lib/export/share-drafts'
 import type { SharedPackageRow } from '@/lib/export/share-listing'
 
@@ -182,6 +182,8 @@ export function DiscardDraftDialog({
         </Frame>
     )
 }
+
+const fileCount = (count: number) => `${count} ${count === 1 ? 'Datei' : 'Dateien'}`
 
 /** A merge request by its number, as a link. */
 function MrLink({ close }: { close: { ref: string; url: string } }) {

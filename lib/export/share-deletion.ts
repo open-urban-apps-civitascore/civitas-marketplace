@@ -85,10 +85,6 @@ export interface DeletionWork {
 
 const ref = (mr: MergeRequestRef) => mergeRequestRef(mr.web_url) ?? `!${mr.iid}`
 
-export function fileCount(count: number): string {
-    return `${count} ${count === 1 ? 'Datei' : 'Dateien'}`
-}
-
 function fingerprintOf(plan: Omit<DeletionPlan, 'fingerprint' | 'byOther'>, detail: unknown): string {
     // The flags change the dialog's words, and the person confirmed those words.
     const words = [plan.scope ?? '', Boolean(plan.listed), Boolean(plan.takenOut), Boolean(plan.accepted)]

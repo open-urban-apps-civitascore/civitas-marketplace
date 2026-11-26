@@ -1,3 +1,5 @@
+import 'server-only'
+
 import { importZip, readDashboardDocument } from '@/lib/superset/bundle'
 import { bindToInstallation, datasetSchema, type InstallationBinding } from '@/lib/superset/rebind'
 

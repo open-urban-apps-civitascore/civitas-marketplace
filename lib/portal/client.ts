@@ -1,3 +1,5 @@
+import 'server-only'
+
 import { logFailedCall, messageOf, statusOf } from '@/lib/server-log'
 
 /**

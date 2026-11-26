@@ -1,3 +1,5 @@
+import 'server-only'
+
 import type { AddonPackage } from '@/lib/package-file'
 import type { DeploymentRepoConfig } from './config'
 
