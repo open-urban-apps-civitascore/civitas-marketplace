@@ -1,6 +1,7 @@
 import { describeDatapoolCreateFailure, type FailureDescription } from '@/lib/install-payload'
 import { fetchMe } from '@/lib/me'
 import { hasTenantPermission } from '@/lib/permissions'
+import { PORTAL_MAX_PAGES, PORTAL_PAGE_SIZE, portalFetch, portalListAll } from '@/lib/portal/client'
 import { getAccessToken } from '@/lib/session'
 
 export interface DatapoolOption {
@@ -35,27 +36,19 @@ export async function fetchDatapools(): Promise<DatapoolListing> {
     const accessToken = await getAccessToken()
 
     try {
-        // One large page: the default is 20, and a pool that silently drops out of the list
-        // after the 20th would be a pool nobody can install into.
-        const res = await fetch(
-            `${process.env.API_BASE_URL}:${process.env.API_PORT}/v1/datapools?size=200`,
-            {
-                headers: { Authorization: `Bearer ${accessToken}` },
-                cache: 'no-store',
-            },
-        )
-        if (!res.ok) {
+        // Every page: a pool that silently drops out of the list would be a pool nobody can install into.
+        const list = await portalListAll<unknown>(accessToken, '/v1/datapools')
+        if (!list.ok) {
             return {
                 pools: [],
                 problem:
-                    res.status === 403
+                    list.status === 403
                         ? 'Ihrer Rolle fehlt das Leserecht auf Datenpools (DATAPOOL_READ).'
-                        : `Das Portal-Backend antwortet auf die Datenpool-Abfrage mit ${res.status}.`,
+                        : `Das Portal-Backend antwortet auf die Datenpool-Abfrage mit ${list.status}.`,
             }
         }
 
-        const page = (await res.json()) as { content?: unknown[] }
-        const pools = (page.content ?? []).flatMap((row): DatapoolOption[] => {
+        const pools = list.rows.flatMap((row): DatapoolOption[] => {
             if (!isRecord(row) || typeof row.id !== 'string') return []
             return [
                 {
@@ -67,7 +60,12 @@ export async function fetchDatapools(): Promise<DatapoolListing> {
                 },
             ]
         })
-        return { pools: pools.sort((a, b) => a.name.localeCompare(b.name, 'de')) }
+        return {
+            pools: pools.sort((a, b) => a.name.localeCompare(b.name, 'de')),
+            ...(list.isComplete
+                ? {}
+                : { problem: `Mehr als ${PORTAL_MAX_PAGES * PORTAL_PAGE_SIZE} Datenpools: Die Liste ist nicht vollständig.` }),
+        }
     } catch {
         return { pools: [], problem: 'Das Portal-Backend ist nicht erreichbar.' }
     }
@@ -99,12 +97,7 @@ export async function createDatapool(name: string, description: string): Promise
 
     let res: Response
     try {
-        res = await fetch(`${process.env.API_BASE_URL}:${process.env.API_PORT}/v1/datapools`, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name, description }),
-            cache: 'no-store',
-        })
+        res = await portalFetch(accessToken, '/v1/datapools', { method: 'POST', body: { name, description } })
     } catch {
         return {
             ok: false,
@@ -142,14 +135,7 @@ export async function createDatapool(name: string, description: string): Promise
 export async function deleteDatapool(id: string): Promise<boolean> {
     const accessToken = await getAccessToken()
     try {
-        const res = await fetch(
-            `${process.env.API_BASE_URL}:${process.env.API_PORT}/v1/datapools/${encodeURIComponent(id)}`,
-            {
-                method: 'DELETE',
-                headers: { Authorization: `Bearer ${accessToken}` },
-                cache: 'no-store',
-            },
-        )
+        const res = await portalFetch(accessToken, `/v1/datapools/${encodeURIComponent(id)}`, { method: 'DELETE' })
         return res.ok || res.status === 404
     } catch {
         return false

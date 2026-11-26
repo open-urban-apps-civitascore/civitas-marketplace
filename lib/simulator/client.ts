@@ -1,4 +1,5 @@
 import type { GeneratorSpec } from '@/lib/catalog/types'
+import { logFailedCall, messageOf, statusOf } from '@/lib/server-log'
 import { getAccessToken } from '@/lib/session'
 
 /**
@@ -103,8 +104,10 @@ async function simulatorRequest(path: string, init: RequestInit = {}): Promise<R
     if (!base) throw new SimulatorError('SIMULATOR_API_URL is not configured', 0)
 
     const accessToken = await getAccessToken()
+    const method = init.method ?? 'GET'
+    const startedAt = Date.now()
 
-    return fetch(`${base}${path}`, {
+    const response = await fetch(`${base}${path}`, {
         ...init,
         headers: {
             ...((init.headers as Record<string, string> | undefined) ?? {}),
@@ -113,11 +116,17 @@ async function simulatorRequest(path: string, init: RequestInit = {}): Promise<R
         cache: 'no-store',
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     }).catch((error) => {
+        logFailedCall('simulator', method, path, messageOf(error), startedAt)
         throw new SimulatorError(
             `Simulator nicht erreichbar: ${error instanceof Error ? error.message : String(error)}`,
             0,
         )
     })
+    // A 404 is an answer the callers expect: the simulation is not there.
+    if (!response.ok && response.status !== 404) {
+        logFailedCall('simulator', method, path, statusOf(response), startedAt)
+    }
+    return response
 }
 
 async function rejectionOf(response: Response): Promise<SimulatorError> {

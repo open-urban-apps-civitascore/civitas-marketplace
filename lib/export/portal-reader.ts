@@ -1,5 +1,13 @@
 import type { ExportInstallation } from '@/lib/export/sources'
 import { isCoreUrn, logicalUrn } from '@/lib/export/urn'
+import {
+    PORTAL_MAX_PAGES,
+    PORTAL_PAGE_SIZE,
+    portalFetch,
+    portalListAll,
+    PortalUnreachableError,
+    problemDetail,
+} from '@/lib/portal/client'
 
 /**
  * Reads one dataset and everything hanging off it from the portal-backend —
@@ -130,47 +138,40 @@ export interface InstanceSnapshot {
     warnings: string[]
 }
 
-function apiBase(): string {
-    return `${process.env.API_BASE_URL}:${process.env.API_PORT}`
+/** No answer reads as PortalReadError too: the reader's callers handle that one type. */
+async function reach<T>(read: () => Promise<T>): Promise<T> {
+    try {
+        return await read()
+    } catch (error) {
+        if (error instanceof PortalUnreachableError) throw new PortalReadError(`Portal-Backend nicht erreichbar: ${error.message}`, 0)
+        throw error
+    }
 }
 
 async function getJson<T>(accessToken: string, path: string): Promise<T | undefined> {
-    const response = await fetch(`${apiBase()}${path}`, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-        cache: 'no-store',
-    }).catch((error) => {
-        throw new PortalReadError(`Portal-Backend nicht erreichbar: ${String(error)}`, 0)
-    })
+    const response = await reach(() => portalFetch(accessToken, path))
     if (response.status === 404) return undefined
     if (!response.ok) {
-        const problem = (await response.json().catch(() => null)) as { detail?: string } | null
-        throw new PortalReadError(
-            problem?.detail ?? `${path}: ${response.status} ${response.statusText}`,
-            response.status,
-        )
+        const detail = await problemDetail(response)
+        throw new PortalReadError(detail ?? `${path}: ${response.status} ${response.statusText}`, response.status)
     }
     return (await response.json()) as T
-}
-
-interface Page<T> {
-    content?: T[]
-    last?: boolean
-    totalPages?: number
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value)
 
+/** Every row of a list; one the platform answers with 404 is empty. */
 async function listPages<T>(accessToken: string, path: string): Promise<T[]> {
-    const rows: T[] = []
-    for (let page = 0; ; page++) {
-        const result = await getJson<Page<T>>(accessToken, `${path}?size=200&page=${page}`)
-        const content = result?.content ?? []
-        rows.push(...content)
-        if (!content.length || result?.last === true || (result?.totalPages !== undefined
-            ? page + 1 >= result.totalPages : result?.last === undefined)) break
+    const list = await reach(() => portalListAll<T>(accessToken, path))
+    if (!list.ok) {
+        if (list.status === 404) return []
+        throw new PortalReadError(list.detail ?? `${path}: ${list.status} ${list.statusText}`, list.status)
     }
-    return rows
+    if (!list.isComplete) {
+        throw new PortalReadError(`${path}: mehr als ${PORTAL_MAX_PAGES * PORTAL_PAGE_SIZE} Einträge, nicht vollständig lesbar`, 0)
+    }
+    return list.rows
 }
 
 export async function listExportInstallations(accessToken: string): Promise<ExportInstallation[]> {
@@ -414,12 +415,9 @@ export async function readUseCase(accessToken: string, datasetId: string): Promi
     if (!dataset) throw new PortalReadError(`Datensatz ${datasetId} nicht gefunden`, 404)
 
     // Pipelines: the list carries summaries, the full model comes per pipeline.
-    const pipelinePage = await getJson<Page<Record<string, unknown>>>(
-        accessToken,
-        `/v1/datasets/${datasetId}/pipelines?size=100`,
-    )
+    const pipelineSummaries = await listPages<Record<string, unknown>>(accessToken, `/v1/datasets/${datasetId}/pipelines`)
     const pipelines: SnapshotPipeline[] = []
-    for (const summary of pipelinePage?.content ?? []) {
+    for (const summary of pipelineSummaries) {
         const dto = await getJson<Record<string, unknown>>(
             accessToken,
             `/v1/datasets/${datasetId}/pipelines/${summary.id}`,
@@ -445,11 +443,8 @@ export async function readUseCase(accessToken: string, datasetId: string): Promi
     // Connectors that name their structure only by URN; they get their version once the search has found it.
     const byElement: { connector: { structureVersionId?: string }; ref: string; where: string }[] = []
 
-    const sinkPage = await getJson<Page<Record<string, unknown>>>(
-        accessToken,
-        `/v1/datasets/${datasetId}/datasinks?size=100`,
-    )
-    const sinks: SnapshotSink[] = (sinkPage?.content ?? []).map((dto, index) => {
+    const sinkRows = await listPages<Record<string, unknown>>(accessToken, `/v1/datasets/${datasetId}/datasinks`)
+    const sinks: SnapshotSink[] = sinkRows.map((dto, index) => {
         const configuration = isRecord(dto.configuration) ? dto.configuration : {}
         const summary = versionSummary(configuration.dataStructureVersion)
         if (summary) wantedVersions.set(summary.versionId, summary.dataStructureId)

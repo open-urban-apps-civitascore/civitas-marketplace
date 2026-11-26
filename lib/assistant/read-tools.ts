@@ -4,6 +4,7 @@ import { fetchDatasetOverview } from '@/lib/datapool-of-dataset'
 import { fetchDatapools } from '@/lib/datapools'
 import { partitionInstallations, readAllInstallations } from '@/lib/installation-list'
 import type { InstallationReceipt } from '@/lib/install-payload'
+import { portalListAll } from '@/lib/portal/client'
 import { getAccessToken } from '@/lib/session'
 
 /**
@@ -99,17 +100,12 @@ function describeEntry(entry: CatalogEntry): string {
     return lines.join('\n')
 }
 
-/** Rows of a paged portal list, reduced to name, status and description. */
+/** Every row of a paged portal list, reduced to name, status and description. */
 async function readPortalList(path: string, what: string): Promise<string> {
-    const response = await fetch(`${process.env.API_BASE_URL}:${process.env.API_PORT}${path}`, {
-        headers: { Authorization: `Bearer ${await getAccessToken()}` },
-        cache: 'no-store',
-    })
-    if (!response.ok) return `${what} nicht lesbar: ${response.status} ${response.statusText}`
-    const body = (await response.json()) as { content?: unknown[] } | unknown[]
-    const rows = Array.isArray(body) ? body : (body.content ?? [])
-    if (rows.length === 0) return `Keine ${what} sichtbar.`
-    return rows
+    const list = await portalListAll<unknown>(await getAccessToken(), path)
+    if (!list.ok) return `${what} nicht lesbar: ${list.status} ${list.statusText}`
+    if (list.rows.length === 0) return `Keine ${what} sichtbar.`
+    return list.rows
         .filter(isRecord)
         .map((row) => {
             const status = Object.entries(row).find(([key, value]) => /status/i.test(key) && typeof value === 'string')
@@ -183,12 +179,12 @@ export const READ_TOOLS: ReadTool[] = [
         name: 'datensaetze_auflisten',
         description: 'Listet die Datensätze dieser Instanz mit Status (Entwurf, freigegeben …), auch die von Hand angelegten.',
         input_schema: { type: 'object', properties: {} },
-        run: () => readPortalList('/v1/datasets?size=200', 'Datensätze'),
+        run: () => readPortalList('/v1/datasets', 'Datensätze'),
     },
     {
         name: 'datenstrukturen_der_instanz',
         description: 'Listet die Datenstrukturen, die es in dieser Instanz schon gibt, auch die von Hand angelegten. Nützlich, bevor eine neue vorgeschlagen wird.',
         input_schema: { type: 'object', properties: {} },
-        run: () => readPortalList('/v1/datastructures?size=200', 'Datenstrukturen'),
+        run: () => readPortalList('/v1/datastructures', 'Datenstrukturen'),
     },
 ]

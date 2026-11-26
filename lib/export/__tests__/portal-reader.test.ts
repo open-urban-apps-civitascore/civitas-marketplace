@@ -125,8 +125,8 @@ type Route = unknown | (() => Response)
 function instanceRoutes(structures: FakeStructure[] = STRUCTURES): Record<string, Route> {
     const routes: Record<string, Route> = {
         [`/v1/datasets/${DATASET}`]: { id: DATASET, name: 'Jungbaum-Bewässerung' },
-        [`/v1/datasets/${DATASET}/pipelines?size=100`]: { content: PIPELINES.map(({ id }) => ({ id, name: id })), last: true },
-        [`/v1/datasets/${DATASET}/datasinks?size=100`]: { content: SINKS, last: true },
+        [`/v1/datasets/${DATASET}/pipelines?size=200&page=0`]: { content: PIPELINES.map(({ id }) => ({ id, name: id })), last: true },
+        [`/v1/datasets/${DATASET}/datasinks?size=200&page=0`]: { content: SINKS, last: true },
         '/v1/datasources/src-kataster': {
             id: 'src-kataster',
             name: 'Jungbaumkataster-DB',
@@ -291,7 +291,7 @@ describe('readUseCase', () => {
     it('warns about an element URN no structure of the instance pins', async () => {
         const routes = instanceRoutes()
         const unknown = structure('gibtesnicht')
-        routes[`/v1/datasets/${DATASET}/datasinks?size=100`] = {
+        routes[`/v1/datasets/${DATASET}/datasinks?size=200&page=0`] = {
             content: SINKS.map((sink) =>
                 sink.id === 'sink-frost-baeume' ? { ...sink, configuration: { element: unknown, port: 'ThingTree' } } : sink,
             ),
@@ -311,7 +311,7 @@ describe('readUseCase', () => {
         const nameless = { ...(routes[`/v1/datasets/${DATASET}/pipelines/p-feuchte-import`] as Record<string, unknown>) }
         delete nameless.name
         routes[`/v1/datasets/${DATASET}/pipelines/p-feuchte-import`] = nameless
-        routes[`/v1/datasets/${DATASET}/datasinks?size=100`] = {
+        routes[`/v1/datasets/${DATASET}/datasinks?size=200&page=0`] = {
             content: SINKS.map((sink) =>
                 // Without a name, a table name still names a sink; without both, nothing does.
                 sink.id === 'sink-jungbaeume' ? { ...sink, name: '' }
@@ -354,7 +354,7 @@ describe('readUseCase', () => {
 
     it('still fails when the pipelines cannot be read', async () => {
         const routes = instanceRoutes()
-        routes[`/v1/datasets/${DATASET}/pipelines?size=100`] = problem(500, 'Interner Fehler')
+        routes[`/v1/datasets/${DATASET}/pipelines?size=200&page=0`] = problem(500, 'Interner Fehler')
         fakePortal(routes)
         await expect(readUseCase('token', DATASET)).rejects.toBeInstanceOf(PortalReadError)
     })

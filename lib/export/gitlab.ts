@@ -3,6 +3,7 @@
 import { sinceStart, startedOver } from '@/lib/export/declines'
 import { declineReasonOf, withdrawalMarkIn, withdrawalNoteIn, type DeclineReason } from '@/lib/export/merge-request-text'
 import { GitLabPausedError, throughGate } from '@/lib/gitlab-gate'
+import { logFailedCall, statusOf } from '@/lib/server-log'
 
 export class GitLabError extends Error {
     constructor(
@@ -184,6 +185,7 @@ async function gl<T>(
     const doFetch = client.fetchImpl ?? fetch
     const method = init?.method ?? 'GET'
     const url = `${client.apiBase}${path}`
+    const startedAt = Date.now()
     let response: Response
     try {
         response = await throughGate(url, { token: true, acting: client.acting || method !== 'GET' }, () =>
@@ -199,12 +201,16 @@ async function gl<T>(
             }),
         )
     } catch (cause) {
-        throw failure(client, cause)
+        const error = failure(client, cause)
+        // The gate logs its own pause.
+        if (!(cause instanceof GitLabPausedError)) logFailedCall('gitlab', method, url, error.message, startedAt)
+        throw error
     }
     if (response.status === 404) {
         throw new GitLabError(`nicht gefunden: ${path}`, 404)
     }
     if (!response.ok) {
+        logFailedCall('gitlab', method, url, statusOf(response), startedAt)
         const problem = (await response.json().catch(() => null)) as
             | { message?: unknown; error?: string }
             | null

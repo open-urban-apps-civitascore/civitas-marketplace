@@ -28,6 +28,7 @@ import {
 } from '@/lib/install-payload'
 import { fetchInstalledDashboards } from '@/lib/installed-dashboards'
 import { fetchInstallationFacts, type InstallationFacts } from '@/lib/installations'
+import { portalFetch } from '@/lib/portal/client'
 import { datasetHref } from '@/lib/portal-links'
 import { getAccessToken, requireSession } from '@/lib/session'
 import {
@@ -266,14 +267,7 @@ async function releaseInstalledDataset(
     for (const step of ['stage', 'release'] as const) {
         let response: Response
         try {
-            response = await fetch(
-                `${process.env.API_BASE_URL}:${process.env.API_PORT}/v1/datasets/${encodeURIComponent(dataSetId)}/${step}`,
-                {
-                    method: 'POST',
-                    headers: { Authorization: `Bearer ${accessToken}` },
-                    cache: 'no-store',
-                },
-            )
+            response = await portalFetch(accessToken, `/v1/datasets/${encodeURIComponent(dataSetId)}/${step}`, { method: 'POST' })
         } catch (error) {
             return {
                 started: false,
@@ -560,18 +554,7 @@ type PostResult = { ok: true; response: Response } | { ok: false; failure: Insta
 async function postInstallation(body: InstallationRequest): Promise<PostResult> {
     const accessToken = await getAccessToken()
 
-    const response = await fetch(
-        `${process.env.API_BASE_URL}:${process.env.API_PORT}/v1/installations`,
-        {
-            method: 'POST',
-            headers: {
-                Authorization: `Bearer ${accessToken}`,
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify(body),
-            cache: 'no-store',
-        },
-    )
+    const response = await portalFetch(accessToken, '/v1/installations', { method: 'POST', body })
 
     if (response.status === 201) return { ok: true, response }
 
@@ -610,14 +593,7 @@ export async function uninstallInstallation(
     // Read before the DELETE: the Superset cleanup needs the package (for the
     // dashboard slug) and the dataset (for the schema).
     const installation = await fetchInstallationFacts(installationId, accessToken)
-    const response = await fetch(
-        `${process.env.API_BASE_URL}:${process.env.API_PORT}/v1/installations/${encodeURIComponent(installationId)}`,
-        {
-            method: 'DELETE',
-            headers: { Authorization: `Bearer ${accessToken}` },
-            cache: 'no-store',
-        },
-    )
+    const response = await portalFetch(accessToken, `/v1/installations/${encodeURIComponent(installationId)}`, { method: 'DELETE' })
 
     if (response.status === 204) {
         const cleanup = await removeDemoStreams(installationId)

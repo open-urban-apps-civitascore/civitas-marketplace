@@ -4,6 +4,7 @@ import {
     partitionInstallations,
     readAllInstallations,
 } from '@/lib/installation-list'
+import { portalFetch } from '@/lib/portal/client'
 import { getAccessToken } from '@/lib/session'
 
 interface InstallationRow {
@@ -133,10 +134,7 @@ export async function fetchInstallation(installationId: string): Promise<Install
     const accessToken = await getAccessToken()
 
     try {
-        const res = await fetch(
-            `${process.env.API_BASE_URL}:${process.env.API_PORT}/v1/installations/${encodeURIComponent(installationId)}`,
-            { headers: { Authorization: `Bearer ${accessToken}` }, cache: 'no-store' },
-        )
+        const res = await portalFetch(accessToken, `/v1/installations/${encodeURIComponent(installationId)}`)
         if (!res.ok) return null
         return (await res.json()) as InstallationReceipt
     } catch {

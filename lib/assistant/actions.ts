@@ -13,6 +13,7 @@ import {
     type InstallationRequest,
     type InstallationReceipt,
 } from '@/lib/install-payload'
+import { portalFetch } from '@/lib/portal/client'
 import { getAccessToken, requireSession } from '@/lib/session'
 import { isSimulatorConfigured } from '@/lib/simulator/client'
 
@@ -62,15 +63,7 @@ export async function installProposal(raw: unknown): Promise<InstallResult> {
         return { status: 'error', detail: `Paket nicht installierbar: ${error.message}`, httpStatus: 0 }
     }
 
-    const response = await fetch(`${process.env.API_BASE_URL}:${process.env.API_PORT}/v1/installations`, {
-        method: 'POST',
-        headers: {
-            Authorization: `Bearer ${await getAccessToken()}`,
-            'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(request),
-        cache: 'no-store',
-    })
+    const response = await portalFetch(await getAccessToken(), '/v1/installations', { method: 'POST', body: request })
     if (response.status !== 201) {
         const failure = describeInstallFailure(
             response.status,
