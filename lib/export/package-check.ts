@@ -10,6 +10,7 @@
  */
 
 import { assembleCatalogEntry, CatalogIntegrityError, parsePackageManifest } from '@/lib/catalog/assemble'
+import { isRecord } from '@/lib/guards'
 
 const CORE = 'core-ir'
 const MEMBER_KINDS = [
@@ -41,9 +42,6 @@ const FROST_PORTS = Object.keys(FROST_PORT_STRUCTURES)
 /** A FROST sink's document: the connector envelope plus the only two settings the platform accepts. */
 const FROST_SINK_KEYS = new Set(['$schema', 'id', 'title', 'description', 'connectionType', 'port', 'element'])
 const PLATFORM_FROST_STRUCTURES = new Set(Object.values(FROST_PORT_STRUCTURES))
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const nonEmptyString = (value: unknown): value is string => typeof value === 'string' && value.length > 0
 

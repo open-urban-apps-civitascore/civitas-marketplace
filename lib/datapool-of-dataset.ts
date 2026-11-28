@@ -1,4 +1,5 @@
 import { portalFetch } from '@/lib/portal/client'
+import { isRecord } from '@/lib/guards'
 
 /**
  * The datapool a dataset belongs to, read from the dataset itself.
@@ -16,10 +17,6 @@ import { portalFetch } from '@/lib/portal/client'
 export interface DatapoolRef {
     id: string
     name: string
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /** What the pages of an installed use case read from its dataset. */

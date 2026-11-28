@@ -17,6 +17,7 @@ import {
     logicalUrn,
     parseCoreUrn,
 } from '@/lib/export/urn'
+import { isRecord } from '@/lib/guards'
 
 /**
  * The portal caps every description at this length: `MAX_DESCRIPTION_LENGTH` in its
@@ -282,10 +283,6 @@ const REFERENCED_KIND_LABELS: Record<ReferencedKind, string> = {
     datasource: 'Datenquelle',
     mapping: 'Mapping',
     datasink: 'Datensenke',
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function packageMember(

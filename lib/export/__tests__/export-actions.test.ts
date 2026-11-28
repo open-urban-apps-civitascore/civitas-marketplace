@@ -213,3 +213,60 @@ describe('demo data drafted from the structure', () => {
         expect(await adjustDemoInSimulator('local', 'gone')).toEqual({ error: 'Nicht im Simulator angelegt: die Datenquelle gehört nicht (mehr) zu diesem Datensatz.' })
     })
 })
+
+describe("the share form's checks, before anything is read or written", () => {
+    // Every field valid; a case changes one. The short name and version end up in GitLab branch names and paths.
+    const VALID: Record<string, string> = {
+        datasetId: 'local', publisher: 'stadt', slug: 'baeume', version: '1.0.0', domain: 'environment', displayName: 'Bäume',
+        description: 'Stadtbäume', maintainer: 'Stadt', license: 'EUPL-1.2', catalogMetadata: '{}', intent: 'bundle',
+    }
+    function formWith(changes: Record<string, string>) {
+        const data = new FormData()
+        for (const [key, value] of Object.entries({ ...VALID, ...changes })) data.set(key, value)
+        return data
+    }
+    const ids = (count: number, length = 8) => JSON.stringify(Array.from({ length: count }, (_, index) => String(index).padStart(length, 'x')))
+
+    it.each([
+        ['no dataset', { datasetId: ' ' }, 'Bitte einen Datensatz auswählen.'],
+        ['a one-letter publisher code', { publisher: 'x' }, 'Herausgeber-Kürzel: 2 bis 40 Kleinbuchstaben oder Ziffern.'],
+        ['a publisher code with a hyphen', { publisher: 'stadt-koeln' }, 'Herausgeber-Kürzel: 2 bis 40 Kleinbuchstaben oder Ziffern.'],
+        ['a short name starting with a hyphen', { slug: '-baeume' }, 'Kurzname: 2 bis 60 Kleinbuchstaben, Ziffern oder Bindestriche, nicht am Anfang oder Ende.'],
+        ['a short name that climbs out of its folder', { slug: '../evil' }, 'Kurzname: 2 bis 60 Kleinbuchstaben, Ziffern oder Bindestriche, nicht am Anfang oder Ende.'],
+        ['a version with two numbers', { version: '1.0' }, 'Version bitte als drei Zahlen mit Punkt, zum Beispiel 1.0.0.'],
+        ['a version that carries a path', { version: '1.0.0/../x' }, 'Version bitte als drei Zahlen mit Punkt, zum Beispiel 1.0.0.'],
+        ['a subject area with spaces', { domain: 'umwelt & klima' }, 'Fachgebiet: 2 bis 40 Kleinbuchstaben oder Ziffern.'],
+        ['no catalogue name', { displayName: '' }, 'Name im Katalog fehlt.'],
+        ['a blank description', { description: '   ' }, 'Kurzbeschreibung fehlt.'],
+        ['no publisher', { maintainer: '' }, 'Herausgeber fehlt.'],
+        ['an invalid organisation code', { maintainerOrg: 'stadt köln' }, 'Herausgeber: das Kürzel der Organisation ist ungültig.'],
+        ['unreadable organisation proposals', { organisations: 'kein json' }, 'Neue Organisation: die Angaben sind ungültig - bitte die Seite neu laden.'],
+        ['a demo list that is no JSON', { demoStreams: 'kein json' }, 'Demo-Daten: ungültige Auswahl.'],
+        ['a demo list that is no list', { demoStreams: '{"a":1}' }, 'Demo-Daten: ungültige Auswahl.'],
+        ['an empty demo id among valid ones', { demoStreams: '["feed-1",""]' }, 'Demo-Daten: ungültige Auswahl.'],
+        ['more than 200 demo ids', { demoStreams: ids(201) }, 'Demo-Daten: ungültige Auswahl.'],
+        ['a demo id over 300 characters', { demoStreams: ids(1, 301) }, 'Demo-Daten: ungültige Auswahl.'],
+    ] as const)('refuses %s', async (_label, changes, detail) => {
+        const result = await exportAction(null, formWith(changes))
+        expect(result).toMatchObject({ status: 'invalid', detail })
+        expect(readUseCase).not.toHaveBeenCalled()
+    })
+
+    it('reads an unknown intent as a preview, which writes nothing', async () => {
+        const result = await exportAction(null, formWith({ intent: 'merge' }))
+        expect(result.intent).toBe('preview')
+        expect(readUseCase).toHaveBeenCalledTimes(1)
+    })
+
+    it('takes the edges of every limit, and fills in what may stay empty', async () => {
+        const result = await exportAction(null, formWith({
+            intent: 'preview', publisher: ' Stadt ', slug: 'Baeume', version: '', domain: '', maintainerOrg: '',
+            demoStreams: ids(200), license: '',
+        }))
+        // Past the form's checks, the dataset is read. Its preview may still be refused: the fake dataset has no structure.
+        expect(readUseCase).toHaveBeenCalledWith('test-token', 'local')
+        expect(result.preview?.manifest).toMatchObject({ id: 'urn:stadt:usecase:baeume', version: '1.0.0', license: 'EUPL-1.2' })
+        await exportAction(null, formWith({ intent: 'preview', demoStreams: ids(1, 300) }))
+        expect(readUseCase).toHaveBeenCalledTimes(2)
+    })
+})

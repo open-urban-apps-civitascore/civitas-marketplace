@@ -6,6 +6,7 @@ import { partitionInstallations, readAllInstallations } from '@/lib/installation
 import type { InstallationReceipt } from '@/lib/install-payload'
 import { portalListAll } from '@/lib/portal/client'
 import { getAccessToken } from '@/lib/session'
+import { isRecord } from '@/lib/guards'
 
 /**
  * What the assistant may look up before it answers: catalogue content, and
@@ -21,10 +22,6 @@ export interface ReadTool {
     description: string
     input_schema: Record<string, unknown>
     run: (input: unknown) => Promise<string>
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /** The objects of a JSON-Schema structure with their fields, one line each. */

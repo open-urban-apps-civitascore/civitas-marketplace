@@ -10,6 +10,7 @@ import { getCatalogSummaries, getCatalogSummary } from '@/lib/catalog/source'
 import type { CatalogSummary } from '@/lib/catalog/types'
 import { deriveDisambiguator } from '@/lib/export/urn'
 import { catalogEntryHref } from '@/lib/use-case-catalog/path'
+import { isRecord } from '@/lib/guards'
 
 /**
  * The assistant as an AI SDK agent: read tools that look things up, and three
@@ -18,10 +19,6 @@ import { catalogEntryHref } from '@/lib/use-case-catalog/path'
  * writes to the platform; installs go through the marketplace's install dialog.
  * ASSISTANT_MODEL overrides the model.
  */
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function hrefOf(entry: CatalogSummary): string {
     return entry.type === 'usecase' ? catalogEntryHref(entry.id) : '/datastructures'

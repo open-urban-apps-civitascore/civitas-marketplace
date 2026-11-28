@@ -3,6 +3,7 @@ import type { BundledSimulation, InstallParameter, Organisation, PackageManifest
 import type { InstanceSnapshot, SnapshotMapping } from '@/lib/export/portal-reader'
 import { catalogUrn, isCatalogAuthored, isCoreUrn, logicalUrn, parseCoreUrn, slugify } from '@/lib/export/urn'
 import { VALIDATE_BUNDLE_SCRIPT } from '@/lib/export/validate-bundle-script'
+import { isRecord } from '@/lib/guards'
 
 /**
  * Turns an instance snapshot into a CORE-IR package — the inverse of the
@@ -121,9 +122,6 @@ const PARAMETER_LABELS: Record<string, InstallParameter> = {
     password: { field: 'password', label: 'Datenbank-Passwort', description: 'Wird nie im Paket transportiert.' },
     client_id: { field: 'client_id', label: 'MQTT-Client-ID' },
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value)
 
 function stringOr(value: unknown, fallback: string): string {
     return typeof value === 'string' && value.trim() ? value : fallback

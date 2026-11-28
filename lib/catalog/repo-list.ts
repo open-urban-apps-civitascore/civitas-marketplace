@@ -18,6 +18,7 @@ import type {
     RepoListIndex,
 } from '@/lib/catalog/types'
 import { GitLabPausedError, pausedUntil, throughGate } from '@/lib/gitlab-gate'
+import { isRecord } from '@/lib/guards'
 
 /**
  * The repo-list: a single git-hosted `index.json` (F-Droid model) that every
@@ -85,10 +86,6 @@ function ttlMs(): number {
 export function repoListUrl(): string | undefined {
     const raw = process.env.REPO_LIST_URL?.trim()
     return raw ? raw : undefined
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /**

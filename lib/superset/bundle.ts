@@ -1,6 +1,7 @@
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 
 import { createZip, readZip } from '@/lib/superset/zip'
+import { isRecord } from '@/lib/guards'
 
 /**
  * The package form of a Superset dashboard, and the two conversions around it.
@@ -36,10 +37,6 @@ export class DashboardDocumentError extends Error {
 
 /** Any name works: Superset only needs the files to sit one folder deep. */
 const IMPORT_ROOT_FOLDER = 'dashboard_export'
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 /**
  * Checks a member document before anything is sent to Superset. One dashboard

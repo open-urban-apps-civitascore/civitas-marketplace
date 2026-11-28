@@ -8,6 +8,7 @@ import {
     PortalUnreachableError,
     problemDetail,
 } from '@/lib/portal/client'
+import { isRecord } from '@/lib/guards'
 
 /**
  * Reads one dataset and everything hanging off it from the portal-backend —
@@ -157,9 +158,6 @@ async function getJson<T>(accessToken: string, path: string): Promise<T | undefi
     }
     return (await response.json()) as T
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** Every row of a list; one the platform answers with 404 is empty. */
 async function listPages<T>(accessToken: string, path: string): Promise<T[]> {

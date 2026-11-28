@@ -1,6 +1,7 @@
 import { LABEL_MAX, simulationProblem } from '@/lib/catalog/assemble'
 import type { BundledMqttSimulation, BundledSimulation, BundledSqlSimulation, GeneratorSpec } from '@/lib/catalog/types'
 import { compactName, slugify } from '@/lib/export/urn'
+import { isRecord } from '@/lib/guards'
 
 /**
  * Demo data drafted from a source's structure, for a share whose source the simulator has nothing for.
@@ -51,8 +52,6 @@ const TEMPERATURE = /(temperatur|temp$|tempc$|tempf$)/
 const SPEED = /(speed|geschwindigkeit|kmh|tempo)/
 // `stand` only at the end: `standort` is a place.
 const LEVEL = /(pegel|wasserstand|level|hoehe|depth|tiefe|stand$)/
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const round = (value: number, digits: number): number => Number(value.toFixed(digits))
 

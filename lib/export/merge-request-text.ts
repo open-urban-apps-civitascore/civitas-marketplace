@@ -1,4 +1,5 @@
 import type { MergeRequestNote, MergeRequestRef } from '@/lib/export/gitlab'
+import { timeOf } from '@/lib/export/dates'
 
 // Reads back what the marketplace writes into its merge requests: change both sides together.
 
@@ -39,11 +40,6 @@ export function withdrawalMark(by: string, at: Date): string {
 }
 
 const MARK_LINE = /^Withdrawn through the Open Urban Apps marketplace on behalf of \*\*(.+?)\*\* at (\S+)\.\r?$/gm
-
-function timeOf(iso: string | null | undefined): number | undefined {
-    const time = iso ? Date.parse(iso) : NaN
-    return Number.isNaN(time) ? undefined : time
-}
 
 /** Only near `closedAt`: a request reopened and closed again by someone else keeps the old mark. */
 export function withdrawalMarkIn(description: string | null | undefined, closedAt: string | null | undefined): string | undefined {

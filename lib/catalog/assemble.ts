@@ -10,6 +10,7 @@ import type {
     UseCaseEntry,
 } from '@/lib/catalog/types'
 import { isSqlSimulation } from '@/lib/catalog/types'
+import { isRecord } from '@/lib/guards'
 
 /**
  * Turns a package document plus its member files into a CatalogEntry — the ONE
@@ -27,10 +28,6 @@ export class CatalogIntegrityError extends Error {
         super(message)
         this.name = 'CatalogIntegrityError'
     }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function requireString(record: Record<string, unknown>, field: string, where: string): string {

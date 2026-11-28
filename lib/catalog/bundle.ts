@@ -1,6 +1,7 @@
 import { assembleCatalogEntry, CatalogIntegrityError, parsePackageManifest } from '@/lib/catalog/assemble'
 import type { CatalogEntry, CatalogSummary, DeploymentRef } from '@/lib/catalog/types'
 import { GitLabPausedError, throughGate } from '@/lib/gitlab-gate'
+import { COMMIT_SHA } from '@/lib/guards'
 
 /**
  * Fetches a package (manifest + member files) straight from its git artifact
@@ -35,7 +36,6 @@ const FETCH_TIMEOUT_MS = 5000
 const KEPT_PACKAGES = 50
 const FAILURE_KEPT_MS = 60_000
 
-const COMMIT_SHA = /^[0-9a-f]{40}$/i
 // Mirrors the parse boundary's allowlist (repo-list.ts) as defence in depth:
 // a '..' segment would survive URL normalisation into a different ref.
 const SAFE_PATH_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
