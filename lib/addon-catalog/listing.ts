@@ -1,3 +1,5 @@
+import { COMMIT_SHA } from '@/lib/guards'
+
 /**
  * Normalises one add-on row of the repo-list into what the pages need.
  *
@@ -82,7 +84,6 @@ export interface ParsedAddon {
 }
 
 /** The only installable pin: a full commit SHA (catalogue format v3). */
-const COMMIT_SHA = /^[0-9a-f]{40}$/i
 /**
  * Component names the deployment repository ships itself. Helmfile prefers
  * `deployment/addons/<name>/` over `components/<name>/`, so an add-on carrying

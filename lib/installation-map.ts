@@ -4,6 +4,7 @@ import { dataSetIdentity } from '@/lib/install-payload'
 import type { DataSetLine } from '@/lib/installation-dataset'
 import { readAllInstallations } from '@/lib/installation-list'
 import { getAccessToken } from '@/lib/session'
+import { isRecord } from '@/lib/guards'
 
 /**
  * The map an installed use case publishes, for the map page: its OWS API and
@@ -32,10 +33,6 @@ export interface InstallationMap extends PackageMap {
     installationId: string
     datasetId: string
     title: string
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function boxOf(value: unknown): BoundingBox | null {

@@ -1,6 +1,7 @@
 import type { DeclineReason } from '@/lib/export/merge-request-text'
 import type { ShareProposal } from '@/lib/export/share-listing'
 import type { BundleStatus, CatalogStatus } from '@/lib/export/status'
+import { DAY, timeOf } from '@/lib/export/dates'
 
 // A "no": a proposal closed without being withdrawn, also by hand through the marketplace's account.
 
@@ -16,11 +17,6 @@ export interface Decline {
 
 /** How long a "no" stays the sharing side's move in „In Arbeit“; „Beendet“ keeps it for good. */
 export const DECLINE_DAYS = 30
-
-const timeOf = (iso: string | null | undefined) => {
-    const time = iso ? Date.parse(iso) : NaN
-    return Number.isNaN(time) ? undefined : time
-}
 
 /** A merged removal restarts its package's proposals and vice versa: older merges no longer count. */
 export function startedOver(merges: readonly (string | null | undefined)[]): number | undefined {
@@ -80,8 +76,6 @@ export function laterDecline(a: Decline | undefined, b: Decline | undefined): De
     if (!a || !b) return a ?? b
     return (timeOf(a.closedAt) ?? -Infinity) > (timeOf(b.closedAt) ?? -Infinity) ? a : b
 }
-
-const DAY = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Berlin' })
 
 /** „ am 22.10.“ with its leading space, or ''. */
 export function declinedOn(decline: Pick<Decline, 'closedAt'>): string {

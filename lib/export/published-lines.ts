@@ -6,6 +6,7 @@ import { ofUnknownInstance, type TabRow, type TurnedDown } from '@/lib/export/sh
 import { textEditHref, type TextEditRef } from '@/lib/export/text-edit'
 import { newVersionHref } from '@/lib/export/wizard-address'
 import { catalogEntryHref } from '@/lib/use-case-catalog/path'
+import { DAY } from '@/lib/export/dates'
 
 export interface PublishedLine {
     title: string
@@ -29,7 +30,6 @@ export interface PublishedOptions {
 
 const CATALOGUE_PATH = '/use-cases'
 
-const DAY = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Berlin' })
 const DATE = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Berlin' })
 const YEAR = new Intl.DateTimeFormat('de-DE', { year: 'numeric', timeZone: 'Europe/Berlin' })
 

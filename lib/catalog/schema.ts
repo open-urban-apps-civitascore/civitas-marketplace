@@ -8,9 +8,9 @@ import {
     themeSchema,
     useCaseStatusSchema,
 } from '@/lib/catalog/vocabulary'
+import { COMMIT_SHA } from '@/lib/guards'
 
 // The single definition of the wire format of the catalogue's `index.json`.
-const COMMIT_SHA = /^[0-9a-f]{40}$/i
 
 export { useCaseSlugPattern } from '@/lib/catalog/use-case-id'
 
@@ -67,7 +67,6 @@ export const referenceSchema = z.object({
     url: z.url({ protocol: /^https$/ }),
     source: z.string().min(1).optional(),
 })
-
 
 export const implementationSchema = z.object({
     status: useCaseStatusSchema.optional(),

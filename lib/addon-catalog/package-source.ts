@@ -1,6 +1,7 @@
 import { GitLabPausedError, throughGate } from '@/lib/gitlab-gate'
 import type { AddonPackage, PackageFile } from '@/lib/package-file'
 import type { AddonPackageRef } from './listing'
+import { COMMIT_SHA } from '@/lib/guards'
 
 /**
  * Fetches an add-on's deployment package from its own repository at the pinned
@@ -22,8 +23,6 @@ import type { AddonPackageRef } from './listing'
  */
 
 const API = 'https://gitlab.com/api/v4/projects'
-
-const COMMIT_SHA = /^[0-9a-f]{40}$/i
 
 /** Also covers the body; a stalled read would hold one of the gate's few slots. */
 export const READ_TIMEOUT_MS = 10_000

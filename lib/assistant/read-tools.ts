@@ -25,10 +25,6 @@ export interface ReadTool {
     run: (input: unknown) => Promise<string>
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 /** The objects of a JSON-Schema structure with their fields, one line each. */
 function structureFields(model: Record<string, unknown>): string {
     const objects: [string, unknown][] = isRecord(model.$defs) ? Object.entries(model.$defs) : []

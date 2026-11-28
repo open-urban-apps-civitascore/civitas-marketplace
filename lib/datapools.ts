@@ -3,6 +3,7 @@ import { fetchMe } from '@/lib/me'
 import { hasTenantPermission } from '@/lib/permissions'
 import { PORTAL_MAX_PAGES, PORTAL_PAGE_SIZE, portalFetch, portalListAll } from '@/lib/portal/client'
 import { getAccessToken } from '@/lib/session'
+import { isRecord } from '@/lib/guards'
 
 export interface DatapoolOption {
     id: string
@@ -17,10 +18,6 @@ export interface DatapoolListing {
      * has no datapools, and the install dialog must not say so.
      */
     problem?: string
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /**

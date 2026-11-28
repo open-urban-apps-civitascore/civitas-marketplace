@@ -6,6 +6,7 @@ import { isNewerVersion, sentence, STAGES, type ShareProgress, type StageKey, ty
 import { mergeRequestRef, reviewChangeUrl } from '@/lib/export/share-state'
 import type { ShareOutcome, TabRow, TurnedDown } from '@/lib/export/share-tabs'
 import { newVersionHref, resumeHref } from '@/lib/export/wizard-address'
+import { DAY, timeOf } from '@/lib/export/dates'
 
 export type InProgressItem =
     | { kind: 'draft'; key: string; draft: ShareDraft; available: boolean }
@@ -58,11 +59,6 @@ export function changedAt(item: InProgressItem): number | undefined {
         .map(timeOf)
         .filter((time): time is number => time !== undefined)
     return times.length ? Math.max(...times) : undefined
-}
-
-function timeOf(iso: string | undefined): number | undefined {
-    const time = iso ? Date.parse(iso) : NaN
-    return Number.isNaN(time) ? undefined : time
 }
 
 function newerFirst(a: number | undefined, b: number | undefined): number {
@@ -249,8 +245,6 @@ export function whoseMove(item: InProgressItem, move?: string): string | undefin
             return undefined
     }
 }
-
-const DAY = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', timeZone: 'Europe/Berlin' })
 
 function originOf(row: SharedPackageRow, datasets: DatasetsHere): string | undefined {
     const name = row.source?.id ? datasets.get?.(row.source.id) : undefined

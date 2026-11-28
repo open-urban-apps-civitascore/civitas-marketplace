@@ -8,6 +8,7 @@ import {
     PortalUnreachableError,
     problemDetail,
 } from '@/lib/portal/client'
+import { isRecord } from '@/lib/guards'
 
 /**
  * Reads one dataset and everything hanging off it from the portal-backend —

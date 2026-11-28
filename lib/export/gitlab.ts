@@ -6,6 +6,7 @@ import { sinceStart, startedOver } from '@/lib/export/declines'
 import { declineReasonOf, withdrawalMarkIn, withdrawalNoteIn, type DeclineReason } from '@/lib/export/merge-request-text'
 import { GitLabPausedError, throughGate } from '@/lib/gitlab-gate'
 import { logFailedCall, statusOf } from '@/lib/server-log'
+import { COMMIT_SHA } from '@/lib/guards'
 
 export class GitLabError extends Error {
     constructor(
@@ -57,8 +58,6 @@ export interface GitLabClient {
 
 /** Reads only: giving up on a write would not undo it, only hide whether it happened. */
 export const READ_TIMEOUT_MS = 10_000
-
-const COMMIT_SHA = /^[0-9a-f]{40}$/i
 
 /** Only for answers that cannot change. The key leaves out the token: one deployment has one token. */
 export class GitLabReadCache {

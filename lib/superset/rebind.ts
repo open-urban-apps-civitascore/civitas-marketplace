@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 
 import type { SupersetDashboardDocument } from '@/lib/superset/bundle'
+import { isRecord } from '@/lib/guards'
 
 /**
  * Makes a packaged dashboard belong to ONE installation before it is imported.
@@ -165,10 +166,6 @@ function withNotice(position: unknown, notice: string): unknown {
 
 /** Folders of the objects that belong to the package and get new UUIDs per installation. */
 const OWNED_FOLDERS = ['dashboards/', 'charts/', 'datasets/']
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 /** Replaces every string, and every object key, that equals a mapped UUID. Returns a copy. */
 function replaceUuids(value: unknown, replacements: Map<string, string>): unknown {
