@@ -1,0 +1,129 @@
+'use client'
+
+import { useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
+import { PackagePlus } from 'lucide-react'
+
+import { useShareView } from '@/components/export/share-listing-provider'
+import { ShareRow } from '@/components/export/share-row'
+import { EmptyTab } from '@/components/export/share-tab-states'
+import { Button, buttonClass, ExternalAnchor } from '@/components/ui/button'
+import { Notice, Pending } from '@/components/ui/notice'
+import { ENDED_PAGE, endedLine, endedRowId, endedWhat, endedWhen, type EndedAction, type EndedLine } from '@/lib/export/ended-lines'
+import { inProgressLinkText } from '@/lib/export/in-progress-items'
+
+export function EndedShares() {
+    const view = useShareView(true)
+    if (view.rows === null) return <Pending>Stand bei GitLab wird abgefragt …</Pending>
+    const context = { rows: view.rows, inProgress: view.tabs.inProgress, instance: view.instance, catalogHistory: view.catalogHistory }
+    const lines = view.tabs.ended.map((entry) => ({ key: entry.key, line: endedLine(entry, context) }))
+    return <Ended lines={lines} error={view.error} older={view.older} />
+}
+
+/** `older` is set only where the listing stopped before the account's oldest proposal. */
+export function Ended({
+    lines,
+    error,
+    older: olderUrl,
+}: {
+    lines: { key: string; line: EndedLine }[]
+    error?: string
+    older?: string
+}) {
+    const [pages, setPages] = useState(1)
+    const focusNext = useRef<string | null>(null)
+    useEffect(() => {
+        if (!focusNext.current) return
+        document.getElementById(focusNext.current)?.focus()
+        focusNext.current = null
+    }, [pages])
+
+    const shown = lines.slice(0, pages * ENDED_PAGE)
+    const more = shown.length < lines.length
+    const older = !more ? olderUrl : undefined
+    return (
+        <div className="flex flex-col gap-4">
+            {error && (
+                <Notice tone="error" live>
+                    Was beendet ist, ließ sich gerade nicht abfragen ({error}).
+                </Notice>
+            )}
+            {lines.length === 0 ? (
+                !error && <EmptyTab tab="ended" />
+            ) : (
+                <ul className="flex flex-col gap-4">
+                    {shown.map(({ key, line }, index) => (
+                        <EndedRow key={key} id={endedRowId(index)} line={line} />
+                    ))}
+                </ul>
+            )}
+            {(more || older) && (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    {more && (
+                        <Button
+                            onClick={() => {
+                                focusNext.current = endedRowId(shown.length)
+                                setPages(pages + 1)
+                            }}
+                        >
+                            Ältere anzeigen
+                        </Button>
+                    )}
+                    {older && (
+                        <ExternalAnchor href={older} className="text-sm">
+                            Ältere in GitLab ansehen
+                        </ExternalAnchor>
+                    )}
+                </div>
+            )}
+        </div>
+    )
+}
+
+export function EndedRow({ id, line }: { id?: string; line: EndedLine }) {
+    const when = endedWhen(line)
+    return (
+        <ShareRow
+            id={id}
+            title={line.title}
+            version={line.version}
+            origin={line.unknownInstance ? 'Instanz unbekannt' : undefined}
+            status={
+                <div className="flex flex-col gap-0.5">
+                    <p className="text-sm text-foreground">{endedWhat(line)}</p>
+                    {when && <p className="text-xs text-muted-foreground">{when}</p>}
+                </div>
+            }
+            reasons={line.reason ? [{ text: line.reason }] : undefined}
+            actions={
+                <>
+                    <ExternalAnchor href={line.url} className="text-sm">
+                        In GitLab ansehen
+                    </ExternalAnchor>
+                    {line.action && <EndedActionLink action={line.action} />}
+                </>
+            }
+        />
+    )
+}
+
+const ACTION_LABELS: Record<Exclude<EndedAction['kind'], 'in-progress'>, string> = {
+    resubmit: 'Erneut einreichen',
+    'new-version': 'Neue Version teilen',
+}
+
+function EndedActionLink({ action }: { action: EndedAction }) {
+    if (action.kind === 'in-progress') {
+        return (
+            <Link href={action.href} className="text-sm font-medium text-primary underline-offset-2 hover:underline">
+                {inProgressLinkText(action.version, action.declined)}
+            </Link>
+        )
+    }
+    return (
+        <Link href={action.href} className={buttonClass('secondary')}>
+            <PackagePlus aria-hidden className="size-4" />
+            {ACTION_LABELS[action.kind]}
+        </Link>
+    )
+}
