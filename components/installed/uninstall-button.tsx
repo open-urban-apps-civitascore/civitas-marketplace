@@ -57,7 +57,7 @@ export function UninstallButton({
     const [result, formAction, pending] = useActionState(uninstallInstallation, null)
 
     if (result?.status === 'uninstalled') {
-        return <p className="text-xs text-success">{feedbackText(result)}</p>
+        return <p className="max-w-sm text-xs text-success">{feedbackText(result)}</p>
     }
 
     const iconClass = size === 'md' ? 'size-4' : 'size-3.5'
@@ -88,7 +88,8 @@ export function UninstallButton({
                 </button>
             </form>
             {result && (
-                <p className={`text-xs leading-relaxed ${FEEDBACK_STYLES[result.status]}`}>
+                // Bounded: next to other buttons, a platform message would otherwise take the whole row.
+                <p className={`max-w-sm text-xs leading-relaxed ${FEEDBACK_STYLES[result.status]}`}>
                     {feedbackText(result)}
                 </p>
             )}
