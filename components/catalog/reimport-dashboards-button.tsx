@@ -3,6 +3,7 @@
 import { useActionState } from 'react'
 import { Loader2, RefreshCw } from 'lucide-react'
 
+import { Notice } from '@/components/ui/notice'
 import { reimportDashboards } from '@/lib/install-actions'
 
 /**
@@ -15,7 +16,7 @@ export function ReimportDashboardsButton({ installationId }: { installationId: s
     const [result, formAction, pending] = useActionState(reimportDashboards, null)
 
     return (
-        <div className="flex flex-col items-start gap-1">
+        <div className="flex min-w-0 flex-col items-start gap-2">
             <form action={formAction}>
                 <input type="hidden" name="installationId" value={installationId} />
                 <button
@@ -28,11 +29,9 @@ export function ReimportDashboardsButton({ installationId }: { installationId: s
                 </button>
             </form>
             {result && (
-                <p
-                    className={`text-xs leading-relaxed ${result.status === 'imported' ? 'text-success' : 'text-error'}`}
-                >
+                <Notice tone={result.status === 'imported' ? 'success' : 'error'} live className="self-stretch">
                     {result.detail}
-                </p>
+                </Notice>
             )}
         </div>
     )

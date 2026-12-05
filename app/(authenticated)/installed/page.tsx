@@ -5,7 +5,8 @@ import { InstallationSection } from '@/components/catalog/installation-section'
 import { InstallationModal } from '@/components/installed/installation-modal'
 import { ReactivateDemoPanel } from '@/components/installed/reactivate-demo-panel'
 import { SimulatorPanel } from '@/components/installed/simulator-panel'
-import { UninstallButton } from '@/components/installed/uninstall-button'
+import { UninstallForm, UninstallNotice, UninstallScope } from '@/components/installed/uninstall-button'
+import { Notice } from '@/components/ui/notice'
 import {
     installationTitle,
     partitionInstallations,
@@ -13,6 +14,7 @@ import {
     recordsArtifactActions,
 } from '@/lib/installation-list'
 import { loadInstallationView } from '@/lib/installation-view'
+import { datasetHref } from '@/lib/portal-links'
 import { getAccessToken, requireSession } from '@/lib/session'
 import { isSimulatorConfigured, listSimulations, type SimulationStatus } from '@/lib/simulator/client'
 import { streamsOfInstallation } from '@/lib/simulator/registration'
@@ -127,59 +129,67 @@ function InstallationCard({
 
     return (
         <div className="overflow-hidden rounded-xl border bg-card">
-            {/* Two columns from sm up. The name keeps 16rem, so a long message beside the buttons cannot squeeze it away. */}
-            <div className="grid gap-x-4 gap-y-2 border-b bg-muted/50 px-4 py-3 sm:grid-cols-[minmax(16rem,1fr)_auto] sm:items-start">
-                <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-                    <span className="font-medium text-foreground">
-                        {installationTitle(installation)}
-                    </span>
-                    {/* Packages the assistant generated carry their own id prefix (lib/assistant/usecase). */}
-                    {installation.packageId?.startsWith('urn:openurbanapps:usecase:assistent-') && (
-                        <span className="rounded-md bg-violet-500/10 px-1.5 py-0.5 text-xs font-medium text-violet-700 dark:text-violet-400">
-                            AI-generiert
+            <UninstallScope>
+                {/* Two columns from sm up; the name keeps 16rem. An uninstall's result spans both, beneath the buttons. */}
+                <div className="grid gap-x-4 gap-y-2 border-b bg-muted/50 px-4 py-3 sm:grid-cols-[minmax(16rem,1fr)_auto] sm:items-start">
+                    <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+                        <span className="font-medium text-foreground">
+                            {installationTitle(installation)}
                         </span>
-                    )}
-                    {installation.packageVersion && (
-                        <span className="rounded bg-status-label px-1.5 py-0.5 text-xs">
-                            v{installation.packageVersion}
-                        </span>
-                    )}
-                    {installation.packageId && (
-                        <span className="break-all text-xs text-muted-foreground">
-                            {installation.packageId}
-                        </span>
-                    )}
-                </div>
-                <div className="flex items-center gap-3 sm:justify-end">
-                    <div className="whitespace-nowrap text-xs text-muted-foreground">
-                        {dateFormat.format(new Date(installation.createdAt))}
-                        {installation.createdBy && (
-                            <span title={installation.createdBy}>
-                                {' · von '}
-                                {installation.createdBy.slice(0, 8)}
+                        {/* Packages the assistant generated carry their own id prefix (lib/assistant/usecase). */}
+                        {installation.packageId?.startsWith('urn:openurbanapps:usecase:assistent-') && (
+                            <span className="rounded-md bg-violet-500/10 px-1.5 py-0.5 text-xs font-medium text-violet-700 dark:text-violet-400">
+                                AI-generiert
+                            </span>
+                        )}
+                        {installation.packageVersion && (
+                            <span className="rounded bg-status-label px-1.5 py-0.5 text-xs">
+                                v{installation.packageVersion}
+                            </span>
+                        )}
+                        {installation.packageId && (
+                            <span className="break-all text-xs text-muted-foreground">
+                                {installation.packageId}
                             </span>
                         )}
                     </div>
-                    {installation.uninstalledAt ? (
-                        <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">
-                            Deinstalliert{' '}
-                            {dateFormat.format(new Date(installation.uninstalledAt))}
-                        </span>
-                    ) : (
-                        <>
-                            <Link
-                                href={`/installed?installation=${encodeURIComponent(installation.id)}`}
-                                scroll={false}
-                                className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors hover:bg-muted"
-                            >
-                                <LayoutList className="size-3.5" />
-                                Übersicht
-                            </Link>
-                            <UninstallButton installationId={installation.id} />
-                        </>
+                    <div className="flex items-center gap-3 sm:justify-end">
+                        <div className="whitespace-nowrap text-xs text-muted-foreground">
+                            {dateFormat.format(new Date(installation.createdAt))}
+                            {installation.createdBy && (
+                                <span title={installation.createdBy}>
+                                    {' · von '}
+                                    {installation.createdBy.slice(0, 8)}
+                                </span>
+                            )}
+                        </div>
+                        {installation.uninstalledAt ? (
+                            <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">
+                                Deinstalliert{' '}
+                                {dateFormat.format(new Date(installation.uninstalledAt))}
+                            </span>
+                        ) : (
+                            <>
+                                <Link
+                                    href={`/installed?installation=${encodeURIComponent(installation.id)}`}
+                                    scroll={false}
+                                    className="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors hover:bg-muted"
+                                >
+                                    <LayoutList className="size-3.5" />
+                                    Übersicht
+                                </Link>
+                                <UninstallForm installationId={installation.id} />
+                            </>
+                        )}
+                    </div>
+                    {!installation.uninstalledAt && (
+                        <UninstallNotice
+                            className="sm:col-span-2"
+                            datasetHref={installation.dataSetId ? datasetHref(installation.dataSetId) : undefined}
+                        />
                     )}
                 </div>
-            </div>
+            </UninstallScope>
 
             {!installation.uninstalledAt && simulatorLive && (
                 <InstallationSimulator
@@ -279,11 +289,11 @@ export default async function InstalledPage({
         return (
             <div className="flex flex-col gap-6">
                 <h1>Installiert</h1>
-                <p className="rounded-lg border border-error/40 bg-error/5 dark:bg-error/15 px-4 py-3 text-sm text-error">
+                <Notice tone="error">
                     Backend antwortet mit {list.status} {list.statusText}
                     {list.status === 403 &&
                         '. Fehlt der Rolle die Berechtigung INSTALLATION_READ?'}
-                </p>
+                </Notice>
             </div>
         )
     }
@@ -357,10 +367,10 @@ export default async function InstalledPage({
             </div>
 
             {!list.isComplete && (
-                <p className="rounded-lg border border-warn/40 bg-warn/5 px-4 py-3 text-sm text-warn">
+                <Notice tone="neutral">
                     Diese Instanz hat mehr Installationen, als die Seite lädt. Die ältesten
                     fehlen in der Liste.
-                </p>
+                </Notice>
             )}
 
             {active.length === 0 ? (

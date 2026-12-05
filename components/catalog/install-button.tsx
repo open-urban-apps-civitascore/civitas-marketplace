@@ -4,20 +4,21 @@ import { useActionState } from 'react'
 import { Download } from 'lucide-react'
 
 import { SubmitButton } from '@/components/catalog/submit-button'
+import { Notice, type NoticeTone } from '@/components/ui/notice'
 import { installEntry, type InstallResult } from '@/lib/install-actions'
 
-/** Shared with the install dialog, so the two install surfaces read identically. */
-export const FEEDBACK_STYLES: Record<InstallResult['status'], string> = {
-    created: 'text-success',
-    conflict: 'text-warn',
-    invalid: 'text-error',
-    error: 'text-error',
+/** Shared by every install surface (button, dialog, assistant), so they read identically. */
+export const INSTALL_RESULT_TONES: Record<InstallResult['status'], NoticeTone> = {
+    created: 'success',
+    conflict: 'neutral',
+    invalid: 'error',
+    error: 'error',
 }
 
 export function feedbackText(result: InstallResult): string {
     switch (result.status) {
         case 'created':
-            return `Installiert — ${result.detail}`
+            return `Installiert - ${result.detail}`
         case 'conflict':
             return `Bereits installiert: ${result.detail}`
         case 'invalid':
@@ -49,7 +50,7 @@ export function InstallButton({
     if (installed && !result) return null
 
     return (
-        <div className="flex flex-col gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
             {!done && (
                 <form action={formAction}>
                     <input type="hidden" name="entryId" value={entryId} />
@@ -61,13 +62,11 @@ export function InstallButton({
                     />
                 </form>
             )}
-            {/* The minted URN has almost no break opportunities. Unlike
-                `break-words`, `wrap-anywhere` also lets the card's flex row
-                shrink the line below the width of the URN. */}
+            {/* The minted URN has almost no break opportunities: `wrap-anywhere` lets the card's row shrink it. */}
             {result && (
-                <p className={`text-xs leading-relaxed wrap-anywhere ${FEEDBACK_STYLES[result.status]}`}>
+                <Notice tone={INSTALL_RESULT_TONES[result.status]} live className="wrap-anywhere">
                     {feedbackText(result)}
-                </p>
+                </Notice>
             )}
         </div>
     )

@@ -6,7 +6,6 @@ import {
     BookOpen,
     Boxes,
     Building2,
-    CircleAlert,
     ExternalLink,
     GitBranch,
     Globe,
@@ -20,6 +19,7 @@ import { AddonInstallButton } from '@/components/catalog/addon-install-button'
 import { Chips } from '@/components/catalog/chip'
 import { Code } from '@/components/catalog/code'
 import { CurationTierBadge, curationHint } from '@/components/catalog/curation-tier'
+import { InlineNotice, Notice, NoticeList } from '@/components/ui/notice'
 import { findAddonListing } from '@/lib/addon-catalog'
 import { fetchAddonPackageFacts, NO_PACKAGE_FACTS } from '@/lib/addon-catalog/package-facts'
 import { addonDir, componentLine } from '@/lib/deployment-repo/compose'
@@ -163,11 +163,11 @@ export default async function AddonDetailPage({ params }: { params: Promise<{ id
                             ausgerollt wird die Änderung vom Betrieb.
                         </p>
                         {forge !== 'ready' && (
-                            <p className="text-xs text-warn">
+                            <InlineNotice tone="neutral">
                                 {forge === 'missing-repo'
                                     ? 'Ohne hinterlegtes Deployment-Repository lässt sich die Änderung nur manuell übernehmen.'
                                     : 'Ohne Zugang zum Deployment-Repository wird kein Pull Request geöffnet.'}
-                            </p>
+                            </InlineNotice>
                         )}
                     </div>
                 )}
@@ -279,18 +279,9 @@ export default async function AddonDetailPage({ params }: { params: Promise<{ id
                                 </p>
                             </>
                         ) : (
-                            <div className="mt-3 flex flex-col gap-2">
-                                <p className="flex items-start gap-2 text-sm text-warn">
-                                    <CircleAlert className="mt-0.5 size-4 shrink-0" />
-                                    Diese Listung beschreibt das Add-on, sagt aber noch nicht, wie es
-                                    installiert wird.
-                                </p>
-                                <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-muted-foreground">
-                                    {missingForInstall.map((item) => (
-                                        <li key={item}>{item}</li>
-                                    ))}
-                                </ul>
-                            </div>
+                            <Notice tone="neutral" title="Diese Listung beschreibt das Add-on, sagt aber noch nicht, wie es installiert wird." className="mt-3">
+                                <NoticeList items={missingForInstall} />
+                            </Notice>
                         )}
                     </section>
                 </div>

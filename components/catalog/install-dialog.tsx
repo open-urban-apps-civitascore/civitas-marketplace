@@ -3,12 +3,12 @@
 import { useActionState, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, Download, FileSearch, PlayCircle, ShieldCheck, X } from 'lucide-react'
 
-import { feedbackText } from '@/components/catalog/install-button'
+import { feedbackText, INSTALL_RESULT_TONES } from '@/components/catalog/install-button'
 import { InstallOutcomeView } from '@/components/catalog/install-outcome'
 import { SubmitButton } from '@/components/catalog/submit-button'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
-import { InlineNotice, Notice, type NoticeTone } from '@/components/ui/notice'
+import { InlineNotice, Notice } from '@/components/ui/notice'
 import { Select } from '@/components/ui/select'
 import type { PackageContents } from '@/lib/catalog/package-contents'
 import { DATAPOOL_NAME_MAX, DATAPOOL_NAME_MIN, suggestDatapoolName } from '@/lib/datapool-name'
@@ -64,13 +64,6 @@ const ACKNOWLEDGEMENT: Record<InstallAcknowledgement, { title: string; text: str
 }
 
 /** A refusal is the platform's answer to this attempt; "already installed" is a fact, not a failure. */
-const RESULT_TONES: Record<InstallResult['status'], NoticeTone> = {
-    created: 'success',
-    conflict: 'neutral',
-    invalid: 'error',
-    error: 'error',
-}
-
 /**
  * Which existing datapool is selected once the user switches to one. A single
  * pool is no choice, so it is taken. With several, none is preselected: a
@@ -190,7 +183,7 @@ export function InstallDialog({
             {/* A refusal stays below the trigger once the dialog is closed, so
                 the user can retry knowing why. A success needs no trace here. */}
             {!open && result && result.status !== 'created' && (
-                <Notice tone={RESULT_TONES[result.status]} className="rounded-md px-3 py-2">
+                <Notice tone={INSTALL_RESULT_TONES[result.status]} className="rounded-md px-3 py-2">
                     {feedbackText(result)}
                 </Notice>
             )}
@@ -305,7 +298,7 @@ export function InstallDialog({
                                 />
                             )}
                             {step === 2 && result && !(result.status === 'created' && result.outcome) && (
-                                <Notice tone={RESULT_TONES[result.status]} live>
+                                <Notice tone={INSTALL_RESULT_TONES[result.status]} live>
                                     {feedbackText(result)}
                                     {result.status === 'created' && result.installationId && installationHref && (
                                         <>

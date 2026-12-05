@@ -9,14 +9,14 @@ import {
     MapIcon,
     MapPin,
     Radio,
-    TriangleAlert,
 } from 'lucide-react'
 
 import { RefreshWhilePending } from '@/components/catalog/refresh-while-pending'
 import { ReimportDashboardsButton } from '@/components/catalog/reimport-dashboards-button'
 import { SupersetMark } from '@/components/icons/superset-mark'
-import { UninstallButton } from '@/components/installed/uninstall-button'
+import { UninstallForm, UninstallNotice, UninstallScope } from '@/components/installed/uninstall-button'
 import { Flow, FlowGroup, FlowItem, FlowNote } from '@/components/ui/flow'
+import { InlineNotice } from '@/components/ui/notice'
 import { StatusPill } from '@/components/ui/status-pill'
 import type { DatasetOverview } from '@/lib/datapool-of-dataset'
 import type { InstalledDashboardLink } from '@/lib/installed-dashboards'
@@ -219,46 +219,49 @@ export function InstallationSection({
 
             {groups.length > 0 && <Flow className="px-6 py-5">{groups}</Flow>}
 
-            <div className="flex flex-col gap-3 border-t bg-muted/20 px-6 py-4 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0 flex-1 text-xs leading-relaxed">
-                    {blocker ? (
-                        <div id="uninstall-blocker" role="note" className="flex gap-2 text-warn">
-                            <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-                            <p>
-                                <span className="font-medium">{blocker.reason}</span> {blocker.remedy}
-                                {blocker.warning && <> {blocker.warning}</>}
-                                {installation.dataSetId && (
-                                    <>
-                                        {' '}
-                                        <a
-                                            href={datasetHref(installation.dataSetId)}
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            className="inline-flex items-center gap-0.5 font-medium underline-offset-2 hover:underline"
-                                        >
-                                            Datensatz im Portal öffnen
-                                            <ArrowUpRight aria-hidden className="size-3.5" />
-                                        </a>
-                                    </>
-                                )}
-                            </p>
+            <UninstallScope>
+                <div className="flex flex-col gap-3 border-t bg-muted/20 px-6 py-4">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="min-w-0 flex-1 text-xs leading-relaxed">
+                            {blocker ? (
+                                <InlineNotice tone="warn" id="uninstall-blocker">
+                                    <span className="font-medium text-foreground">{blocker.reason}</span> {blocker.remedy}
+                                    {blocker.warning && <> {blocker.warning}</>}
+                                    {installation.dataSetId && (
+                                        <>
+                                            {' '}
+                                            <a
+                                                href={datasetHref(installation.dataSetId)}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className="inline-flex items-center gap-0.5 font-medium underline-offset-2 hover:underline"
+                                            >
+                                                Datensatz im Portal öffnen
+                                                <ArrowUpRight aria-hidden className="size-3.5" />
+                                            </a>
+                                        </>
+                                    )}
+                                </InlineNotice>
+                            ) : (
+                                <p className="text-muted-foreground">
+                                    Entfernt alles, was die Installation angelegt hat. Das Protokoll der
+                                    Installation bleibt erhalten.
+                                </p>
+                            )}
                         </div>
-                    ) : (
-                        <p className="text-muted-foreground">
-                            Entfernt alles, was die Installation angelegt hat. Das Protokoll der
-                            Installation bleibt erhalten.
-                        </p>
-                    )}
+                        <div className="sm:shrink-0">
+                            <UninstallForm
+                                installationId={installation.id}
+                                size="md"
+                                disabled={blocker !== null}
+                                describedBy={blocker ? 'uninstall-blocker' : undefined}
+                            />
+                        </div>
+                    </div>
+                    {/* Beneath the row, never inside it (design system §4.4). */}
+                    <UninstallNotice datasetHref={installation.dataSetId ? datasetHref(installation.dataSetId) : undefined} />
                 </div>
-                <div className="sm:max-w-xs sm:shrink-0">
-                    <UninstallButton
-                        installationId={installation.id}
-                        size="md"
-                        disabled={blocker !== null}
-                        describedBy={blocker ? 'uninstall-blocker' : undefined}
-                    />
-                </div>
-            </div>
+            </UninstallScope>
         </section>
     )
 }
