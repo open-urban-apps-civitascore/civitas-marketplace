@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, ChevronRight, Loader2, Pause, Play } from 'lucide-react'
 
+import { InlineNotice } from '@/components/ui/notice'
 import { fetchInstallationSimulations, toggleSimulation } from '@/lib/simulator-actions'
 import type { InstallationStream } from '@/lib/simulator/registration'
 import type { SimulationStatus } from '@/lib/simulator/client'
@@ -106,9 +107,7 @@ export function SimulatorPanel({
 
             {open && (
                 <div className="flex flex-col gap-2 px-4 pb-3">
-                    {(pollError ?? toggleError) && (
-                        <p className="text-xs text-error">{pollError ?? toggleError}</p>
-                    )}
+                    {(pollError ?? toggleError) && <InlineNotice tone="error">{pollError ?? toggleError}</InlineNotice>}
                     {streams.map(({ streamName, status }) => (
                         <div
                             key={status.id}
@@ -160,7 +159,7 @@ export function SimulatorPanel({
 
                             <div className="w-full text-xs text-muted-foreground">
                                 {status.lastError ? (
-                                    <span className="text-error">Fehler: {status.lastError}</span>
+                                    <InlineNotice tone="error">Fehler: {status.lastError}</InlineNotice>
                                 ) : status.lastPayload ? (
                                     <>
                                         <span>

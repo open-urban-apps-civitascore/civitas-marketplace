@@ -49,6 +49,18 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
+/* A message that answers an action fades in where the action was taken (design system §4.4). */
+@theme {
+  --animate-notice-in: notice-in 200ms ease-out;
+
+  @keyframes notice-in {
+    from {
+      opacity: 0;
+      transform: translateY(-0.25rem);
+    }
+  }
+}
+
 :root {
   /* Tells the browser to render native UI (scrollbars, form controls, date
      pickers) in the matching scheme — CSS variables do not reach those. */

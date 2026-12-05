@@ -4,14 +4,14 @@ import type { InstallOutcome } from '@/lib/install-actions'
 
 /**
  * A successful install as a short list instead of one line of text: what the
- * platform made (counted per kind), then each follow-up with its own mark, a
- * warning in amber where one did not work, and the way to the installation.
+ * platform made (counted per kind), then each follow-up with its own mark, and
+ * the way to the installation. Only the marks carry the tone (design system §4.4).
  */
 export function InstallOutcomeView({ outcome, installationHref }: { outcome: InstallOutcome; installationHref?: string }) {
     return (
         <div className="mt-3 flex flex-col gap-3 rounded-md border border-success/30 bg-success/5 p-3 text-sm">
-            <p className="flex items-center gap-2 font-medium text-success">
-                <Check className="size-4 shrink-0" />
+            <p className="flex items-center gap-2 font-medium text-foreground">
+                <Check aria-hidden className="size-4 shrink-0 text-success" />
                 Installiert: „{outcome.title}“ v{outcome.version}
             </p>
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -32,9 +32,9 @@ export function InstallOutcomeView({ outcome, installationHref }: { outcome: Ins
                             {step.ok ? (
                                 <Check aria-label="erledigt" className="mt-0.5 size-3.5 shrink-0 text-success" />
                             ) : (
-                                <TriangleAlert aria-label="Hinweis" className="mt-0.5 size-3.5 shrink-0 text-warn" />
+                                <TriangleAlert aria-label="Hinweis" className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-warn" />
                             )}
-                            <span className={step.ok ? 'text-foreground' : 'text-warn'}>
+                            <span className="text-foreground">
                                 {step.text}
                                 {step.link && (
                                     <>

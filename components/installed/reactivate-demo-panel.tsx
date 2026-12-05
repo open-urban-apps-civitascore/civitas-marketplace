@@ -3,7 +3,11 @@
 import { useActionState } from 'react'
 import { Loader2, RefreshCw } from 'lucide-react'
 
+import { Notice, type NoticeTone } from '@/components/ui/notice'
 import { reactivateDemoStreams, type ReactivateResult } from '@/lib/simulator-actions'
+
+/** A partial result is the person's to finish: trying again registers only the missing streams. */
+const TONES: Record<ReactivateResult['status'], NoticeTone> = { ok: 'success', partial: 'warn', error: 'error' }
 
 function feedbackText(result: ReactivateResult): string {
     const failures = (result.failed ?? [])
@@ -13,7 +17,7 @@ function feedbackText(result: ReactivateResult): string {
         case 'ok':
             return `${result.registered} Stream(s) reaktiviert.`
         case 'partial':
-            return `${result.registered} Stream(s) reaktiviert, fehlgeschlagen: ${failures} — erneut versuchen registriert nur die fehlenden nach.`
+            return `${result.registered} Stream(s) reaktiviert, fehlgeschlagen: ${failures} - erneut versuchen registriert nur die fehlenden nach.`
         default:
             return failures ? `Reaktivierung fehlgeschlagen: ${failures}` : `Reaktivierung fehlgeschlagen: ${result.detail}`
     }
@@ -40,7 +44,7 @@ export function ReactivateDemoPanel({
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="text-xs font-medium text-foreground">Demo-Daten</span>
                 <span className="text-xs text-muted-foreground">
-                    Keine Streams registriert — Simulator neu gestartet?
+                    Keine Streams registriert - Simulator neu gestartet?
                 </span>
                 <form action={formAction} className="ml-auto">
                     <input type="hidden" name="installationId" value={installationId} />
@@ -60,11 +64,9 @@ export function ReactivateDemoPanel({
                 </form>
             </div>
             {result && (
-                <p
-                    className={`mt-1 text-xs ${result.status === 'ok' ? 'text-success' : 'text-error'}`}
-                >
+                <Notice tone={TONES[result.status]} live className="mt-2">
                     {feedbackText(result)}
-                </p>
+                </Notice>
             )}
         </div>
     )

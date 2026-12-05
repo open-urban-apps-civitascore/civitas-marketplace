@@ -33,8 +33,8 @@ const TONES: Record<NoticeTone, { icon: LucideIcon; box: string; mark: string }>
  * The one container for a message. Server-safe: no hooks, no 'use client'.
  *
  * `live` is for results of an action the person just took: an error is then
- * announced at once, everything else politely. A message that is simply part
- * of the page stays silent.
+ * announced at once, everything else politely, and the box fades in. A message
+ * that is simply part of the page stays silent and still.
  */
 export function Notice({
     tone,
@@ -56,7 +56,7 @@ export function Notice({
     return (
         <div
             role={live ? (tone === 'error' ? 'alert' : 'status') : undefined}
-            className={cn('flex gap-3 rounded-lg border px-4 py-3 text-sm', box, className)}
+            className={cn('flex gap-3 rounded-lg border px-4 py-3 text-sm', box, live && 'motion-safe:animate-notice-in', className)}
         >
             <Icon aria-hidden className={cn('mt-0.5 size-4 shrink-0', mark)} />
             <div className="flex min-w-0 flex-1 flex-col gap-1">

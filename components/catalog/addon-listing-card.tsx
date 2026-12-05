@@ -73,8 +73,8 @@ export function AddonListingCard({ entry }: { entry: ParsedAddon }) {
                                 listing.install?.source.ref.slice(0, 7)}
                         </span>
                     ) : (
-                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-warn">
-                            <CircleAlert className="size-3.5" />
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground">
+                            <CircleAlert aria-hidden className="size-3.5 text-amber-600 dark:text-warn" />
                             Angaben unvollständig
                         </span>
                     )}

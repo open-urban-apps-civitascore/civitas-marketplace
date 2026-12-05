@@ -6,9 +6,11 @@ import { DefaultChatTransport, isToolUIPart, type UIMessage } from 'ai'
 import { Check, ChevronDown, ExternalLink, Loader2, Pencil, Search, Send, Sparkles, Wand2 } from 'lucide-react'
 
 import { ChatMarkdown } from '@/components/assistant/chat-markdown'
-import { FEEDBACK_STYLES, feedbackText } from '@/components/catalog/install-button'
+import { feedbackText, INSTALL_RESULT_TONES } from '@/components/catalog/install-button'
 import { InstallDialog } from '@/components/catalog/install-dialog'
 import { SamplePreview } from '@/components/catalog/sample-preview'
+import { ExternalAnchor } from '@/components/ui/button'
+import { InlineNotice, Notice } from '@/components/ui/notice'
 import { installProposal, loadInstallOptions, type InstallOptions } from '@/lib/assistant/actions'
 import { describeGenerator } from '@/lib/assistant/describe'
 import type { StructureProposal } from '@/lib/assistant/proposal'
@@ -158,7 +160,7 @@ export function AssistantChat() {
                     Denkt nach …
                 </div>
             )}
-            {error && <p className="text-xs text-error">{error.message}</p>}
+            {error && <InlineNotice tone="error">{error.message}</InlineNotice>}
             <div ref={endRef} />
             </div>
 
@@ -227,7 +229,7 @@ function AssistantPart({
         )
     }
 
-    if (part.state === 'output-error') return <p className="text-xs text-error">{part.errorText}</p>
+    if (part.state === 'output-error') return <InlineNotice tone="error">{part.errorText}</InlineNotice>
     if (part.state !== 'output-available') {
         return (
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -238,7 +240,7 @@ function AssistantPart({
     }
 
     const output = part.output as UseCaseToolOutput | StructureToolOutput | RecommendationToolOutput
-    if (!output.ok) return <p className="text-xs text-error">{output.error}</p>
+    if (!output.ok) return <InlineNotice tone="error">{output.error}</InlineNotice>
 
     return (
         <div className="flex flex-col gap-3">
@@ -417,15 +419,11 @@ function UseCaseCard({
                             onInstalled(plan.title, result, steps.some((step) => step.kind === 'Karte'))
                         }
                     />
+                ) : optionsError ? (
+                    <InlineNotice tone="error">{optionsError}</InlineNotice>
                 ) : (
                     <span className="inline-flex items-center gap-1.5 px-1 py-1.5 text-xs text-muted-foreground">
-                        {optionsError ? (
-                            <span className="text-error">{optionsError}</span>
-                        ) : (
-                            <>
-                                <Loader2 className="size-3.5 animate-spin" /> Lade Datenpools …
-                            </>
-                        )}
+                        <Loader2 className="size-3.5 animate-spin" /> Lade Datenpools …
                     </span>
                 )}
                 {options?.demoAvailable && <SamplePreview entryId={plan.entryId} displayName={plan.title} />}
@@ -505,22 +503,17 @@ function StructureCard({
             </div>
 
             {result && (
-                <p className={`text-xs leading-relaxed ${FEEDBACK_STYLES[result.status]}`}>
+                <Notice
+                    tone={INSTALL_RESULT_TONES[result.status]}
+                    live
+                    action={
+                        done && result.installationId ? (
+                            <ExternalAnchor href={installationHref(result.installationId)}>Installation ansehen</ExternalAnchor>
+                        ) : undefined
+                    }
+                >
                     {feedbackText(result)}
-                    {done && result.installationId && (
-                        <>
-                            {' '}
-                            <a
-                                href={installationHref(result.installationId)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="font-medium underline"
-                            >
-                                Installation ansehen ↗
-                            </a>
-                        </>
-                    )}
-                </p>
+                </Notice>
             )}
         </div>
     )
