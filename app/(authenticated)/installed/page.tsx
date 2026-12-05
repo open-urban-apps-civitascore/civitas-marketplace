@@ -127,8 +127,8 @@ function InstallationCard({
 
     return (
         <div className="overflow-hidden rounded-xl border bg-card">
-            {/* Two columns from sm up: a long name wraps in its own column, so date and buttons never move. */}
-            <div className="grid gap-x-4 gap-y-2 border-b bg-muted/50 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+            {/* Two columns from sm up. The name keeps 16rem, so a long message beside the buttons cannot squeeze it away. */}
+            <div className="grid gap-x-4 gap-y-2 border-b bg-muted/50 px-4 py-3 sm:grid-cols-[minmax(16rem,1fr)_auto] sm:items-start">
                 <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
                     <span className="font-medium text-foreground">
                         {installationTitle(installation)}
