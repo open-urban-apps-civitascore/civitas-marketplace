@@ -27,6 +27,18 @@ import { datasetStatusLabel } from '@/lib/ui/dataset-status'
 import { uninstallBlocker } from '@/lib/uninstall-blocker'
 import { uninstallSummary } from '@/lib/uninstall-summary'
 
+interface InstallationParts {
+    installation: ActiveInstallation
+    dataset: DatasetOverview | null
+    dashboards: InstalledDashboardLink[]
+    streams: InstallationStream[] | null
+    simulatorUiBase?: string
+    /** The catalogue entry to start demo data from; absent when its package brings none. */
+    demoDataEntryId?: string
+    /** The map page, when the package publishes a layer. */
+    map?: { href: string; title: string } | null
+}
+
 /**
  * What an installed use case is in THIS instance, below the catalogue's
  * description of it. The hero above answers "should we install this?"; this
@@ -44,6 +56,85 @@ import { uninstallSummary } from '@/lib/uninstall-summary'
  * Demo data is spoken of only for a package that brings some (`demoDataEntryId`).
  */
 export function InstallationSection({
+    removesCharts = false,
+    ...parts
+}: InstallationParts & {
+    /** Superset is connected: an uninstall clears its charts too. */
+    removesCharts?: boolean
+}) {
+    const { installation, dataset, streams } = parts
+    const blocker = uninstallBlocker(dataset)
+
+    return (
+        <section aria-labelledby="installation-heading" className="overflow-hidden rounded-md border bg-card">
+            <RefreshWhilePending pending={Boolean(dataset?.pendingOperation)} />
+            <div className="border-b px-6 py-4">
+                <h2 id="installation-heading" className="text-lg font-semibold text-foreground">
+                    In dieser Instanz
+                </h2>
+                <p className="mt-0.5 text-sm text-muted-foreground">
+                    Was die Installation angelegt hat, in der Reihenfolge, in der die Daten fließen.
+                </p>
+            </div>
+
+            <InstallationFlow {...parts} className="px-6 py-5" />
+
+            <UninstallScope>
+                <div className="flex flex-col gap-3 border-t bg-muted/20 px-6 py-4">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="min-w-0 flex-1 text-xs leading-relaxed">
+                            {blocker ? (
+                                <InlineNotice tone="warn" id="uninstall-blocker">
+                                    <span className="font-medium text-foreground">{blocker.reason}</span> {blocker.remedy}
+                                    {blocker.warning && <> {blocker.warning}</>}
+                                    {installation.dataSetId && (
+                                        <>
+                                            {' '}
+                                            <a
+                                                href={datasetHref(installation.dataSetId)}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className="inline-flex items-center gap-0.5 font-medium underline-offset-2 hover:underline"
+                                            >
+                                                Datensatz im Portal öffnen
+                                                <ArrowUpRight aria-hidden className="size-3.5" />
+                                            </a>
+                                        </>
+                                    )}
+                                </InlineNotice>
+                            ) : (
+                                <p className="text-muted-foreground">
+                                    Entfernt alles, was die Installation angelegt hat. Das Protokoll der
+                                    Installation bleibt erhalten.
+                                </p>
+                            )}
+                        </div>
+                        <div className="sm:shrink-0">
+                            <UninstallButton
+                                installationId={installation.id}
+                                summary={uninstallSummary({
+                                    ...installation,
+                                    datapoolName: dataset?.datapool?.name,
+                                    demoStreams: streams?.length,
+                                    removesCharts,
+                                    statusKnown: dataset?.status !== undefined,
+                                })}
+                                size="md"
+                                disabled={blocker !== null}
+                                describedBy={blocker ? 'uninstall-blocker' : undefined}
+                            />
+                        </div>
+                    </div>
+                    {/* Beneath the row, never inside it (design system §4.4). */}
+                    <UninstallNotice datasetHref={installation.dataSetId ? datasetHref(installation.dataSetId) : undefined} />
+                </div>
+            </UninstallScope>
+        </section>
+    )
+}
+
+/** The things an installation made, with the way to each; `actions`: with what maintains them. */
+export function InstallationFlow({
     installation,
     datasets,
     dashboards,

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/session', () => ({ requireSession: vi.fn(async () => ({ user: { name: 'Test' } })), getAccessToken: vi.fn(async () => 't') }))
 
-import { getRepoListMeta, getRepoListSummaries, resetRepoListCacheForTests } from '@/lib/catalog/repo-list'
+import { adoptRepoListIfNewer, getRepoListMeta, getRepoListSummaries, resetRepoListCacheForTests } from '@/lib/catalog/repo-list'
 import type { MergeRequestNote } from '@/lib/export/gitlab'
 import { inProgressItems, rowProgress } from '@/lib/export/in-progress-items'
 import { shareSourceLine, withdrawalMark } from '@/lib/export/merge-request-text'
@@ -848,7 +848,7 @@ describe('the catalogue pages’ copy of the index', () => {
     const listingSees = (seen: unknown) => ({ ...FILES, 'main|index.json': JSON.stringify(seen) })
     const fetchesOfTheCatalogue = (calls: string[]) => count(calls, '/-/raw/main/index.json')
 
-    it('is fetched again once the listing saw a newer index of the same project and branch', async () => {
+    it('is the newer index the listing saw of the same project and branch, without asking again', async () => {
         const gitlab = fakeGitLab([], { served: index('1.0.0'), files: listingSees(index('1.0.1')) })
         vi.stubGlobal('fetch', gitlab.fetchImpl)
         await getRepoListSummaries('usecase')
@@ -857,9 +857,8 @@ describe('the catalogue pages’ copy of the index', () => {
 
         await readShareListing()
         const meta = await getRepoListMeta()
-        expect(fetchesOfTheCatalogue(gitlab.calls)).toBe(2)
-        // Fetched afresh, so not flagged stale.
-        expect(meta.stale).toBe(false)
+        expect(fetchesOfTheCatalogue(gitlab.calls)).toBe(1)
+        expect(meta).toMatchObject({ version: '1.0.1', stale: false })
     })
 
     it('counts a later updatedAt as newer too, and leaves the same index alone', async () => {
@@ -867,8 +866,8 @@ describe('the catalogue pages’ copy of the index', () => {
         vi.stubGlobal('fetch', later.fetchImpl)
         await getRepoListSummaries('usecase')
         await readShareListing()
-        await getRepoListSummaries('usecase')
-        expect(fetchesOfTheCatalogue(later.calls)).toBe(2)
+        expect(adoptRepoListIfNewer(index('1.0.0', '2026-10-02T00:00:00Z'))).toBe(false)
+        expect(fetchesOfTheCatalogue(later.calls)).toBe(1)
 
         resetRepoListCacheForTests()
         const same = fakeGitLab([], { served: index('1.0.0'), files: listingSees(index('1.0.0')) })

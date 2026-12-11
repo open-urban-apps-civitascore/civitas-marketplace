@@ -60,6 +60,17 @@ describe('step 3 after a reload, once the package is submitted (UX-Test 1, 20)',
         expect(text(render({ row: accepted, catalogBlocker: 'Der Katalog ist noch nicht eingerichtet.' }))).toContain('Der Katalog ist noch nicht eingerichtet.')
     })
 
+    it('becomes the success page once the version is in the catalogue, with the way there and the way out', () => {
+        const listed = row({ ...accepted, packageId: 'urn:stadt:usecase:baeume', catalog: { state: 'listed' } })
+        const html = render({ row: listed })
+        expect(text(html)).toContain('„Baumkataster“ ist jetzt im Katalog')
+        expect(html).toMatch(/<a href="\/use-cases\/stadt\/baeume"[^>]*bg-primary[^>]*>Im Katalog ansehen<\/a>/)
+        expect(html).toMatch(/<a href="\/export\/shared"[^>]*>Fertig<\/a>/)
+        expect(html).not.toContain('ist eingereicht')
+        expect(html).not.toContain('<ol')
+        expect(html).not.toContain('Merge Request')
+    })
+
     it('spins while GitLab is asked, and says when the version is not in the list', () => {
         const loading = render({ row: undefined, reading: 'loading' })
         expect(loading).toContain('animate-spin')
