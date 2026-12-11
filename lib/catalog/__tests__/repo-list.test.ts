@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { parseCatalogAddon } from '@/lib/addon-catalog/listing'
 import {
-    expireRepoListIfOlder,
+    adoptRepoListIfNewer,
     findRepoListSummary,
     getRepoListAddons,
     getRepoListMeta,
@@ -135,7 +135,8 @@ describe('repo-list', () => {
 
         // The one request of the minute is used up: the next is not sent.
         vi.stubEnv('GITLAB_REQUESTS_PER_MINUTE', '1')
-        expect(expireRepoListIfOlder({ version: '9.0.0' })).toBe(true)
+        vi.useFakeTimers({ now: Date.now() + 30_000 })
+        vi.stubEnv('REPO_LIST_TTL_SECONDS', '20')
         const meta = await getRepoListMeta()
         expect(fetchMock).toHaveBeenCalledTimes(1)
         expect(meta.stale).toBe(true)
@@ -426,30 +427,64 @@ describe('parseRepoListIndex: organisations', () => {
     })
 })
 
-describe('expireRepoListIfOlder', () => {
-    it('makes the next read fetch again when a newer index was seen, and serves the old one if that fails', async () => {
-        const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(VALID_INDEX)).mockRejectedValue(new Error('network down'))
-        vi.stubGlobal('fetch', fetchMock)
-        await getRepoListSummaries('usecase')
+describe('adoptRepoListIfNewer', () => {
+    const SECOND = { ...VALID_INDEX.useCases[0], id: 'urn:openurbanapps:usecase:freibad', displayName: 'Freibad' }
+    const NEWER = { ...VALID_INDEX, version: '3.0.1', updatedAt: '2026-08-30T00:00:00Z', useCases: [...VALID_INDEX.useCases, SECOND] }
 
-        expect(expireRepoListIfOlder({ version: '3.0.1' })).toBe(true)
-        // Marked once: a second sighting before the next read changes nothing.
-        expect(expireRepoListIfOlder({ version: '3.0.2' })).toBe(false)
+    it('serves a newer index at once, without asking the slower public copy again', async () => {
+        const fetchMock = vi.fn().mockResolvedValue(jsonResponse(VALID_INDEX))
+        vi.stubGlobal('fetch', fetchMock)
         expect(await getRepoListSummaries('usecase')).toHaveLength(1)
-        expect(fetchMock).toHaveBeenCalledTimes(2)
-        expect((await getRepoListMeta()).stale).toBe(true)
+
+        expect(adoptRepoListIfNewer(NEWER)).toBe(true)
+        expect((await getRepoListSummaries('usecase')).map(({ displayName }) => displayName)).toEqual(['Verkehrszählung', 'Freibad'])
+        expect(await getRepoListMeta()).toMatchObject({ version: '3.0.1', stale: false })
+        expect(fetchMock).toHaveBeenCalledTimes(1)
     })
 
-    it('counts a later updatedAt as newer, and nothing older, equal or unreadable', async () => {
+    it('reaches the pages from an API route, for which Next.js loads this module a second time', async () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(VALID_INDEX)))
         await getRepoListSummaries('usecase')
-        for (const seen of [{ version: '3.0.0' }, { version: '2.9.9' }, { version: 'drei' }, {}, { updatedAt: '2026-08-28T00:00:00Z' }, { updatedAt: 'gestern' }]) {
-            expect(expireRepoListIfOlder(seen), JSON.stringify(seen)).toBe(false)
-        }
-        expect(expireRepoListIfOlder({ version: '3.0.0', updatedAt: '2026-08-30T00:00:00Z' })).toBe(true)
+        vi.resetModules()
+        const inTheRoute = await import('@/lib/catalog/repo-list')
+        expect(inTheRoute.adoptRepoListIfNewer).not.toBe(adoptRepoListIfNewer)
+
+        expect(inTheRoute.adoptRepoListIfNewer(NEWER)).toBe(true)
+        expect(await getRepoListSummaries('usecase')).toHaveLength(2)
     })
 
-    it('has nothing to do before anything was fetched', () => {
-        expect(expireRepoListIfOlder({ version: '9.9.9' })).toBe(false)
+    it('leaves the catalogue alone for an index that is older, equal, unreadable or invalid', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(VALID_INDEX)))
+        await getRepoListSummaries('usecase')
+        for (const seen of [VALID_INDEX, { ...NEWER, version: '2.9.9', updatedAt: VALID_INDEX.updatedAt }, {}, null, 'x', { ...NEWER, useCases: [{ id: 'kaputt' }] }]) {
+            expect(adoptRepoListIfNewer(seen), JSON.stringify(seen)).toBe(false)
+        }
+        expect(await getRepoListMeta()).toMatchObject({ version: '3.0.0', stale: false })
+    })
+
+    it('counts a later updatedAt as newer', async () => {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(VALID_INDEX)))
+        await getRepoListSummaries('usecase')
+        expect(adoptRepoListIfNewer({ ...NEWER, version: '3.0.0' })).toBe(true)
+    })
+
+    it('fills a catalogue that could not be read', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network down')))
+        expect(await getRepoListSummaries('usecase')).toEqual([])
+        expect(adoptRepoListIfNewer(VALID_INDEX)).toBe(true)
+        expect(await getRepoListSummaries('usecase')).toHaveLength(1)
+    })
+
+    it('is not overwritten by an older answer still on its way', async () => {
+        let answer: (response: Response) => void = () => {}
+        vi.stubGlobal('fetch', vi.fn().mockImplementation(() => new Promise<Response>((resolve) => (answer = resolve))))
+        const asked = getRepoListSummaries('usecase')
+        await vi.waitFor(() => expect(fetch).toHaveBeenCalled())
+        adoptRepoListIfNewer(NEWER)
+        answer(jsonResponse(VALID_INDEX))
+        expect(await asked).toHaveLength(2)
+        expect(await getRepoListMeta()).toMatchObject({ version: '3.0.1' })
     })
 })

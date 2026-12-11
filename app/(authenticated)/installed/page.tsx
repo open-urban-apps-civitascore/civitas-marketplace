@@ -3,7 +3,6 @@ import { LayoutList } from 'lucide-react'
 
 import { InstallationSection } from '@/components/catalog/installation-section'
 import { InstallationModal } from '@/components/installed/installation-modal'
-import { NewInstallation } from '@/components/installed/new-installation'
 import { SimulatorPanel } from '@/components/installed/simulator-panel'
 import { StartDemoDataRow } from '@/components/installed/start-demo-data'
 import { UninstallButton, UninstallNotice, UninstallScope } from '@/components/installed/uninstall-button'
@@ -119,14 +118,11 @@ function InstallationCard({
     simulations,
     simulatorLive,
     simulatorUiBase,
-    isNew = false,
 }: {
     installation: InstallationRow
     simulations: SimulationStatus[]
     simulatorLive: boolean
     simulatorUiBase?: string
-    /** Just installed. */
-    isNew?: boolean
 }) {
     const showsActions = recordsArtifactActions(installation.artifacts)
 
@@ -139,7 +135,6 @@ function InstallationCard({
                         <span className="font-medium text-foreground">
                             {installationTitle(installation)}
                         </span>
-                        {isNew && <span className="rounded bg-success/10 px-1.5 py-0.5 text-xs font-medium text-success dark:bg-success/20">Neu</span>}
                         {/* Packages the assistant generated carry their own id prefix (lib/assistant/usecase). */}
                         {installation.packageId?.startsWith('urn:openurbanapps:usecase:assistent-') && (
                             <span className="rounded-md bg-violet-500/10 px-1.5 py-0.5 text-xs font-medium text-violet-700 dark:text-violet-400">
@@ -282,13 +277,13 @@ function InstallationCard({
 export default async function InstalledPage({
     searchParams,
 }: {
-    searchParams: Promise<{ installation?: string | string[]; new?: string | string[] }>
+    searchParams: Promise<{ installation?: string | string[] }>
 }) {
     await requireSession()
     const accessToken = await getAccessToken()
     // `?installation=<id>` opens one installation's overview over the list, so
     // the view has an address the assistant can link to after an install.
-    const { installation: requested, new: newId } = await searchParams
+    const { installation: requested } = await searchParams
     const openId = typeof requested === 'string' && requested ? requested : undefined
 
     const list = await readAllInstallations<InstallationRow>(accessToken)
@@ -390,20 +385,15 @@ export default async function InstalledPage({
                         : 'Zurzeit ist nichts installiert.'}
                 </p>
             ) : (
-                active.map((installation) => {
-                    const isNew = installation.id === newId
-                    const card = (
-                        <InstallationCard
-                            key={installation.id}
-                            installation={installation}
-                            simulations={simulations}
-                            simulatorLive={simulatorLive}
-                            simulatorUiBase={simulatorUiBase}
-                            isNew={isNew}
-                        />
-                    )
-                    return isNew ? <NewInstallation key={installation.id} installationId={installation.id}>{card}</NewInstallation> : card
-                })
+                active.map((installation) => (
+                    <InstallationCard
+                        key={installation.id}
+                        installation={installation}
+                        simulations={simulations}
+                        simulatorLive={simulatorLive}
+                        simulatorUiBase={simulatorUiBase}
+                    />
+                ))
             )}
 
             {history.length > 0 && (

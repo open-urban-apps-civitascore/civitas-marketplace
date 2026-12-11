@@ -7,7 +7,7 @@ import {
 import { assembleCatalogEntry } from '@/lib/catalog/assemble'
 import { fetchCatalogEntry } from '@/lib/catalog/bundle'
 import {
-    expireRepoListIfOlder,
+    adoptRepoListIfNewer,
     findRepoListSummary,
     getRepoListAddons,
     getRepoListMeta,
@@ -66,22 +66,14 @@ function mockSummaries(type: 'usecase' | 'datastructure'): CatalogSummary[] {
         .map((pkg) => mockSummary(pkg.manifest))
 }
 
-/**
- * Tells the catalogue that `indexJson`, its own index read elsewhere (the
- * share pages read it from GitLab), may be newer than what the catalogue
- * pages have cached; see `expireRepoListIfOlder`. Never in mock mode: the
- * fixtures are the catalogue there, and no index read anywhere replaces
- * them. True when the cached copy was marked for a new fetch.
- */
-export function expireCatalogIfOlder(indexJson: string): boolean {
+/** Serves `indexJson`, the catalogue's own index read elsewhere, if it is newer. Never in mock mode: there the fixtures are the catalogue. */
+export function adoptCatalogIfNewer(indexJson: string): boolean {
     if (isMockCatalog()) return false
-    let seen: unknown
     try {
-        seen = JSON.parse(indexJson)
+        return adoptRepoListIfNewer(JSON.parse(indexJson))
     } catch {
         return false
     }
-    return seen !== null && typeof seen === 'object' ? expireRepoListIfOlder(seen as { version?: unknown; updatedAt?: unknown }) : false
 }
 
 /** Catalogue rows of one type, for the listing pages. */

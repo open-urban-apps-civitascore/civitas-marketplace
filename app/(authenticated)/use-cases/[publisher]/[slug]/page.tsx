@@ -6,7 +6,7 @@ import { CatalogIllustration } from '@/components/catalog/catalog-illustration'
 import { CurationTierBadge } from '@/components/catalog/curation-tier'
 import { DemoDataPanel } from '@/components/catalog/demo-data-panel'
 import { InstallDialog } from '@/components/catalog/install-dialog'
-import { InstallationSection } from '@/components/catalog/installation-section'
+import { InstallationFlow, InstallationSection } from '@/components/catalog/installation-section'
 import { LogicModel } from '@/components/catalog/logic-model'
 import { PackageOutcomes } from '@/components/catalog/package-outcomes'
 import { PackageInterfaces, PackageParts } from '@/components/catalog/package-parts'
@@ -170,7 +170,18 @@ export default async function UseCaseDetailPage({
                                         canCreateDatapool={canCreateDatapool}
                                         acknowledge={listing.curation ? (listing.curation.tier === 'experimental' ? 'experimental' : undefined) : 'unreviewed'}
                                         contents={contents}
-                                        opensInstalled
+                                        overview={
+                                            installation && (
+                                                <InstallationFlow
+                                                    installation={installation}
+                                                    dataset={dataset}
+                                                    dashboards={dashboards}
+                                                    streams={streams}
+                                                    simulatorUiBase={simulatorUiUrl()}
+                                                    actions={false}
+                                                />
+                                            )
+                                        }
                                     />
                                     {demo === 'ready' && !installed && (
                                         <SamplePreview entryId={listing.id} displayName={listing.displayName} />

@@ -1,23 +1,20 @@
 'use client'
 
-import { useActionState, useEffect, useId, useRef, useState, useTransition, type ReactNode } from 'react'
-import { useRouter } from 'next/navigation'
-import { ArrowLeft, ArrowRight, Download, FileSearch, PlayCircle, ShieldCheck, X } from 'lucide-react'
+import { useActionState, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { ArrowLeft, ArrowRight, CircleCheck, Download, FileSearch, PlayCircle, ShieldCheck, X } from 'lucide-react'
 
 import { feedbackText, INSTALL_RESULT_TONES } from '@/components/catalog/install-button'
-import { InstallOutcomeView } from '@/components/catalog/install-outcome'
+import { InstalledView } from '@/components/catalog/installed-view'
 import { SubmitButton } from '@/components/catalog/submit-button'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
-import { InlineNotice, Notice, Pending } from '@/components/ui/notice'
+import { InlineNotice, Notice } from '@/components/ui/notice'
 import { Select } from '@/components/ui/select'
 import type { PackageContents, SourceConnection } from '@/lib/catalog/package-contents'
 import { DATAPOOL_NAME_MAX, DATAPOOL_NAME_MIN, suggestDatapoolName } from '@/lib/datapool-name'
 import type { DatapoolOption } from '@/lib/datapools'
 import { demoDataState, type DemoDataState } from '@/lib/demo-data'
 import { installEntry, type InstallResult } from '@/lib/install-actions'
-import { keepInstallOutcome, newInstallationHref } from '@/lib/install-result'
-import { tabStorage } from '@/lib/tab-storage'
 import { cn } from '@/lib/utils'
 
 /**
@@ -99,7 +96,7 @@ export function InstallDialog({
     title,
     datapoolNamePrefix = '',
     installationHref,
-    opensInstalled = false,
+    overview,
     onInstalled,
 }: {
     entryId: string
@@ -129,8 +126,8 @@ export function InstallDialog({
     datapoolNamePrefix?: string
     /** Where the new installation can be looked at; set, the success message links there in a new tab. */
     installationHref?: (installationId: string) => string
-    /** After a success the page „Installiert“ opens at the new installation and shows the result. */
-    opensInstalled?: boolean
+    /** The installation as the page shows it, for the dialog's last view; there once the page knows the installation. */
+    overview?: ReactNode
     /** Called once when the install succeeded, e.g. for the assistant to report it in the chat. */
     onInstalled?: (result: InstallResult) => void
 }) {
@@ -156,19 +153,17 @@ export function InstallDialog({
     // The action's result is the same object on every render after the install,
     // so the ref keeps the success from being reported twice.
     const reported = useRef<InstallResult | null>(null)
-    const router = useRouter()
-    const [leaving, startLeaving] = useTransition()
+    const heading = useRef<HTMLHeadingElement>(null)
     useEffect(() => {
         if (result?.status !== 'created' || reported.current === result) return
         reported.current = result
+        // The button that had the focus is gone with the wizard.
+        heading.current?.focus()
         onInstalled?.(result)
-        const { installationId, outcome } = result
-        if (!opensInstalled || !installationId) return
-        if (outcome) keepInstallOutcome(tabStorage(), installationId, outcome)
-        startLeaving(() => router.push(newInstallationHref(installationId)))
-    }, [result, onInstalled, opensInstalled, router])
+    }, [result, onInstalled])
 
-    const done = installed || result?.status === 'created'
+    const created = result?.status === 'created' ? result : undefined
+    const done = installed || created !== undefined
     const datapool = datapools.find((pool) => pool.id === datapoolId)
     // A custom source without an address would install the package default and
     // silently ignore the user's choice — block the step instead. The same goes
@@ -212,8 +207,9 @@ export function InstallDialog({
 
             <Modal open={open} onClose={close} labelledBy={titleId}>
                 <div className="flex items-start justify-between gap-3 border-b p-5">
-                    <h2 id={titleId} className="text-lg font-semibold text-foreground">
-                        {title ?? `„${displayName}“ nachnutzen`}
+                    <h2 id={titleId} ref={heading} tabIndex={-1} className="flex items-center gap-2 text-lg font-semibold text-foreground outline-none">
+                        {created && <CircleCheck aria-hidden className="size-5 shrink-0 text-success" />}
+                        {created ? `„${displayName}“ ist installiert` : (title ?? `„${displayName}“ nachnutzen`)}
                     </h2>
                     <button
                         type="button"
@@ -225,7 +221,23 @@ export function InstallDialog({
                     </button>
                 </div>
 
-                {needsAcknowledgement ? (
+                {created ? (
+                    <>
+                        <div className="flex flex-col gap-4 overflow-y-auto p-5">
+                            <InstalledView
+                                result={created}
+                                draft={releaseMode === 'draft'}
+                                overview={overview}
+                                installationHref={created.installationId && installationHref?.(created.installationId)}
+                            />
+                        </div>
+                        <div className="flex justify-end border-t p-4">
+                            <Button variant="primary" onClick={close}>
+                                Fertig
+                            </Button>
+                        </div>
+                    </>
+                ) : needsAcknowledgement ? (
                     <>
                         <div className="flex flex-col gap-3 overflow-y-auto p-5">
                             <Notice tone="warn" title={ACKNOWLEDGEMENT[acknowledge].title}>
@@ -311,33 +323,9 @@ export function InstallDialog({
                                 />
                             )}
 
-                            {leaving && <Pending>Installiert. Ihre Installation wird geöffnet …</Pending>}
-                            {step === 2 && !leaving && result?.status === 'created' && result.outcome && (
-                                <InstallOutcomeView
-                                    outcome={result.outcome}
-                                    installationHref={
-                                        result.installationId && installationHref
-                                            ? installationHref(result.installationId)
-                                            : undefined
-                                    }
-                                />
-                            )}
-                            {step === 2 && !leaving && result && !(result.status === 'created' && result.outcome) && (
+                            {step === 2 && result && (
                                 <Notice tone={INSTALL_RESULT_TONES[result.status]} live>
                                     {feedbackText(result)}
-                                    {result.status === 'created' && result.installationId && installationHref && (
-                                        <>
-                                            {' '}
-                                            <a
-                                                href={installationHref(result.installationId)}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                className="font-medium underline"
-                                            >
-                                                Installation ansehen ↗
-                                            </a>
-                                        </>
-                                    )}
                                 </Notice>
                             )}
                         </div>
@@ -360,7 +348,7 @@ export function InstallDialog({
                                         <ArrowRight aria-hidden className="size-4" />
                                     </Button>
                                 ) : done ? (
-                                    <Button variant="primary" onClick={close} disabled={leaving}>
+                                    <Button variant="primary" onClick={close}>
                                         Fertig
                                     </Button>
                                 ) : (

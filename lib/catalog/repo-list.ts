@@ -59,21 +59,24 @@ const DEFAULT_TTL_SECONDS = 900
 const FETCH_TIMEOUT_MS = 5000
 const RETRY_AFTER_FAILURE_MS = 60_000
 
-// Module-scoped: shared across requests within a server process, reset on deploy.
-let cache: CacheEntry | undefined
-/** After a failure no new attempt before this, so not every page view asks again. */
-let retryAt = 0
-/** Until when a refusal holds the next attempt back, for the hint. */
-let refusedUntil = 0
-/** The request under way, which views asking at the same time share. */
-let loading: Promise<CacheEntry> | undefined
+interface RepoListState {
+    cache?: CacheEntry
+    /** After a failure no new attempt before this, so not every page view asks again. */
+    retryAt: number
+    /** Until when a refusal holds the next attempt back, for the hint. */
+    refusedUntil: number
+    /** The request under way, which views asking at the same time share. */
+    loading?: Promise<CacheEntry>
+}
 
-/** Test seam: clears the module-scoped cache between test cases. */
+// On globalThis, reset on deploy: Next.js loads this module once for pages and once for API routes,
+// and what „Teilen“ reads through its route has to reach the catalogue pages.
+const STATE_KEY = Symbol.for('civitas-marketplace.repo-list')
+const state = ((globalThis as Record<symbol, unknown>)[STATE_KEY] ??= { retryAt: 0, refusedUntil: 0 }) as RepoListState
+
+/** Test seam: clears the cache between test cases. */
 export function resetRepoListCacheForTests(): void {
-    cache = undefined
-    retryAt = 0
-    refusedUntil = 0
-    loading = undefined
+    Object.assign(state, { cache: undefined, retryAt: 0, refusedUntil: 0, loading: undefined })
 }
 
 function ttlMs(): number {
@@ -258,6 +261,7 @@ function emptyEntry(origin: 'unconfigured' | 'unreachable'): CacheEntry {
 }
 
 async function loadIndex(): Promise<CacheEntry> {
+    const { cache } = state
     // Serve a fresh, healthy cache without touching the network. A stale entry
     // is retried, but not before `retryAt`.
     if (cache && !cache.stale && Date.now() - cache.fetchedAt.getTime() < ttlMs()) {
@@ -269,14 +273,15 @@ async function loadIndex(): Promise<CacheEntry> {
         // No repo-list configured — serve an empty catalogue (honest, non-crashing).
         return emptyEntry('unconfigured')
     }
-    if (Date.now() < retryAt) return cache ?? emptyEntry('unreachable')
-    loading ??= fetchIndex(url).finally(() => {
-        loading = undefined
+    if (Date.now() < state.retryAt) return cache ?? emptyEntry('unreachable')
+    state.loading ??= fetchIndex(url).finally(() => {
+        state.loading = undefined
     })
-    return loading
+    return state.loading
 }
 
 async function fetchIndex(url: string): Promise<CacheEntry> {
+    const before = state.cache
     try {
         const response = await throughGate(url, { token: false }, () =>
             fetch(url, {
@@ -290,18 +295,23 @@ async function fetchIndex(url: string): Promise<CacheEntry> {
             throw new Error(`repo-list responded ${response.status} ${response.statusText}`)
         }
         const index = parseRepoListIndex(await response.json())
-        cache = { index, fetchedAt: new Date(), origin: 'remote', stale: false }
-        retryAt = refusedUntil = 0
-        return cache
+        // Adopted while this request was under way, and newer than its answer.
+        if (state.cache && state.cache !== before && isNewer(state.cache.index, index)) return state.cache
+        return serve(index)
     } catch (error) {
-        refusedUntil = error instanceof GitLabPausedError ? error.until : 0
-        retryAt = refusedUntil || Date.now() + RETRY_AFTER_FAILURE_MS
+        state.refusedUntil = error instanceof GitLabPausedError ? error.until : 0
+        state.retryAt = state.refusedUntil || Date.now() + RETRY_AFTER_FAILURE_MS
         console.error(`[repo-list] fetch/validate failed for ${url}:`, error)
         // Last-known-good: keep serving the previous valid state, flagged stale.
-        if (cache) return (cache = { ...cache, stale: true })
+        if (state.cache) return (state.cache = { ...state.cache, stale: true })
         // Cold start with an unreachable remote and nothing cached: empty catalogue.
         return emptyEntry('unreachable')
     }
+}
+
+function serve(index: RepoListIndex): CacheEntry {
+    state.retryAt = state.refusedUntil = 0
+    return (state.cache = { index, fetchedAt: new Date(), origin: 'remote', stale: false })
 }
 
 /** True when `candidate` is a higher x.y.z than `current`; false whenever either is no plain version. */
@@ -314,32 +324,33 @@ function isHigherVersion(candidate: unknown, current: string): boolean {
     return false
 }
 
-/**
- * Lets the next read fetch the index again when someone saw a newer one than
- * the cached copy: the share pages read `index.json` straight from GitLab,
- * and without this "Im Katalog ansehen" could land on an empty page for up
- * to the TTL after a catalogue entry was accepted (plan of 2026-10-18,
- * section 5). Newer means a higher index version or a later `updatedAt`,
- * both of which every catalogue proposal bumps. The cached copy is only
- * marked stale, not dropped: if the fetch fails, it is still served as
- * last-known-good. True when it was marked.
- *
- * The caller vouches that `seen` is the same index this module fetches (same
- * project, same branch); this module cannot tell.
- */
-export function expireRepoListIfOlder(seen: { version?: unknown; updatedAt?: unknown }): boolean {
-    if (!cache || cache.stale) return false
+function isNewer(seen: { version?: unknown; updatedAt?: unknown }, than: RepoListIndex): boolean {
     const seenAt = typeof seen.updatedAt === 'string' ? Date.parse(seen.updatedAt) : Number.NaN
-    const newer = isHigherVersion(seen.version, cache.index.version) || seenAt > Date.parse(cache.index.updatedAt)
-    if (newer) cache = { ...cache, stale: true }
-    return newer
+    return isHigherVersion(seen.version, than.version) || seenAt > Date.parse(than.updatedAt)
+}
+
+/**
+ * Serves an index someone just read straight from GitLab, so an accepted entry is in the catalogue at once.
+ * Asking the public file again would not do: GitLab hands out a copy that is up to two minutes old.
+ * The caller vouches that `seen` is the same index this module fetches (same project, same branch).
+ */
+export function adoptRepoListIfNewer(seen: unknown): boolean {
+    const { cache } = state
+    if (!isRecord(seen) || (cache && !cache.stale && !isNewer(seen, cache.index))) return false
+    try {
+        serve(parseRepoListIndex(seen))
+        return true
+    } catch (error) {
+        console.error('[repo-list] index read by „Teilen“ is not valid:', error)
+        return false
+    }
 }
 
 /** Freshness metadata for the "catalogue as of …" hint in the UI. */
 export async function getRepoListMeta(): Promise<CatalogMeta> {
     const { index, fetchedAt, origin, stale } = await loadIndex()
     const url = repoListUrl()
-    const until = Math.max((url && pausedUntil(url, false)) || 0, refusedUntil)
+    const until = Math.max((url && pausedUntil(url, false)) || 0, state.refusedUntil)
     return { version: index.version, fetchedAt, origin, stale, ...(until > Date.now() ? { pausedUntil: new Date(until) } : {}) }
 }
 

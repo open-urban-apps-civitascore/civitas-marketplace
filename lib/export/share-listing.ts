@@ -1,4 +1,4 @@
-import { expireCatalogIfOlder } from '@/lib/catalog/source'
+import { adoptCatalogIfNewer } from '@/lib/catalog/source'
 import { mapWithLimit } from '@/lib/concurrency'
 import {
     catalogBranch,
@@ -424,7 +424,7 @@ async function sourceOf(context: TargetContext, slug: string, mr: MergeRequestRe
     }
 }
 
-/** A newer index here also makes the catalogue pages read theirs again, where both read the same one. */
+/** A newer index here is served by the catalogue pages at once, where both read the same one. */
 async function readCatalogSide(repo: CatalogRepo | undefined, token: string, visit: Visit): Promise<CatalogSide | undefined> {
     if (!repo) return undefined
     const client: GitLabClient = { ...clientFor(repo.url, token), cache: SHARE_READS }
@@ -435,7 +435,7 @@ async function readCatalogSide(repo: CatalogRepo | undefined, token: string, vis
         visit.botRequests(client, project),
         visit.bot(client),
     ])
-    if (index !== undefined && servesSameIndex(repo)) expireCatalogIfOlder(index)
+    if (index !== undefined && servesSameIndex(repo)) adoptCatalogIfNewer(index)
     return {
         context: { openRequests, index, merged: byBot.filter((mr) => mr.state === 'merged' && parseCatalogBranch(mr.source_branch)) },
         client,

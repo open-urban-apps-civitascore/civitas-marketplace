@@ -88,6 +88,13 @@ export default async function MarketplacePage() {
             <PageHeader
                 title="Lösungen anderer Kommunen nachnutzen"
                 lead="Sie wollen in Ihrer Kommune ein Problem lösen oder eine Idee umsetzen? Gut möglich, dass eine andere Kommune dafür schon eine Lösung auf CIVITAS/CORE gebaut hat. Die übernehmen Sie hier, statt neu zu bauen."
+                actions={
+                    // PackagePlus means "contribute" (design system §6); outlined, because the search is the main action.
+                    <Link href={WIZARD_PATH} className={buttonClass('secondary')}>
+                        <PackagePlus aria-hidden className="size-4" />
+                        Eigene Lösung teilen
+                    </Link>
+                }
             />
 
             <CatalogSearchForm />
@@ -100,22 +107,6 @@ export default async function MarketplacePage() {
             </section>
 
             <CatalogHighlights sections={sections} heading="Im Katalog" />
-
-            {/* Answers what a provider worries about (secrets, local settings), not the packaging work. */}
-            <section className="flex flex-col items-start gap-4 rounded-xl border bg-muted/30 p-6 sm:flex-row sm:items-center sm:justify-between lg:p-8">
-                <div className="max-w-2xl">
-                    <p className="text-base font-semibold text-foreground">Eigene Lösung teilen</p>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                        Läuft bei Ihnen ein Anwendungsfall, der anderen Kommunen helfen würde? Geteilt wird der Aufbau -
-                        Zugangsdaten und gespeicherte Daten bleiben bei Ihnen.
-                    </p>
-                </div>
-                {/* Straight into the wizard; PackagePlus means "contribute" (design system §6). */}
-                <Link href={WIZARD_PATH} className={`${buttonClass('primary')} h-10 shrink-0 px-4`}>
-                    <PackagePlus aria-hidden className="size-4" />
-                    Neu teilen
-                </Link>
-            </section>
 
             <CatalogFreshness meta={meta} />
         </div>

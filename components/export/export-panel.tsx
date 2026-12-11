@@ -47,7 +47,8 @@ import { useCaseSlugPattern } from '@/lib/catalog/use-case-id'
 import { THEME_LABELS, type Theme } from '@/lib/catalog/vocabulary'
 import { useCatalogProposal } from '@/components/export/catalog-proposal'
 import { PartPanel, SteckbriefLayout } from '@/components/export/steckbrief-layout'
-import { SubmittedShare, submittedRow } from '@/components/export/submitted-share'
+import { ListedShare, SubmittedShare, submittedRow } from '@/components/export/submitted-share'
+import { useRereadOnReturn, useRereadWhileWaiting } from '@/components/export/listing-refresh'
 import { DiscardDraftDialog } from '@/components/export/delete-share-dialog'
 import { MetadataForm } from '@/components/export/metadata-form'
 import { OrganisationField } from '@/components/export/organisation-field'
@@ -63,6 +64,7 @@ import { Button, ExternalAnchor } from '@/components/ui/button'
 import { Disclosure } from '@/components/ui/disclosure'
 import { EmptyState, Section } from '@/components/ui/layout'
 import { InlineNotice, Notice, NoticeList, Pending } from '@/components/ui/notice'
+import { rowProgress } from '@/lib/export/share-tabs'
 import { resultTone } from '@/lib/export/result-tone'
 import { Select } from '@/components/ui/select'
 
@@ -297,6 +299,8 @@ function SubmittedStep({ shared, datasetId, view, catalogUrl }: { shared: Submit
     const { proposing, propose, outcomeFor } = useCatalogProposal(view.reload)
     const row = submittedRow(view.rows ?? [], shared, datasetId)
     const pkg = row && sharedPackageOf(view.rows ?? [], { slug: row.slug, targetKey: row.targetKey, anyInstance: true }, view.instance)
+    useRereadOnReturn(true, view.readAt, view.pending, view.reread)
+    useRereadWhileWaiting(row !== undefined && rowProgress(row).turn === 'reviewers', view.reread)
     return <SubmittedShare shared={shared} row={row} person={view.person}
         reading={view.error ? 'failed' : view.rows === null || view.loaded === 0 ? 'loading' : 'read'}
         suggested={suggestedVersion(pkg, [shared.version])}
@@ -429,6 +433,7 @@ function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaul
     const currentShareKey = shareKey({ ...basics, targetKey })
     const [shareStates, setShareStates] = useState<ShareStates>({})
     const known = shareStates[currentShareKey] ?? {}
+    const progress = shareProgress({ version: basics.version, bundle: known.bundle, catalog: known.catalog })
     const takenOutVersion = takenOutOf(shareStates, currentShareKey)
     const takenOut = takenOutVersion ? <Notice tone="neutral">{takenOutNotice(takenOutVersion)}</Notice> : undefined
     // The review changed the version before this one: sharing from the dataset would write over it, so warn.
@@ -752,9 +757,11 @@ function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaul
             {!preview ? <Pending>Vorschau wird erstellt …</Pending> : <>
                 {takenOut}
                 {reviewChange}
-                <ShareSteps
+                {progress.states.listing === 'done' ? (
+                    <ListedShare name={basics.displayName} version={basics.version} packageId={known.bundle?.packageId} />
+                ) : <ShareSteps
                     person={person}
-                    progress={shareProgress({ version: basics.version, bundle: known.bundle, catalog: known.catalog })}
+                    progress={progress}
                     pendingIntent={pending && (pendingIntent === 'bundle' || pendingIntent === 'status' || pendingIntent === 'catalog') ? pendingIntent : undefined}
                     busy={pending}
                     proposeBlocker={previewBlocker ?? setupBlocker ?? (beside.length ? BUSY_BLOCKER : undefined)}
@@ -771,7 +778,7 @@ function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaul
                     onPropose={() => run('bundle')}
                     onCheck={() => run('status')}
                     onCatalog={() => run('catalog')}
-                />
+                />}
                 {result && <Notice tone={resultTone(result.status)} live action={answerAction(result)}>
                     <p className="whitespace-pre-wrap">{result.detail}</p>
                 </Notice>}

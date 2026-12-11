@@ -19,7 +19,7 @@ export function rereadDue({ readAt, askedAt, pending, now }: { readAt?: number; 
 }
 
 /** Back from GitLab in another tab or window: the lists are read again, so nobody has to look for the button. */
-function useRereadOnReturn(enabled: boolean, readAt: string | undefined, pending: boolean, reread: () => void) {
+export function useRereadOnReturn(enabled: boolean, readAt: string | undefined, pending: boolean, reread: () => void) {
     const askedAt = useRef<number | undefined>(undefined)
     useEffect(() => {
         if (!enabled) return
@@ -37,6 +37,17 @@ function useRereadOnReturn(enabled: boolean, readAt: string | undefined, pending
             window.removeEventListener('focus', back)
         }
     }, [enabled, readAt, pending, reread])
+}
+
+/** While a share waits for the catalogue team, an open page reads once a minute, so the arrival shows by itself. */
+export function useRereadWhileWaiting(waiting: boolean, reread: () => void) {
+    useEffect(() => {
+        if (!waiting) return
+        const timer = setInterval(() => {
+            if (document.visibilityState === 'visible') reread()
+        }, REREAD_AFTER_MS)
+        return () => clearInterval(timer)
+    }, [waiting, reread])
 }
 
 /** The time of the last reading and the button; server-renderable, for the bar and its tests. */
