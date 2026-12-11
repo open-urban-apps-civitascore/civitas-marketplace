@@ -9,7 +9,11 @@
       "type": "object",
       "title": "Luftmessung",
       "description": "Ein Messzyklus einer Station: Pflichtfelder Kennung, Zeitstempel und PM2,5.",
-      "required": ["stationId", "timestamp", "pm25"],
+      "required": [
+        "stationId",
+        "timestamp",
+        "pm25"
+      ],
       "properties": {
         "stationId": {
           "type": "string",
@@ -21,20 +25,140 @@
           "description": "ISO-8601-UTC-Zeitstempel des Messzyklus."
         },
         "pm25": {
-          "$ref": "#/$defs/Measurement",
-          "description": "Feinstaub PM2,5."
+          "type": "object",
+          "title": "Messwert PM2,5",
+          "description": "Feinstaub PM2,5.",
+          "required": [
+            "value",
+            "unit"
+          ],
+          "properties": {
+            "value": {
+              "type": "number",
+              "description": "Kalibrierter Messwert in der angegebenen Einheit."
+            },
+            "unit": {
+              "type": "string",
+              "description": "Physikalische Einheit, z. B. 'µg/m³', 'mg/m³'."
+            },
+            "quality": {
+              "type": "string",
+              "enum": [
+                "good",
+                "suspect",
+                "bad",
+                "unknown"
+              ],
+              "default": "unknown",
+              "description": "Qualitätskennzeichen der Sensor-Firmware."
+            },
+            "rawValue": {
+              "type": "number",
+              "description": "Unkalibrierter Rohwert, falls die Kalibrierung nachgelagert erfolgt."
+            }
+          }
         },
         "pm10": {
-          "$ref": "#/$defs/Measurement",
-          "description": "Feinstaub PM10."
+          "type": "object",
+          "title": "Messwert PM10",
+          "description": "Feinstaub PM10.",
+          "required": [
+            "value",
+            "unit"
+          ],
+          "properties": {
+            "value": {
+              "type": "number",
+              "description": "Kalibrierter Messwert in der angegebenen Einheit."
+            },
+            "unit": {
+              "type": "string",
+              "description": "Physikalische Einheit, z. B. 'µg/m³', 'mg/m³'."
+            },
+            "quality": {
+              "type": "string",
+              "enum": [
+                "good",
+                "suspect",
+                "bad",
+                "unknown"
+              ],
+              "default": "unknown",
+              "description": "Qualitätskennzeichen der Sensor-Firmware."
+            },
+            "rawValue": {
+              "type": "number",
+              "description": "Unkalibrierter Rohwert, falls die Kalibrierung nachgelagert erfolgt."
+            }
+          }
         },
         "no2": {
-          "$ref": "#/$defs/Measurement",
-          "description": "Stickstoffdioxid (NO₂), falls die Station einen Gassensor hat."
+          "type": "object",
+          "title": "Messwert NO2",
+          "description": "Stickstoffdioxid (NO₂), falls die Station einen Gassensor hat.",
+          "required": [
+            "value",
+            "unit"
+          ],
+          "properties": {
+            "value": {
+              "type": "number",
+              "description": "Kalibrierter Messwert in der angegebenen Einheit."
+            },
+            "unit": {
+              "type": "string",
+              "description": "Physikalische Einheit, z. B. 'µg/m³', 'mg/m³'."
+            },
+            "quality": {
+              "type": "string",
+              "enum": [
+                "good",
+                "suspect",
+                "bad",
+                "unknown"
+              ],
+              "default": "unknown",
+              "description": "Qualitätskennzeichen der Sensor-Firmware."
+            },
+            "rawValue": {
+              "type": "number",
+              "description": "Unkalibrierter Rohwert, falls die Kalibrierung nachgelagert erfolgt."
+            }
+          }
         },
         "co": {
-          "$ref": "#/$defs/Measurement",
-          "description": "Kohlenmonoxid (CO), falls die Station einen Gassensor hat."
+          "type": "object",
+          "title": "Messwert CO",
+          "description": "Kohlenmonoxid (CO), falls die Station einen Gassensor hat.",
+          "required": [
+            "value",
+            "unit"
+          ],
+          "properties": {
+            "value": {
+              "type": "number",
+              "description": "Kalibrierter Messwert in der angegebenen Einheit."
+            },
+            "unit": {
+              "type": "string",
+              "description": "Physikalische Einheit, z. B. 'µg/m³', 'mg/m³'."
+            },
+            "quality": {
+              "type": "string",
+              "enum": [
+                "good",
+                "suspect",
+                "bad",
+                "unknown"
+              ],
+              "default": "unknown",
+              "description": "Qualitätskennzeichen der Sensor-Firmware."
+            },
+            "rawValue": {
+              "type": "number",
+              "description": "Unkalibrierter Rohwert, falls die Kalibrierung nachgelagert erfolgt."
+            }
+          }
         },
         "temperature": {
           "type": "number",
@@ -47,58 +171,31 @@
           "description": "Relative Luftfeuchtigkeit in Prozent."
         },
         "location": {
-          "$ref": "#/$defs/GeoPoint",
-          "description": "Aktuelle GPS-Position, falls die Station ein GPS-Modul hat; übersteuert den Stations-Standort."
-        }
-      }
-    },
-    "Measurement": {
-      "type": "object",
-      "title": "Messwert",
-      "description": "Ein einzelner Schadstoff-Messwert mit Qualitätskennzeichen und optionalem Rohwert.",
-      "required": ["value", "unit"],
-      "properties": {
-        "value": {
-          "type": "number",
-          "description": "Kalibrierter Messwert in der angegebenen Einheit."
-        },
-        "unit": {
-          "type": "string",
-          "description": "Physikalische Einheit, z. B. 'µg/m³', 'mg/m³'."
-        },
-        "quality": {
-          "type": "string",
-          "enum": ["good", "suspect", "bad", "unknown"],
-          "default": "unknown",
-          "description": "Qualitätskennzeichen der Sensor-Firmware."
-        },
-        "rawValue": {
-          "type": "number",
-          "description": "Unkalibrierter Rohwert, falls die Kalibrierung nachgelagert erfolgt."
-        }
-      }
-    },
-    "GeoPoint": {
-      "type": "object",
-      "title": "GeoPunkt",
-      "description": "WGS-84-Koordinate, optional mit Höhe über dem Meeresspiegel.",
-      "required": ["lat", "lon"],
-      "properties": {
-        "lat": {
-          "type": "number",
-          "minimum": -90,
-          "maximum": 90,
-          "description": "Breitengrad in Dezimalgrad (WGS-84)."
-        },
-        "lon": {
-          "type": "number",
-          "minimum": -180,
-          "maximum": 180,
-          "description": "Längengrad in Dezimalgrad (WGS-84)."
-        },
-        "elevation": {
-          "type": "number",
-          "description": "Höhe über dem Meeresspiegel in Metern."
+          "type": "object",
+          "title": "GeoPunkt",
+          "description": "Aktuelle GPS-Position, falls die Station ein GPS-Modul hat; übersteuert den Stations-Standort.",
+          "required": [
+            "lat",
+            "lon"
+          ],
+          "properties": {
+            "lat": {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 90,
+              "description": "Breitengrad in Dezimalgrad (WGS-84)."
+            },
+            "lon": {
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180,
+              "description": "Längengrad in Dezimalgrad (WGS-84)."
+            },
+            "elevation": {
+              "type": "number",
+              "description": "Höhe über dem Meeresspiegel in Metern."
+            }
+          }
         }
       }
     }
