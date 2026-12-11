@@ -56,7 +56,7 @@ export function InProgressLink() {
 export function StageNoticeView({ notice }: { notice: StageNotice }) {
     return (
         <Notice
-            tone="neutral"
+            tone={notice.tone ?? 'neutral'}
             action={
                 notice.link?.external ? (
                     <ExternalAnchor href={notice.link.href}>{notice.link.label}</ExternalAnchor>

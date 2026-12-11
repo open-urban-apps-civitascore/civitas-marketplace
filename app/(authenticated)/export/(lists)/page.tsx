@@ -32,7 +32,7 @@ export default async function InProgressPage() {
     }
 
     return (
-        <ShareTabFrame tab="in-progress" enabled={canList}>
+        <ShareTabFrame tab="in-progress">
             <ShareListAccess tab="in-progress" readiness={readiness} right={right} />
             {/* Once for the page, not on every row that waits for it. */}
             {canList && !config.catalog && (

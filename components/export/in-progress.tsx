@@ -4,17 +4,19 @@ import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } 
 import Link from 'next/link'
 import { GitMerge, PackagePlus, Trash2, Undo2 } from 'lucide-react'
 
+import { ArrivedShares } from '@/components/export/arrived-shares'
 import { ProposalOutcome, useCatalogProposal } from '@/components/export/catalog-proposal'
 import { DeleteShareDialog, type DeletionDone } from '@/components/export/delete-share-dialog'
 import { useShareView } from '@/components/export/share-listing-provider'
+import { nothingSharedYet, ShareProcessIntro } from '@/components/export/share-process'
 import { ShareRow, StatusLine } from '@/components/export/share-row'
 import { EmptyTab } from '@/components/export/share-tab-states'
 import { Button, buttonClass, ExternalAnchor } from '@/components/ui/button'
 import { Notice, Pending } from '@/components/ui/notice'
 import {
     ACTION_LABELS,
-    GROUP_LEADS,
     GROUP_TITLES,
+    heldAfterReading,
     inProgressItems,
     keptPlaces,
     placesOf,
@@ -44,16 +46,20 @@ export function InProgressTab({ enabled, datasets }: { enabled: boolean; dataset
     // Until the browser was read, an empty list would only flash.
     if (!view.draftsReady) return null
     return (
-        <InProgress
-            drafts={view.drafts}
-            datasets={datasets}
-            rows={view.rows === null ? null : view.tabs.inProgress}
-            error={view.error}
-            known={!enabled ? 'own' : view.rows !== null && !view.error ? 'all' : 'partial'}
-            loaded={view.loaded}
-            onReload={view.reload}
-            onDiscard={view.discardDraft}
-        />
+        <div className="flex flex-col gap-4">
+            <ArrivedShares ownerTag={view.ownerTag} published={view.tabs.published} />
+            <InProgress
+                drafts={view.drafts}
+                datasets={datasets}
+                rows={view.rows === null ? null : view.tabs.inProgress}
+                error={view.error}
+                known={!enabled ? 'own' : view.rows !== null && !view.error ? 'all' : 'partial'}
+                nothingShared={enabled && nothingSharedYet(view)}
+                loaded={view.loaded}
+                onReload={view.reload}
+                onDiscard={view.discardDraft}
+            />
+        </div>
     )
 }
 
@@ -87,6 +93,7 @@ export function InProgress({
     rows,
     error,
     known = rows === null || error ? 'partial' : 'all',
+    nothingShared = false,
     loaded,
     onReload,
     onDiscard,
@@ -97,18 +104,33 @@ export function InProgress({
     rows: TabRow[] | null
     error?: string
     known?: GroupsKnown
+    /** A first visit: the steps of sharing stand in place of the empty list. */
+    nothingShared?: boolean
     /** How many readings came back so far. */
     loaded: number
     onReload: () => void
     onDiscard: (datasetId: string) => void
 }) {
-    const { proposing, propose, outcomeFor } = useCatalogProposal(onReload)
+    // Whether the list itself asked for the reading that comes next: a row action, never the page or „Aktualisieren“.
+    const [asked, setAsked] = useState(false)
+    const askAgain = () => {
+        setAsked(true)
+        onReload()
+    }
+    const { proposing, propose, outcomeFor } = useCatalogProposal(askAgain)
     const [deleting, setDeleting] = useState<InProgressItem | null>(null)
     const [result, setResult] = useState<RowResult | null>(null)
     // Just withdrawn at GitLab, until the next reading: no stale buttons meanwhile.
     const [settling, setSettling] = useState<{ key: string; loaded: number } | null>(null)
     const [retried, setRetried] = useState<{ key?: string; loaded: number } | null>(null)
     const [frozen, setFrozen] = useState<Placed[] | null>(null)
+    const [seen, setSeen] = useState(loaded)
+    // A new reading: held places stay only if the list asked for it.
+    if (seen !== loaded) {
+        setSeen(loaded)
+        setAsked(false)
+        setFrozen(heldAfterReading(frozen, asked))
+    }
     const listRef = useRef<HTMLDivElement>(null)
     // Once only: a result shown again must not pull the focus back.
     const focusNextRef = useRef<string | null>(null)
@@ -131,7 +153,7 @@ export function InProgress({
 
     if (order.length === 0) {
         if (rows === null && !error) return <Pending>Stand bei GitLab wird abgefragt …</Pending>
-        if (!error) return <EmptyTab tab="in-progress" />
+        if (!error) return nothingShared ? <ShareProcessIntro /> : <EmptyTab tab="in-progress" />
     }
 
     const finish = (item: InProgressItem, done: DeletionDone) => {
@@ -142,7 +164,7 @@ export function InProgress({
         setResult({ key: item.key, group, index: Math.max(0, index), done })
         if (done.remote) {
             setSettling({ key: item.key, loaded })
-            onReload()
+            askAgain()
         }
     }
 
@@ -179,13 +201,9 @@ export function InProgress({
                     {groups.map(({ group, keys, counted }) => {
                         // A result in a gone row's place is not counted.
                         const count = keys.filter((key) => byKey.has(key)).length
-                        const lead = GROUP_LEADS[group]
                         return (
                             <div key={group} className="flex flex-col gap-3">
-                                <div className="flex flex-col gap-1">
-                                    <GroupHeading group={group} count={counted ? count : undefined} />
-                                    {lead && count > 0 && <p className="text-sm text-muted-foreground">{lead}</p>}
-                                </div>
+                                <GroupHeading group={group} count={counted ? count : undefined} />
                                 {keys.length > 0 && (
                                     <ul className="flex flex-col gap-4">
                                         {keys.map((key) => {
@@ -213,7 +231,7 @@ export function InProgress({
                                                     }}
                                                     onRetry={() => {
                                                         setRetried({ key, loaded })
-                                                        onReload()
+                                                        askAgain()
                                                     }}
                                                 >
                                                     {result?.key === key && doneNotice(result)}
@@ -242,7 +260,7 @@ export function InProgress({
                             pending={retried !== null && retried.key === undefined && retried.loaded === loaded}
                             onClick={() => {
                                 setRetried({ loaded })
-                                onReload()
+                                askAgain()
                             }}
                         >
                             Erneut versuchen
@@ -259,7 +277,7 @@ export function InProgress({
                     title={itemTitle(deleting)}
                     onCancel={(reload) => {
                         setDeleting(null)
-                        if (reload) onReload()
+                        if (reload) askAgain()
                     }}
                     onDiscardDraft={onDiscard}
                     onDone={(done) => finish(deleting, done)}
@@ -342,6 +360,7 @@ function InProgressRow({
             track={view.track}
             status={<StatusLine status={view.status} />}
             reasons={view.reasons}
+            note={view.stays}
             earlier={view.earlier}
             actions={actions.length > 0 ? actions.map(action) : undefined}
         >
@@ -367,7 +386,7 @@ function RowButton({
     onRemove: () => void
     onRetry: () => void
 }) {
-    const label = ACTION_LABELS[action.kind]
+    const label = action.label ?? ACTION_LABELS[action.kind]
     if (action.kind === 'gitlab') {
         return (
             <ExternalAnchor href={action.href ?? '#'} className="text-sm">
@@ -375,7 +394,7 @@ function RowButton({
             </ExternalAnchor>
         )
     }
-    const variant = action.look === 'quiet' ? 'ghost' : 'secondary'
+    const variant = action.look === 'quiet' ? 'ghost' : action.look === 'primary' ? 'primary' : 'secondary'
     if (action.kind === 'resume' || action.kind === 'new-version') {
         const Icon = action.kind === 'new-version' ? ICONS['new-version'] : undefined
         return (

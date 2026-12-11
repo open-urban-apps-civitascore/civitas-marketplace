@@ -15,7 +15,8 @@ vi.mock('next/link', () => ({
 import { Ended } from '@/components/export/ended-shares'
 import { InProgress } from '@/components/export/in-progress'
 import { Published } from '@/components/export/published-shares'
-import { ShareProcessBlock } from '@/components/export/share-process'
+import { ShareProcessIntro } from '@/components/export/share-process'
+import { SharePageHead } from '@/components/export/share-tab-frame'
 import { EmptyTab, TAB_LEADS, TAB_TITLES } from '@/components/export/share-tab-states'
 import { ShareTabsNav } from '@/components/export/share-tabs-nav'
 import { endedLine } from '@/lib/export/ended-lines'
@@ -149,14 +150,15 @@ const LISTS: Record<ShareTab, ReactNode> = {
     }),
 }
 
-/** Each tab's page as a person meets it: the tab bar, „So läuft Teilen ab“, the lead and the list. */
+/** Each tab's page as a person meets it: the head, the tab bar, the steps of a first visit, the lead and the list. */
 function page(tab: ShareTab): string {
     return renderToStaticMarkup(
         createElement(
             Fragment,
             null,
+            createElement(SharePageHead),
             createElement(ShareTabsNav, { active: tab, counts: { inProgress: tabs.counts.inProgress, published: tabs.counts.published } }),
-            createElement(ShareProcessBlock, { open: true }),
+            createElement(ShareProcessIntro),
             createElement('h2', null, TAB_TITLES[tab]),
             createElement('p', null, TAB_LEADS[tab]),
             LISTS[tab],
@@ -177,7 +179,7 @@ const LABELS: Record<ShareTab, string[]> = {
         'Katalog-Eintrag vorschlagen',
         'Neue Version teilen',
         'Zurückziehen',
-        'In GitLab ansehen',
+        'Vorschlag ansehen',
         'Erneut versuchen',
         'Über das Marktplatz-Konto geschlossen, ohne Begründung.',
         'Vorschlag ansehen',

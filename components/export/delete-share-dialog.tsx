@@ -1,10 +1,10 @@
 'use client'
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Trash2, Undo2, X } from 'lucide-react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
+import { Trash2, Undo2 } from 'lucide-react'
 
 import { Button, ExternalAnchor } from '@/components/ui/button'
-import { Modal } from '@/components/ui/modal'
+import { ConfirmDialog, Consequences } from '@/components/ui/confirm-dialog'
 import { Notice, Pending, type NoticeTone } from '@/components/ui/notice'
 import { deleteShare, planShareDeletion } from '@/lib/export-actions'
 import type { InProgressItem } from '@/lib/export/in-progress-items'
@@ -66,88 +66,6 @@ export function DeleteShareDialog({
     return <SharedDeletion row={item.row} title={title} onCancel={onCancel} onDone={onDone} />
 }
 
-function Frame({
-    heading,
-    busy,
-    onClose,
-    cancelLabel = 'Behalten',
-    confirm,
-    children,
-}: {
-    heading: string
-    busy: boolean
-    onClose: () => void
-    cancelLabel?: string
-    confirm?: ReactNode
-    children: ReactNode
-}) {
-    const titleId = useId()
-    const footer = useRef<HTMLDivElement>(null)
-    // While GitLab is being changed the dialog stays: closing it would hide how it ended.
-    const close = busy ? () => {} : onClose
-    // „Behalten“ has the focus first, so a quick Enter keeps everything. After the Modal's own focus
-    // move, which it makes on the dialog box: a parent's effects run after its children's.
-    useEffect(() => {
-        footer.current?.querySelector<HTMLButtonElement>('button')?.focus()
-    }, [])
-    return (
-        <Modal open onClose={close} labelledBy={titleId} className="max-w-lg">
-            <div className="flex items-start justify-between gap-3 border-b p-5">
-                <h2 id={titleId} className="text-lg font-semibold text-foreground">
-                    {heading}
-                </h2>
-                <button
-                    type="button"
-                    onClick={close}
-                    disabled={busy}
-                    aria-label="Schließen"
-                    className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
-                >
-                    <X className="size-5" />
-                </button>
-            </div>
-            <div className="flex flex-col gap-4 overflow-y-auto p-5 text-sm">{children}</div>
-            <div className="flex flex-col gap-3 border-t p-4 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-xs text-muted-foreground">{INSTANCE_STAYS}</p>
-                <div ref={footer} className="flex shrink-0 flex-wrap justify-end gap-2">
-                    <Button onClick={close} disabled={busy}>
-                        {cancelLabel}
-                    </Button>
-                    {confirm}
-                </div>
-            </div>
-        </Modal>
-    )
-}
-
-/** "Das passiert" and "Das bleibt": two short lists, so the consequence and the reassurance do not blur. */
-function Consequences({ happens, stays }: { happens: ReactNode[]; stays: ReactNode[] }) {
-    return (
-        <>
-            {happens.length > 0 && (
-                <div className="flex flex-col gap-1.5">
-                    <p className="text-xs text-muted-foreground">Das passiert</p>
-                    <ul className="flex list-disc flex-col gap-1 pl-5 text-foreground">
-                        {happens.map((line, index) => (
-                            <li key={index}>{line}</li>
-                        ))}
-                    </ul>
-                </div>
-            )}
-            {stays.length > 0 && (
-                <div className="flex flex-col gap-1.5">
-                    <p className="text-xs text-muted-foreground">Das bleibt</p>
-                    <ul className="flex list-disc flex-col gap-1 pl-5 text-foreground">
-                        {stays.map((line, index) => (
-                            <li key={index}>{line}</li>
-                        ))}
-                    </ul>
-                </div>
-            )}
-        </>
-    )
-}
-
 /**
  * „Verwerfen“ for a started share, asked first wherever it is offered - in
  * "In Arbeit", in the wizard's top row and behind „Neu beginnen“ (decided
@@ -167,9 +85,9 @@ export function DiscardDraftDialog({
     onConfirm: () => void
 }) {
     return (
-        <Frame
+        <ConfirmDialog
+            footnote={INSTANCE_STAYS}
             heading={`„${title}“ verwerfen?`}
-            busy={false}
             onClose={onCancel}
             confirm={
                 <Button variant="danger" icon={Trash2} onClick={onConfirm}>
@@ -179,7 +97,7 @@ export function DiscardDraftDialog({
         >
             <p className="text-foreground">Noch ist nichts eingereicht: Deine Angaben liegen nur in diesem Browser, bei GitLab gibt es dazu nichts.</p>
             <Consequences happens={[`Deine Angaben seit dem ${draftStartedOn(draft)} werden verworfen - zurückholen lassen sie sich nicht.`]} stays={[]} />
-        </Frame>
+        </ConfirmDialog>
     )
 }
 
@@ -443,7 +361,8 @@ function SharedDeletion({
     }
 
     return (
-        <Frame
+        <ConfirmDialog
+            footnote={INSTANCE_STAYS}
             heading={`„${title}“ zurückziehen?`}
             busy={running}
             onClose={() => onCancel(touched)}
@@ -481,6 +400,6 @@ function SharedDeletion({
                 </Notice>
             )}
             {reading && <DeletionView reading={reading} scope={scope} disabled={running} onScope={setScope} />}
-        </Frame>
+        </ConfirmDialog>
     )
 }

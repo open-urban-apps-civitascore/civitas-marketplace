@@ -5,13 +5,16 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 
 import { inputClass, MetadataForm } from '@/components/export/metadata-form'
+import { PartPanel, SteckbriefLayout } from '@/components/export/steckbrief-layout'
 import type { Organisation } from '@/lib/catalog/types'
-import { useShareListingReload } from '@/components/export/share-listing-provider'
+import { useShareListingReload, useSharePerson } from '@/components/export/share-listing-provider'
 import { Button, ExternalAnchor } from '@/components/ui/button'
 import { Section } from '@/components/ui/layout'
 import { Notice, type NoticeTone } from '@/components/ui/notice'
 import { draftMetadata, parseExportMetadata } from '@/lib/export/metadata'
+import { proposerLine } from '@/lib/export/proposer'
 import type { FilledSteckbrief } from '@/lib/export/new-version'
+import { voluntaryParts, type SteckbriefPart } from '@/lib/export/steckbrief-progress'
 import { proposeTextEdit, type TextEditResult } from '@/lib/export/text-edit-actions'
 import { textChanges, textDraftOf, textReading, type TextChange, type TextEditRef } from '@/lib/export/text-edit'
 
@@ -40,6 +43,7 @@ function ChangedText({ label, text, quiet }: { label: string; text: string; quie
 export function TextEditPreview({
     changes,
     pending,
+    person,
     answer,
     headingRef,
     onBack,
@@ -47,6 +51,7 @@ export function TextEditPreview({
 }: {
     changes: TextChange[]
     pending: boolean
+    person?: string
     answer?: ReactNode
     headingRef?: Ref<HTMLHeadingElement>
     onBack: () => void
@@ -54,7 +59,7 @@ export function TextEditPreview({
 }) {
     return (
         <div className="flex flex-col gap-6">
-            <Section title="Das ändert sich" headingRef={headingRef} lead="Das Katalog-Team prüft den Vorschlag, bevor die neuen Texte im Katalog erscheinen. Dein Name erscheint im öffentlichen Vorschlag bei GitLab.">
+            <Section title="Das ändert sich" headingRef={headingRef} lead={`Das Katalog-Team prüft den Vorschlag, bevor die neuen Texte im Katalog erscheinen. ${proposerLine(person)}`}>
                 <dl className="flex flex-col gap-5 text-sm">
                     {changes.map((change) => (
                         <div key={change.key} className="flex flex-col gap-1.5">
@@ -86,6 +91,7 @@ export function TextEditForm({ edit, steckbrief, organisations }: { edit: TextEd
     const [result, setResult] = useState<TextEditResult>()
     const [pending, startTransition] = useTransition()
     const reloadListing = useShareListingReload()
+    const person = useSharePerson()
     const changes = textChanges(before, draft)
     // In the address, so browser back returns to the fields, not out of the page with what was typed.
     const previewing = useSearchParams().get('step') === PREVIEW && changes.length > 0
@@ -94,6 +100,15 @@ export function TextEditForm({ edit, steckbrief, organisations }: { edit: TextEd
         if (previewing) previewHeading.current?.focus()
     }, [previewing])
     const basics = (key: 'displayName' | 'description' | 'keywords', value: string) => setDraft({ ...draft, [key]: value })
+
+    const texts: SteckbriefPart = {
+        id: 'grundangaben', title: 'Grundangaben', group: 'required',
+        marks: [
+            { id: 'name-im-katalog', label: 'Name', filled: Boolean(draft.displayName.trim()) },
+            { id: 'kurzbeschreibung', label: 'Kurzbeschreibung', filled: Boolean(draft.description.trim()) },
+        ],
+    }
+    const voluntary = voluntaryParts(draft.metadata, draft.keywords, false)
 
     const showPreview = (event: FormEvent) => {
         event.preventDefault()
@@ -139,7 +154,7 @@ export function TextEditForm({ edit, steckbrief, organisations }: { edit: TextEd
     }
 
     if (previewing) {
-        return <TextEditPreview changes={changes} pending={pending} answer={answer} headingRef={previewHeading} onBack={() => window.history.back()} onSend={send} />
+        return <TextEditPreview changes={changes} pending={pending} person={person} answer={answer} headingRef={previewHeading} onBack={() => window.history.back()} onSend={send} />
     }
 
     return (
@@ -148,27 +163,22 @@ export function TextEditForm({ edit, steckbrief, organisations }: { edit: TextEd
                 Das Paket bleibt unverändert (Version {edit.version}), ebenso Herausgeber ({steckbrief.maintainer}) und Lizenz ({steckbrief.license}).
                 Wer es installiert, bekommt dasselbe wie bisher. Das Katalog-Team prüft die neuen Texte, bevor sie im Katalog erscheinen.
             </Notice>
-            <div className="flex flex-col gap-6">
-                <section className="grid gap-4 rounded-xl border bg-card p-5 md:grid-cols-2">
-                    <h2 className="font-semibold md:col-span-2">Grundangaben</h2>
-                    <label className="flex flex-col gap-1 text-sm">
+            <SteckbriefLayout parts={[texts, ...voluntary]}>
+                <PartPanel part={texts} titleAs="h2">
+                    <label className="flex flex-col gap-1 text-sm md:col-span-2">
                         <span>Name im Katalog *</span>
-                        <input className={inputClass} value={draft.displayName} required onChange={(event) => basics('displayName', event.target.value)} />
-                    </label>
-                    <label className="flex flex-col gap-1 text-sm">
-                        <span>Schlagworte</span>
-                        <input className={inputClass} value={draft.keywords} onChange={(event) => basics('keywords', event.target.value)} />
-                        <span className="text-xs text-muted-foreground">Mit Komma trennen.</span>
+                        <input id="name-im-katalog" className={inputClass} value={draft.displayName} required onChange={(event) => basics('displayName', event.target.value)} />
                     </label>
                     <label className="flex flex-col gap-1 text-sm md:col-span-2">
                         <span>Kurzbeschreibung *</span>
-                        <textarea rows={4} className={inputClass} value={draft.description} required onChange={(event) => basics('description', event.target.value)} />
+                        <textarea id="kurzbeschreibung" rows={4} className={inputClass} value={draft.description} required onChange={(event) => basics('description', event.target.value)} />
                     </label>
-                </section>
+                </PartPanel>
                 {/* Only listed organisations: a new one comes with a share, whose entry adds it. */}
-                <MetadataForm value={draft.metadata} onChange={(metadata) => setDraft({ ...draft, metadata })}
+                <MetadataForm value={draft.metadata} onChange={(metadata) => setDraft({ ...draft, metadata })} parts={voluntary} titleAs="h2"
+                    keywords={draft.keywords} onKeywordsChange={(keywords) => basics('keywords', keywords)}
                     organisations={{ listed: organisations, proposals: [], allowNew: false, onPropose: () => {}, publisher: { name: steckbrief.maintainer, code: steckbrief.maintainerOrg ?? '' }, follows: false }} />
-            </div>
+            </SteckbriefLayout>
             {answer}
             <div className="flex flex-wrap items-center gap-3">
                 <Link href="/export/shared" className="text-sm font-medium text-primary underline-offset-2 hover:underline">Abbrechen</Link>

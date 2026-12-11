@@ -42,6 +42,16 @@ describe('the wizard’s addresses', () => {
         expect(wizardHref({ datasetId: 'ds 1/ä', step: 3 })).toBe('/export/new?source=dataset:ds%201%2F%C3%A4&step=vorschau')
     })
 
+    it('names the version submitted from the preview, so a reload shows its progress, not the form', () => {
+        const address: WizardAddress = { datasetId: 'ds-1', step: 3, submitted: { slug: 'baeume-mitte', version: '1.0.0' } }
+        expect(wizardHref(address)).toBe('/export/new?source=dataset:ds-1&step=vorschau&submitted=baeume-mitte-1.0.0')
+        expect(parse(wizardSearch(address))).toEqual(address)
+        // Only there: the steps before it are about the next share.
+        expect(wizardHref({ ...address, step: 2 })).toBe('/export/new?source=dataset:ds-1&step=steckbrief')
+        expect(parse('source=dataset:ds-1&step=steckbrief&submitted=baeume-1.0.0')).toEqual({ datasetId: 'ds-1', step: 2 })
+        expect(parse('source=dataset:ds-1&step=vorschau&submitted=baeume')).toEqual({ datasetId: 'ds-1', step: 3 })
+    })
+
     it('reads back what it writes', () => {
         const addresses: WizardAddress[] = [
             { step: 1 },

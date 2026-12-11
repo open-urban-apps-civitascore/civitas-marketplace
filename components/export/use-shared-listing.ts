@@ -24,16 +24,15 @@ async function fetchListing(signal: AbortSignal, fresh: boolean): Promise<ShareL
 /** A GET, not a server action, so the listing never waits in line behind the page's actions. */
 export function useSharedListing(enabled: boolean) {
     const [shown, setShown] = useState<Shown>(() => kept ?? { rows: null })
-    const [attempt, setAttempt] = useState(0)
+    const [asked, setAsked] = useState({ attempt: 0, fresh: false })
+    const { attempt } = asked
     const [loaded, setLoaded] = useState(0)
     const [answered, setAnswered] = useState(-1)
 
     useEffect(() => {
         if (!enabled) return
         const controller = new AbortController()
-        const asked = attempt
-        // A reload follows „Aktualisieren“ or an action: the server's reading of the last minute would not show it.
-        fetchListing(controller.signal, asked > 0)
+        fetchListing(controller.signal, asked.fresh)
             .then((listing) => {
                 if (controller.signal.aborted) return
                 const read = listing.error ? listing : { ...listing, readAt: listing.readAt ?? new Date().toISOString() }
@@ -51,11 +50,14 @@ export function useSharedListing(enabled: boolean) {
             .finally(() => {
                 if (controller.signal.aborted) return
                 setLoaded((count) => count + 1)
-                setAnswered(asked)
+                setAnswered(asked.attempt)
             })
         return () => controller.abort()
-    }, [enabled, attempt])
+    }, [enabled, asked])
 
-    const reload = useCallback(() => setAttempt((n) => n + 1), [])
-    return { ...shown, loaded, pending: enabled && answered !== attempt, reload }
+    /** After „Aktualisieren“ or an action: the server's reading of the last minute would not show it. */
+    const reload = useCallback(() => setAsked((before) => ({ attempt: before.attempt + 1, fresh: true })), [])
+    /** By the page itself: the server's reading of the last minute is enough. */
+    const reread = useCallback(() => setAsked((before) => ({ attempt: before.attempt + 1, fresh: false })), [])
+    return { ...shown, loaded, pending: enabled && answered !== attempt, reload, reread }
 }

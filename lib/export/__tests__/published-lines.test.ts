@@ -226,7 +226,7 @@ describe('the list „Veröffentlicht“', () => {
         expect(html).toContain('href="/use-cases/openurbanapps/jungbaumbewaesserung-musterbach"')
         expect(html).toContain('href="/export/new?source=dataset:ds-musterbach&amp;from=1.1.3&amp;package=musterbach"')
         expect(text(html)).not.toMatch(/Paket: |Katalog: |Katalog-Eintrag vorschlagen|Stand: |v1\.1\.3/)
-        // „Neue Version teilen“ is secondary: the page's one primary is „Neues Paket teilen“.
+        // „Neue Version teilen“ is secondary: the page's one primary is „Neu teilen“.
         expect(html).not.toContain('bg-primary')
         expect(html.match(/rounded-lg border bg-card p-5/g)).toHaveLength(1)
         // From tablet width on, the links take at most half the card and wrap there, so the name keeps its room; with no

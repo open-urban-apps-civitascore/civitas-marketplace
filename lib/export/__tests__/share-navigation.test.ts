@@ -10,6 +10,7 @@ vi.mock('next/link', () => ({
 }))
 
 import { AppSidebar, isNavItemActive } from '@/components/layout/app-sidebar'
+import { ListingRefreshView } from '@/components/export/listing-refresh'
 import { activeShareTab, ShareTabsNav, tabCounts, type TabCounts } from '@/components/export/share-tabs-nav'
 import type { ShareTab } from '@/lib/export/share-tabs'
 
@@ -26,6 +27,12 @@ function link(html: string, label: string): string {
 const bar = (active?: ShareTab, counts?: TabCounts) => renderToStaticMarkup(createElement(ShareTabsNav, { active, counts }))
 
 describe('the tab bar of „Teilen“', () => {
+    it('carries „Aktualisieren“ and its time at its right end, in the same place on every tab', () => {
+        const html = renderToStaticMarkup(createElement(ShareTabsNav, { active: 'published', refresh: createElement(ListingRefreshView, { readAt: Date.UTC(2026, 11, 8, 13, 32), pending: false, onReload: () => {} }) }))
+        expect(text(html)).toMatch(/Beendet Stand 14:32 Aktualisieren$/)
+        expect(html).toMatch(/<button[^>]*class="[^"]*border[^"]*"[^>]*><svg[^>]*lucide-refresh/)
+    })
+
     it('is a navigation of three links, each its own page', () => {
         const html = bar('in-progress')
         expect(html).toContain('<nav aria-label="Bereiche von Teilen"')

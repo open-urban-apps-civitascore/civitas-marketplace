@@ -4,22 +4,17 @@ import type { TrackMark, TrackStep } from '@/lib/export/in-progress-items'
 import { cn } from '@/lib/utils'
 
 /**
- * The progress line of a row in „In Arbeit“: the four steps of sharing by
- * the names „So geht es weiter“ uses (plan of 2026-10-18, section 4).
+ * The progress line of a row in „In Arbeit“: the three phases of sharing, named as in „So geht es weiter“.
  *
- * Hidden from screen readers as a whole: the status sentence under it says
- * the same in words („Paket-Prüfung (2 von 4) - wartet auf das Katalog-Team“),
- * and a list of four marks per row would only repeat it. The person's own
- * step is a thick ring in the text colour, never primary blue, which is both
- * the action colour and the Datenstruktur colour; the warn triangle is the
- * only colour on the line. Every mark keeps 3:1 against the card. The labels
- * are left out at phone width, where four of them do not fit.
+ * Hidden from screen readers: the status sentence under it says the same in words.
+ * The person's own step is a thick ring in the text colour, never primary blue, which is
+ * the action colour; the warn triangle is the only colour on the line.
  *
- * Server-safe: no hooks, for the list and its tests.
+ * Server-safe: no hooks.
  */
 export function ShareTrack({ steps }: { steps: TrackStep[] }) {
     return (
-        <div aria-hidden className="grid max-w-md grid-cols-4">
+        <div aria-hidden className="grid max-w-sm grid-cols-3">
             {steps.map((step, index) => {
                 const next = steps[index + 1]
                 return (
@@ -33,7 +28,7 @@ export function ShareTrack({ steps }: { steps: TrackStep[] }) {
                         </div>
                         <span
                             className={cn(
-                                'hidden pr-2 text-xs leading-snug sm:block',
+                                'pr-2 text-xs leading-snug',
                                 step.mark === 'yours' ? 'font-semibold text-foreground' : 'text-muted-foreground',
                             )}
                         >

@@ -37,12 +37,17 @@ describe('what „Auswählen“ says around its dropdown (plan of 2026-10-18, se
     it('shows the chosen dataset’s stage as a neutral notice, with the one link it leads to', () => {
         const html = renderToStaticMarkup(
             createElement(StageNoticeView, {
-                notice: { text: 'Für „Baumkataster Mitte“ läuft schon ein Vorschlag (Version 1.1.0, Paket-Prüfung). Weiter geht es unter „In Arbeit“.', link: { label: 'Zu „In Arbeit“', href: '/export#x' } },
+                notice: { text: 'Für „Baumkataster Mitte“ läuft schon ein Vorschlag (Version 1.1.0, Paket in Prüfung). Weiter geht es unter „In Arbeit“.', link: { label: 'Zu „In Arbeit“', href: '/export#x' } },
             }),
         )
-        expect(text(html)).toBe('Für „Baumkataster Mitte“ läuft schon ein Vorschlag (Version 1.1.0, Paket-Prüfung). Weiter geht es unter „In Arbeit“. Zu „In Arbeit“')
+        expect(text(html)).toBe('Für „Baumkataster Mitte“ läuft schon ein Vorschlag (Version 1.1.0, Paket in Prüfung). Weiter geht es unter „In Arbeit“. Zu „In Arbeit“')
         expect(html).toContain('href="/export#x"')
         // A fact, not a warning, and no button of its own: one primary per surface.
         expect(html).not.toMatch(/warn|error|bg-primary/)
+    })
+
+    it('highlights a proposal already under way: nothing can be submitted beside it', () => {
+        const html = renderToStaticMarkup(createElement(StageNoticeView, { notice: { text: 'Für „Pegel“ läuft schon ein Vorschlag (Version 1.1.0, Paket in Prüfung).', tone: 'warn' } }))
+        expect(html).toContain('lucide-triangle-alert')
     })
 })

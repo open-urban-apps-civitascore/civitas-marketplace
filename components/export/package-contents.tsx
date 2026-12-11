@@ -33,7 +33,9 @@ export function PackageContents({
     artifacts,
     demo,
     demoExcluded,
+    demoWanted,
     onToggleDemo,
+    onWantDemo,
     onReloadDemo,
     dashboards = [],
     dashboardExcluded,
@@ -43,7 +45,10 @@ export function PackageContents({
     artifacts: InventoryArtifact[]
     demo?: DemoInventory
     demoExcluded: ReadonlySet<string>
+    /** Drafts the person asked for. */
+    demoWanted: ReadonlySet<string>
     onToggleDemo: (streamId: string) => void
+    onWantDemo: (id: string) => void
     onReloadDemo: () => void
     /** The dataset's dashboards; the platform exports the ticked ones when the package is built. */
     dashboards?: DashboardChoice[]
@@ -58,7 +63,7 @@ export function PackageContents({
 
     return (
         <Flow>
-            {demo && <DemoGroup key="demo" demo={demo} excluded={demoExcluded} onToggle={onToggleDemo} onReload={onReloadDemo} adjust={adjust} />}
+            {demo && <DemoGroup key="demo" demo={demo} excluded={demoExcluded} wanted={demoWanted} onToggle={onToggleDemo} onWant={onWantDemo} onReload={onReloadDemo} adjust={adjust} />}
             <FlowGroup
                 key="platform"
                 icon={Layers}
@@ -225,20 +230,25 @@ export function MoreDatasetDemo({
 export function DemoGroup({
     demo,
     excluded,
+    wanted,
     onToggle,
+    onWant,
     onReload,
     adjust,
 }: {
     demo: DemoInventory
     excluded: ReadonlySet<string>
+    wanted: ReadonlySet<string>
     onToggle: (streamId: string) => void
+    onWant?: (id: string) => void
     onReload: () => void
     adjust: DemoAdjust
 }) {
+    const ids = offeredDemo(demo.sources, wanted)
+    const chosen = chosenDemo(demo.sources, excluded, wanted).length
     const usable = demo.sources.filter((source) => !source.problem)
-    const ids = usable.flatMap((source) => [...source.streams.map((stream) => stream.id), ...(source.generated ? [source.generated.id] : [])])
-    const chosen = ids.filter((id) => !excluded.has(id)).length
-    const drafted = usable.some((source) => source.generated)
+    const drafted = usable.some((source) => source.generated && wanted.has(source.generated.id))
+    const suggestible = usable.some((source) => source.generated && !wanted.has(source.generated.id))
 
     return (
         <FlowGroup
@@ -249,9 +259,11 @@ export function DemoGroup({
             meta={ids.length > 0 ? `${chosen} von ${ids.length} ausgewählt` : undefined}
             footer={
                 <div className="flex flex-col items-start gap-1 pb-1">
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                        Angehakte Demo-Daten kommen ins Paket. Eine Installation startet sie für ihre eigenen Datenquellen.
-                    </p>
+                    {ids.length > 0 && (
+                        <p className="text-xs leading-relaxed text-muted-foreground">
+                            Angehakte Demo-Daten kommen ins Paket. Eine Installation startet sie für ihre eigenen Datenquellen.
+                        </p>
+                    )}
                     <Button variant="ghost" className="text-xs" onClick={onReload}>
                         Erneut prüfen
                     </Button>
@@ -266,6 +278,7 @@ export function DemoGroup({
                     </InlineNotice>
                 </FlowNote>
             )}
+            {suggestible && <FlowNote>Mit Demo-Daten können andere dein Paket sofort ausprobieren, ohne eigene Datenquelle.</FlowNote>}
             {demo.sources.length === 0 ? (
                 !demo.problem && <FlowNote>Dieser Datensatz hat keine MQTT- oder SQL-Quelle, für die der Simulator Daten erzeugen könnte.</FlowNote>
             ) : (
@@ -275,7 +288,9 @@ export function DemoGroup({
                         source={source}
                         simulatorUi={demo.problem ? undefined : demo.simulatorUi}
                         excluded={excluded}
+                        wanted={wanted}
                         onToggle={onToggle}
+                        onWant={onWant}
                         adjust={adjust}
                     />
                 ))
@@ -288,19 +303,26 @@ function DemoSourceRows({
     source,
     simulatorUi,
     excluded,
+    wanted,
     onToggle,
+    onWant,
     adjust,
 }: {
     source: DemoSource
     simulatorUi?: string
     excluded: ReadonlySet<string>
+    wanted: ReadonlySet<string>
     onToggle: (streamId: string) => void
+    onWant?: (id: string) => void
     adjust: DemoAdjust
 }) {
     const transport = source.transport === 'mqtt' ? 'MQTT' : 'SQL'
     // Without a Topic the package cannot say where its streams publish: shown, but not offered.
     const blocked = source.problem === 'no-topic'
-    const generated = source.generated
+    const draft = source.generated
+    const generated = draft && wanted.has(draft.id) ? draft : undefined
+    // The button gives way to the draft, so focus goes on to its tick box.
+    const [justAsked, setJustAsked] = useState(false)
     const notice = adjust.notice?.sourceId === source.id ? adjust.notice : undefined
     const newStreamLink = simulatorUi && source.structureUrn && (
         <>
@@ -362,6 +384,24 @@ function DemoSourceRows({
                     )}
                 </FlowNote>
             )}
+            {draft && !generated && (
+                <FlowNote>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <Button
+                            icon={Sparkles}
+                            onClick={() => {
+                                setJustAsked(true)
+                                onWant?.(draft.id)
+                            }}
+                        >
+                            Demo-Daten vorschlagen
+                        </Button>
+                        <span>
+                            Für „{source.name}“, aus der Datenstruktur.{simulatorUi && ' Danach kannst du sie im Simulator anpassen.'}
+                        </span>
+                    </div>
+                </FlowNote>
+            )}
             {generated && (
                 <>
                     <FlowItem
@@ -369,6 +409,7 @@ function DemoSourceRows({
                             <input
                                 type="checkbox"
                                 className="size-4 shrink-0 accent-primary"
+                                autoFocus={justAsked}
                                 checked={!excluded.has(generated.id)}
                                 onChange={() => onToggle(generated.id)}
                             />
@@ -415,7 +456,7 @@ function DemoSourceRows({
                     Für „{source.name}“ gibt es noch keine Demo-Daten, und erzeugen lassen sie sich nicht: {source.notGenerated}.{newStreamLink}
                 </FlowNote>
             )}
-            {!blocked && source.streams.length === 0 && !generated && !source.notGenerated && (
+            {!blocked && source.streams.length === 0 && !draft && !source.notGenerated && (
                 <FlowNote>
                     Für „{source.name}“ gibt es noch keine Demo-Daten.{newStreamLink}
                 </FlowNote>

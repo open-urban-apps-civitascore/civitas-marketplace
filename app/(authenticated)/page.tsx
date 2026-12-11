@@ -20,8 +20,8 @@ import { catalogEntryHref } from '@/lib/use-case-catalog/path'
  * four things, in this order: what you can do here (title, with the search),
  * why (one sentence), how it works (three steps), and what is in the catalogue.
  *
- * The steps are editorial type, not boxes (`NumberedSteps`, shared with
- * „So läuft Teilen ab“ on the share pages).
+ * The steps are editorial type, not boxes (`NumberedSteps`, shared with the
+ * first visit to „Teilen“).
  *
  * The steps name what a reader meets later: the "Nachnutzen" button, the
  * demo-data choice in its dialog, the switch to their own data.

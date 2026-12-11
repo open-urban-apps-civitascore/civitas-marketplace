@@ -46,6 +46,8 @@ export interface ShareDraft {
     targetKey: string
     /** Demo streams unticked under the package contents. */
     demoExcluded: string[]
+    /** Drafted demo data the person asked for. */
+    demoWanted?: string[]
     /** New organisations proposed in this share. */
     organisations?: Organisation[]
 }
@@ -132,6 +134,7 @@ export function parseDraft(raw: string | null): ShareDraft | undefined {
         !isMetadataDraft(draft.metadata) ||
         typeof draft.targetKey !== 'string' ||
         !isStringArray(draft.demoExcluded) ||
+        (draft.demoWanted !== undefined && !isStringArray(draft.demoWanted)) ||
         (draft.organisations !== undefined && !Array.isArray(draft.organisations))
     ) {
         return undefined

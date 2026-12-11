@@ -1,65 +1,37 @@
-'use client'
+import Link from 'next/link'
 
-import { useState } from 'react'
-
-import { useShareView } from '@/components/export/share-listing-provider'
-import { Disclosure } from '@/components/ui/disclosure'
+import { Section } from '@/components/ui/layout'
 import { NumberedSteps } from '@/components/ui/numbered-steps'
+import { PHASES, phaseTitle, type PhaseKey } from '@/lib/export/share-stages'
+import type { ShareTabs } from '@/lib/export/share-tabs'
+import { WIZARD_PATH } from '@/lib/export/wizard-address'
 
-/** The four steps of sharing, by the names „So geht es weiter“ and the progress line use. */
-export const SHARE_PROCESS_STEPS = [
-    { title: 'Datensatz wählen und Steckbrief ergänzen' },
-    { title: 'Paket-Prüfung durch das Katalog-Team' },
-    { title: 'Katalog-Eintrag vorschlagen' },
-    { title: 'Eintrags-Prüfung, dann veröffentlicht' },
-]
+// No hooks and no server code: the list and its tests render these alike.
 
-/**
- * Whether „So läuft Teilen ab“ opens by itself: only once it is known that
- * this instance has nothing in progress and nothing published - a first
- * visit, a demo visitor. While the browser or GitLab is still read, or when
- * GitLab could not be read, it stays folded, so it never jumps open and shut.
- * Decided from the lists, no stored setting (decision of 18.10.).
- */
-export function shareProcessOpens(view: {
-    enabled: boolean
-    draftsReady: boolean
-    rows: unknown[] | null
-    error?: string
-    counts: { inProgress: number; published: number }
-}): boolean {
-    if (!view.draftsReady) return false
-    if (view.enabled && (view.rows === null || view.error)) return false
-    return view.counts.inProgress === 0 && view.counts.published === 0
+const BODIES: Record<PhaseKey, string> = {
+    submitted: 'Du wählst einen Datensatz und ergänzt den Steckbrief. Daraus entsteht das Paket, das du zur Prüfung einreichst.',
+    review: 'Das Katalog-Team sieht sich das Paket bei GitLab an. Ist es angenommen, schlägst du mit einem Klick den Katalog-Eintrag vor - auch den prüft das Team.',
+    listed: 'Der Anwendungsfall steht im Katalog. Andere finden ihn im Marktplatz und können ihn nachnutzen.',
 }
 
-/** The block itself, open or folded; server-renderable, for the page and its tests. */
-export function ShareProcessBlock({ open, onOpenChange }: { open: boolean; onOpenChange?: (open: boolean) => void }) {
+/** The three phases of sharing, named as on a row before its hand-in. */
+const STEPS = PHASES.map((phase) => ({ title: phaseTitle(phase, false), body: BODIES[phase.key] }))
+
+/** A first visit: nothing started, in progress, published or ended. Never claimed while the browser or GitLab is unread or GitLab failed. */
+export function nothingSharedYet(view: { draftsReady: boolean; rows: unknown[] | null; error?: string; tabs: Pick<ShareTabs, 'counts' | 'ended'> }): boolean {
+    if (!view.draftsReady || view.rows === null || view.error) return false
+    const { counts, ended } = view.tabs
+    return counts.inProgress === 0 && counts.published === 0 && ended.length === 0
+}
+
+/** „In Arbeit“ on a first visit: how sharing goes, in place of an empty list. Later the rows show it. */
+export function ShareProcessIntro() {
     return (
-        <Disclosure
-            summary="So läuft Teilen ab"
-            open={open}
-            onOpenChange={onOpenChange}
-            summaryClassName="text-sm font-medium text-foreground"
-        >
-            {/* The same look as the front page's „So funktioniert’s“; the titles are no headings of their own here. */}
-            <NumberedSteps steps={SHARE_PROCESS_STEPS} titleAs="p" className="mt-4" />
-            <div className="mt-6 flex flex-col gap-1 text-sm text-muted-foreground">
-                <p>Geteilt wird der Aufbau, nie die Daten.</p>
-                <p>Dein Name steht im öffentlichen Vorschlag bei GitLab.</p>
-            </div>
-        </Disclosure>
+        <Section title="Noch nichts geteilt - so läuft es ab">
+            <NumberedSteps steps={STEPS} />
+            <Link href={WIZARD_PATH} className="self-start text-sm font-medium text-primary underline-offset-2 hover:underline">
+                Neu teilen
+            </Link>
+        </Section>
     )
-}
-
-/**
- * „So läuft Teilen ab“ under the tab bar (decision of 18.10.): open for
- * whoever has nothing here yet, otherwise one line that opens on click. Once
- * the person opened or folded it, that holds for the visit.
- */
-export function ShareProcess({ enabled }: { enabled: boolean }) {
-    const view = useShareView(enabled)
-    const [chosen, setChosen] = useState<boolean>()
-    const opens = shareProcessOpens({ enabled, draftsReady: view.draftsReady, rows: view.rows, error: view.error, counts: view.tabs.counts })
-    return <ShareProcessBlock open={chosen ?? opens} onOpenChange={setChosen} />
 }

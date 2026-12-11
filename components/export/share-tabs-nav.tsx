@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
+import { ListingRefresh } from '@/components/export/listing-refresh'
 import { useShareView } from '@/components/export/share-listing-provider'
 import type { ShareTab, ShareTabs } from '@/lib/export/share-tabs'
 import { cn } from '@/lib/utils'
@@ -68,10 +69,12 @@ function Label({ text }: { text: string }) {
     )
 }
 
-export function ShareTabsNav({ active, counts }: { active?: ShareTab; counts?: TabCounts }) {
+export function ShareTabsNav({ active, counts, refresh }: { active?: ShareTab; counts?: TabCounts; refresh?: ReactNode }) {
     return (
-        // `relative`: the links' offsets are measured from the bar, to scroll the active one into it.
-        <nav aria-label="Bereiche von Teilen" className="relative overflow-x-auto">
+        // The refresh sits on the bar's line: both bottom borders meet.
+        <div className="flex flex-wrap items-end">
+        {/* `relative`: the links' offsets are measured from the bar, to scroll the active one into it. */}
+        <nav aria-label="Bereiche von Teilen" className="relative min-w-0 flex-1 overflow-x-auto">
             <ul className="flex min-w-max gap-6 border-b">
                 {SHARE_TAB_LINKS.map((link) => {
                     const current = link.tab === active
@@ -97,6 +100,8 @@ export function ShareTabsNav({ active, counts }: { active?: ShareTab; counts?: T
                 })}
             </ul>
         </nav>
+        {refresh && <div className="flex border-b pb-1.5 pl-6">{refresh}</div>}
+        </div>
     )
 }
 
@@ -124,7 +129,7 @@ export function ShareTabsBar({ enabled }: { enabled: boolean }) {
     })
     return (
         <div ref={frame}>
-            <ShareTabsNav active={active} counts={counts} />
+            <ShareTabsNav active={active} counts={counts} refresh={<ListingRefresh enabled={enabled} />} />
         </div>
     )
 }

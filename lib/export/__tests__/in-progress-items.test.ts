@@ -5,9 +5,9 @@ vi.mock('@/lib/session', () => ({ getAccessToken: vi.fn(async () => 'test-token'
 
 import {
     ACTION_LABELS,
-    GROUP_LEADS,
     GROUP_TITLES,
     groupOf,
+    heldAfterReading,
     inProgressItems,
     isMine,
     keptOrder,
@@ -133,8 +133,8 @@ const TABLE: [string, { track?: TrackMark[]; status: string; tone?: string; reas
     [
         'in-review',
         {
-            track: ['done', 'waiting', 'later', 'later'],
-            status: 'Paket-Prüfung (2 von 4) - wartet auf das Katalog-Team · Vorschlag !31',
+            track: ['done', 'waiting', 'later'],
+            status: 'Paket in Prüfung - wartet auf das Katalog-Team · Vorschlag !31',
             main: 'link:gitlab',
             quiet: ['withdraw'],
         },
@@ -142,7 +142,7 @@ const TABLE: [string, { track?: TrackMark[]; status: string; tone?: string; reas
     [
         'change-in-review',
         {
-            track: ['done', 'waiting', 'later', 'later'],
+            track: ['done', 'waiting', 'later'],
             status: 'Änderung am angenommenen Paket - wartet auf das Katalog-Team · Vorschlag !32',
             main: 'link:gitlab',
             quiet: ['withdraw'],
@@ -155,26 +155,26 @@ const TABLE: [string, { track?: TrackMark[]; status: string; tone?: string; reas
     [
         'accepted',
         {
-            track: ['done', 'done', 'yours', 'later'],
-            status: 'Katalog-Eintrag (3 von 4) - Paket angenommen · du bist dran: Katalog-Eintrag vorschlagen',
-            main: 'button:propose-entry',
-            quiet: ['new-version', 'withdraw'],
+            track: ['done', 'yours', 'later'],
+            status: 'Paket angenommen - damit andere es finden, fehlt noch der Katalog-Eintrag · du bist dran: Katalog-Eintrag vorschlagen',
+            main: 'primary:propose-entry',
+            quiet: ['withdraw'],
         },
     ],
     [
         'needs-look',
         {
-            track: ['done', 'done', 'problem', 'later'],
+            track: ['done', 'problem', 'later'],
             status:
                 'Paket angenommen, danach aber direkt in GitLab geändert - es ist nicht mehr der geprüfte Stand, deshalb lässt sich der Katalog-Eintrag nicht vorschlagen · du bist dran: Änderung ansehen und eine neue Version teilen, die wieder geprüft wird',
-            main: 'button:new-version',
+            main: 'primary:new-version',
             quiet: ['withdraw'],
         },
     ],
     [
         'broken',
         {
-            track: ['done', 'done', 'problem', 'later'],
+            track: ['done', 'problem', 'later'],
             status: 'Paket angenommen. Die manifest.json des Pakets im Ablageort ist kein gültiges JSON.',
             main: 'link:gitlab',
             quiet: ['withdraw'],
@@ -182,13 +182,13 @@ const TABLE: [string, { track?: TrackMark[]; status: string; tone?: string; reas
     ],
     [
         'no-catalogue',
-        { track: ['done', 'done', 'waiting', 'later'], status: 'Katalog-Eintrag (3 von 4) - wartet auf den Betrieb', main: undefined, quiet: ['new-version', 'withdraw'] },
+        { track: ['done', 'waiting', 'later'], status: 'Paket angenommen - der Katalog-Eintrag wartet auf den Betrieb', main: undefined, quiet: ['new-version', 'withdraw'] },
     ],
     [
         'entry-in-review',
         {
-            track: ['done', 'done', 'done', 'waiting'],
-            status: 'Eintrags-Prüfung (4 von 4) - wartet auf das Katalog-Team · Vorschlag !8',
+            track: ['done', 'waiting', 'later'],
+            status: 'Katalog-Eintrag in Prüfung - wartet auf das Katalog-Team · Vorschlag !8',
             main: 'link:gitlab',
             quiet: ['withdraw'],
         },
@@ -196,10 +196,10 @@ const TABLE: [string, { track?: TrackMark[]; status: string; tone?: string; reas
     [
         'brings-back',
         {
-            track: ['done', 'done', 'done', 'problem'],
+            track: ['done', 'problem', 'later'],
             status:
-                'Eintrags-Prüfung (4 von 4) - das Katalog-Team hat diese Version aus dem Katalog genommen, der offene Vorschlag würde sie zurückbringen · du bist dran: Vorschlag zurückziehen',
-            main: 'button:withdraw',
+                'Das Katalog-Team hat diese Version aus dem Katalog genommen, der offene Vorschlag würde sie zurückbringen · du bist dran: Vorschlag zurückziehen',
+            main: 'primary:withdraw',
             quiet: [],
         },
     ],
@@ -207,20 +207,20 @@ const TABLE: [string, { track?: TrackMark[]; status: string; tone?: string; reas
     [
         'declined',
         {
-            track: ['done', 'problem', 'later', 'later'],
-            status: 'Paket-Prüfung (2 von 4) - nicht angenommen am 21.10. · du bist dran: eine neue Version teilen',
+            track: ['done', 'problem', 'later'],
+            status: 'Paket nicht angenommen am 21.10. · du bist dran: eine neue Version teilen',
             reasons: ['Ohne Begründung.'],
-            main: 'button:new-version',
+            main: 'primary:new-version',
             quiet: [],
         },
     ],
     [
         'entry-declined',
         {
-            track: ['done', 'done', 'done', 'problem'],
-            status: 'Eintrags-Prüfung (4 von 4) - nicht angenommen am 21.10. · du bist dran: bei Bedarf eine neue Version teilen',
+            track: ['done', 'problem', 'later'],
+            status: 'Katalog-Eintrag nicht angenommen am 21.10. · du bist dran: bei Bedarf eine neue Version teilen',
             reasons: ['Ohne Begründung.'],
-            main: 'button:new-version',
+            main: 'primary:new-version',
             quiet: ['withdraw'],
         },
     ],
@@ -239,8 +239,8 @@ const TABLE: [string, { track?: TrackMark[]; status: string; tone?: string; reas
     [
         'entry-revoked',
         {
-            track: ['done', 'done', 'problem', 'later'],
-            status: 'Katalog-Eintrag (3 von 4) - der ganze Eintrag ist aus dem Katalog genommen · weiter geht es erst, wenn das Katalog-Team ihn wieder freigibt',
+            track: ['done', 'problem', 'later'],
+            status: 'Der ganze Eintrag ist aus dem Katalog genommen · weiter geht es erst, wenn das Katalog-Team ihn wieder freigibt',
             // The status sentence says what was taken out; the line only which version was in (and why, where the team said).
             reasons: ['Zuletzt stand Version 1.0.0 im Katalog.'],
             main: 'link:gitlab',
@@ -266,10 +266,10 @@ describe('the stage → action table of „In Arbeit“', () => {
     it('offers a started share „Weitermachen“ at its step, and „Verwerfen“; one whose dataset is gone only „Verwerfen“', () => {
         const [started] = inProgressItems([draft('ds-a')], DATASETS, [])
         expect(summary(rowView(started, DATASETS))).toEqual({
-            track: ['yours', 'later', 'later', 'later'],
+            track: ['yours', 'later', 'later'],
             status: 'Angefangen am 12.10. - noch nicht eingereicht · du bist dran: weitermachen und zur Prüfung einreichen',
             tone: 'plain',
-            main: 'button:resume',
+            main: 'primary:resume',
             quiet: ['discard'],
         })
         expect(rowView(started, DATASETS).main?.href).toBe('/export/new?source=dataset:ds-a&step=steckbrief')
@@ -288,13 +288,13 @@ describe('the stage → action table of „In Arbeit“', () => {
         expect(rowView(itemOf(STAGE_ROWS['in-review']), DATASETS).main?.href).toBe(`${WEB}/31`)
         expect(rowView(itemOf(STAGE_ROWS['entry-in-review']), DATASETS).main?.href).toBe(`${WEB}/8`)
         expect(rowView(itemOf(STAGE_ROWS['removal-pending']), DATASETS).main?.href).toBe(`${WEB}/40`)
-        expect(rowView(itemOf(STAGE_ROWS.accepted), DATASETS).quiet[0]).toEqual({
+        expect(rowView(itemOf(STAGE_ROWS['no-catalogue']), DATASETS).quiet[0]).toEqual({
             kind: 'new-version',
             look: 'quiet',
             href: '/export/new?source=dataset:ds-a&from=1.1.0&package=a',
         })
         // A dataset that is not here (any more): the wizard, to choose one for this version.
-        expect(rowView(itemOf(STAGE_ROWS.accepted), new Map()).quiet[0].href).toBe('/export/new?from=1.1.0&package=a')
+        expect(rowView(itemOf(STAGE_ROWS['no-catalogue']), new Map()).quiet[0].href).toBe('/export/new?from=1.1.0&package=a')
         expect(ACTION_LABELS['new-version']).toBe('Neue Version teilen')
     })
 
@@ -305,7 +305,7 @@ describe('the stage → action table of „In Arbeit“', () => {
         expect(proposalOf('entry-declined')).toEqual({ label: 'Vorschlag ansehen', href: `${WEB}/8`, heard: ' (!8)' })
         expect(proposalOf('removal-declined')).toEqual({ label: 'Vorschlag ansehen', href: `${WEB}/40`, heard: ' (!40)' })
         // The way on after a "no" is a new version of the dataset (S1, S5).
-        expect(rowView(itemOf(STAGE_ROWS.declined), DATASETS).main).toEqual({ kind: 'new-version', look: 'button', href: '/export/new?source=dataset:ds-a&from=1.1.0&package=a' })
+        expect(rowView(itemOf(STAGE_ROWS.declined), DATASETS).main).toEqual({ kind: 'new-version', look: 'primary', href: '/export/new?source=dataset:ds-a&from=1.1.0&package=a' })
         expect(rowView(itemOf(STAGE_ROWS['entry-revoked']), DATASETS).main?.href).toBe(`${WEB}/31`)
     })
 
@@ -339,7 +339,7 @@ describe('whose move it is', () => {
         const theirs = itemOf(STAGE_ROWS.accepted, 'Kim')
         expect(turnOf(theirs)).toBe('colleague')
         expect(isMine(theirs)).toBe(false)
-        expect(rowView(theirs, DATASETS).status.text).toBe('Katalog-Eintrag (3 von 4) - Paket angenommen · Ewa ist dran: Katalog-Eintrag vorschlagen')
+        expect(rowView(theirs, DATASETS).status.text).toBe('Paket angenommen - damit andere es finden, fehlt noch der Katalog-Eintrag · Ewa ist dran: Katalog-Eintrag vorschlagen')
         // Anyone with the right may still take the step.
         expect(rowView(theirs, DATASETS).main).toEqual({ kind: 'propose-entry', look: 'button' })
         // Names are compared as the person sees them, case aside.
@@ -367,7 +367,7 @@ describe('whose move it is', () => {
         // The layout passes `proposerName(session.user)`: „unbekannt“ is nobody's name, so it owns no named share.
         const nameless = proposerName({ name: '  ' })
         expect(turnOf(itemOf(STAGE_ROWS.accepted, nameless))).toBe('colleague')
-        expect(rowView(itemOf(STAGE_ROWS.accepted, nameless), DATASETS).status.text).toBe('Katalog-Eintrag (3 von 4) - Paket angenommen · Ewa ist dran: Katalog-Eintrag vorschlagen')
+        expect(rowView(itemOf(STAGE_ROWS.accepted, nameless), DATASETS).status.text).toBe('Paket angenommen - damit andere es finden, fehlt noch der Katalog-Eintrag · Ewa ist dran: Katalog-Eintrag vorschlagen')
         // What they proposed themselves names nobody, and stays theirs.
         expect(turnOf(itemOf(row('a', { bundle: onBase(), catalog: { state: 'none' }, proposedBy: undefined }), nameless))).toBe('yours')
     })
@@ -441,18 +441,34 @@ describe('a "no" in „In Arbeit“ (2026-10-22, 3.3)', () => {
 
     it('tells a package turned down with the reviewer’s words, and the move as reading them and sharing a new version (S1)', () => {
         const view = viewOf(row('a', { bundleMr: { url: `${WEB}/31`, state: 'closed' }, proposals: [withReason('bundle', 31, { kind: 'given', text: 'Die Datenquelle ist nicht öffentlich.' })] }))
-        expect(view.status.text).toBe('Paket-Prüfung (2 von 4) - nicht angenommen am 21.10. · du bist dran: Grund lesen und eine neue Version teilen')
+        expect(view.status.text).toBe('Paket nicht angenommen am 21.10. · du bist dran: Grund lesen und eine neue Version teilen')
         expect(view.reasons).toEqual([{ text: 'Grund (spaudanjo): „Die Datenquelle ist nicht öffentlich.“', link: { label: 'Vorschlag ansehen', href: `${WEB}/31`, heard: ' (!31)' } }])
         // A colleague's: named, with the same move.
         expect(viewOf(row('a', { bundleMr: { url: `${WEB}/31`, state: 'closed' }, proposals: [turnedDown('bundle', 31)] }), 'Kim').status.text).toBe(
-            'Paket-Prüfung (2 von 4) - nicht angenommen am 21.10. · Ewa ist dran: eine neue Version teilen',
+            'Paket nicht angenommen am 21.10. · Ewa ist dran: eine neue Version teilen',
         )
+    })
+
+    it('says on a refused share until when it stays listed', () => {
+        const refused = row('a', { bundleMr: { url: `${WEB}/31`, state: 'closed' }, proposals: [turnedDown('bundle', 31)] })
+        expect(viewOf(refused).stays).toBe('Bleibt bis 20.11. in dieser Liste und dauerhaft unter „Beendet“.')
+        const entry = row('a', { bundle: onBase(), catalog: { state: 'declined', mrUrl: `${WEB}/8`, declined: declineOf(8) }, proposals: [turnedDown('catalog', 8), merged31] })
+        expect(viewOf(entry).stays).toBe('Bleibt bis 20.11. in dieser Liste und dauerhaft unter „Beendet“.')
+        // A removal turned down stays listed for good, a waiting share until it is decided.
+        expect(viewOf(STAGE_ROWS['removal-declined']).stays).toBeUndefined()
+        expect(viewOf(STAGE_ROWS['in-review']).stays).toBeUndefined()
+    })
+
+    it('names the first stage „Einreichen“ until the share is handed in, then „Eingereicht“', () => {
+        const [started] = inProgressItems([draft('ds-a')], DATASETS, [])
+        expect(rowView(started, DATASETS).track?.map((step) => step.label)).toEqual(['Einreichen', 'In Prüfung', 'Im Katalog'])
+        expect(viewOf(STAGE_ROWS['in-review']).track?.map((step) => step.label)).toEqual(['Eingereicht', 'In Prüfung', 'Im Katalog'])
     })
 
     it('says that the reason could not be read, never that there was none (U4)', () => {
         const view = viewOf(row('a', { bundle: onBase(), catalog: { state: 'declined', mrUrl: `${WEB}/8`, declined: declineOf(8) }, proposals: [withReason('catalog', 8, { kind: 'unreadable' }), merged31] }))
         expect(view.reasons?.[0].text).toBe('Der Grund ließ sich gerade nicht lesen.')
-        expect(view.status.text).toBe('Eintrags-Prüfung (4 von 4) - nicht angenommen am 21.10. · du bist dran: Grund lesen und bei Bedarf eine neue Version teilen')
+        expect(view.status.text).toBe('Katalog-Eintrag nicht angenommen am 21.10. · du bist dran: Grund lesen und bei Bedarf eine neue Version teilen')
     })
 
     it('tells the entry closed through the marketplace’s account as such, never as the team’s decision (S5, S10: !31 and !32)', () => {
@@ -474,11 +490,11 @@ describe('a "no" in „In Arbeit“ (2026-10-22, 3.3)', () => {
         })
         const view = viewOf(musterbach)
         expect(summary(view)).toEqual({
-            track: ['done', 'done', 'done', 'problem'],
-            status: 'Eintrags-Prüfung (4 von 4) - nicht angenommen am 22.10. · du bist dran: bei Bedarf eine neue Version teilen',
+            track: ['done', 'problem', 'later'],
+            status: 'Katalog-Eintrag nicht angenommen am 22.10. · du bist dran: bei Bedarf eine neue Version teilen',
             tone: 'plain',
             reasons: ['Über das Marktplatz-Konto geschlossen, ohne Begründung.'],
-            main: 'button:new-version',
+            main: 'primary:new-version',
             quiet: ['withdraw'],
         })
         expect(view.reasons?.[0].link?.href).toBe(`${WEB}/32`)
@@ -508,7 +524,7 @@ describe('a "no" in „In Arbeit“ (2026-10-22, 3.3)', () => {
         // Afterwards the sentence, with what the row still offers: the team's words stay in „Beendet“ (3.3, S8 "afterwards").
         // The dataset stays greyed out in „Auswählen“, which sends the person here for the entry or a new version: both stay.
         expect(summary(viewOf(removalNo(), 'Ewa', later))).toEqual({
-            track: ['done', 'done', 'later', 'later'],
+            track: ['done', 'later', 'later'],
             status:
                 'Paket angenommen, nicht im Katalog - das Entfernen hat das Katalog-Team am 21.10. nicht angenommen · den Katalog-Eintrag kannst du weiterhin vorschlagen oder eine neue Version teilen',
             tone: 'plain',
@@ -581,9 +597,9 @@ describe('a "no" in „In Arbeit“ (2026-10-22, 3.3)', () => {
             })
         const view = viewOf(bodenfeuchte())
         expect(summary(view)).toMatchObject({
-            status: 'Katalog-Eintrag (3 von 4) - Paket angenommen · du bist dran: Katalog-Eintrag vorschlagen',
+            status: 'Paket angenommen - damit andere es finden, fehlt noch der Katalog-Eintrag · du bist dran: Katalog-Eintrag vorschlagen',
             reasons: ['Die Änderung an Version 1.1.0 (Vorschlag !21) hat das Katalog-Team am 21.10. nicht angenommen. Grund (spaudanjo): „Bitte als neue Version.“'],
-            main: 'button:propose-entry',
+            main: 'primary:propose-entry',
         })
         expect(view.reasons?.[0].link).toEqual({ label: 'Vorschlag ansehen', href: `${WEB}/21`, heard: ' (!21)' })
         // What was closed is the proposal, not the change: the account is named apart.
@@ -597,11 +613,11 @@ describe('a "no" in „In Arbeit“ (2026-10-22, 3.3)', () => {
     it('says that the catalogue team changed the package before they took it, with where to see it (S3)', () => {
         const view = viewOf(row('a', { bundle: onBase({ verification: { state: 'verified', changedInReview: true, mergedMrUrl: `${WEB}/30` } }), catalog: { state: 'none' } }))
         expect(view.status).toEqual({
-            text: 'Katalog-Eintrag (3 von 4) - Paket angenommen, das Katalog-Team hat dabei etwas geändert · du bist dran: Katalog-Eintrag vorschlagen',
+            text: 'Paket angenommen, das Katalog-Team hat dabei etwas geändert - damit andere es finden, fehlt noch der Katalog-Eintrag · du bist dran: Katalog-Eintrag vorschlagen',
             tone: 'plain',
             link: { label: 'Änderung ansehen', href: `${WEB}/30/commits` },
         })
-        expect(view.main).toEqual({ kind: 'propose-entry', look: 'button' })
+        expect(view.main).toEqual({ kind: 'propose-entry', look: 'primary' })
     })
 
     it('lists the older versions turned down among the earlier ones of the newer version, once it took their place (S14)', () => {
@@ -625,7 +641,7 @@ describe('a "no" in „In Arbeit“ (2026-10-22, 3.3)', () => {
     it('reads a proposal the team opened again as waiting, with no word of the "no" - the plain waiting sentence (S11)', () => {
         const reopened = row('a', { ...open, proposals: [proposal('bundle', 31, 'opened', { source: { kind: 'dataset', id: 'ds-a', instance: HERE } })] })
         const view = viewOf(reopened)
-        expect(view.status.text).toBe('Paket-Prüfung (2 von 4) - wartet auf das Katalog-Team · Vorschlag !31')
+        expect(view.status.text).toBe('Paket in Prüfung - wartet auf das Katalog-Team · Vorschlag !31')
         expect(view.reasons).toBeUndefined()
     })
 })
@@ -641,10 +657,6 @@ describe('the groups of „In Arbeit“', () => {
         expect(groupOf(itemOf(STAGE_ROWS.unreadable))).toBe('unreadable')
         expect(groupOf(inProgressItems([draft('d')], DATASETS, [])[0])).toBe('yours')
         expect([GROUP_TITLES.yours, GROUP_TITLES.others, GROUP_TITLES.unreadable]).toEqual(['Du bist dran', 'Wartet auf andere', 'Stand nicht lesbar'])
-        expect(GROUP_LEADS).toEqual({
-            yours: 'Hier liegt der nächste Schritt bei dir - in jeder Zeile steht, welcher.',
-            others: 'Hier ist gerade jemand anderes dran - meist das Katalog-Team, manchmal jemand aus deiner Instanz oder der Betrieb. In jeder Zeile steht, woran es hängt.',
-        })
     })
 
     it('orders the rows by their groups, so each group is one run', () => {
@@ -656,6 +668,13 @@ describe('the groups of „In Arbeit“', () => {
             { key: 'k2', group: 'others' },
             { key: 'k0', group: 'unreadable' },
         ])
+    })
+
+    it('holds the rows in place only through a reading the list asked for itself', () => {
+        const held: Placed[] = [{ key: 'a', group: 'others' }]
+        expect(heldAfterReading(held, true)).toBe(held)
+        // „Aktualisieren“ or the return to the page: a row must not say „du bist dran“ under „Wartet auf andere“.
+        expect(heldAfterReading(held, false)).toBeNull()
     })
 
     it('keeps each row in the group and place the person saw while they are inside the list, and what is new at the end of its group', () => {

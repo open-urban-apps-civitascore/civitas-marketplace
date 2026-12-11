@@ -27,6 +27,13 @@ export interface WizardAddress {
     /** Only at „Auswählen“: from the Steckbrief on a started share is always continued. */
     resume?: boolean
     from?: ShareFrom
+    /** Only at the preview: the version submitted from it, whose progress a reload shows. */
+    submitted?: SubmittedVersion
+}
+
+export interface SubmittedVersion {
+    slug: string
+    version: string
 }
 
 interface QueryLike {
@@ -43,7 +50,13 @@ export function parseWizardAddress(query: QueryLike): WizardAddress {
         step,
         ...(query.get('resume') === '1' ? { resume: true } : {}),
         ...fromOf(query),
+        ...(datasetId && step === 3 ? submittedOf(query) : {}),
     }
+}
+
+function submittedOf(query: QueryLike): { submitted?: SubmittedVersion } {
+    const [, slug, version] = query.get('submitted')?.trim().match(/^(.+)-(\d+\.\d+\.\d+)$/) ?? []
+    return slug && useCaseSlugPattern.test(slug) ? { submitted: { slug, version } } : {}
 }
 
 function fromOf(query: QueryLike): { from?: ShareFrom } {
@@ -61,6 +74,7 @@ export function wizardSearch(address: WizardAddress): string {
         const step = STEP_PARAM[address.step]
         if (step) parts.push(`step=${step}`)
         else if (address.resume) parts.push('resume=1')
+        if (address.step === 3 && address.submitted) parts.push(`submitted=${address.submitted.slug}-${address.submitted.version}`)
     }
     const from = address.from
     if (from && VERSION.test(from.version)) {
