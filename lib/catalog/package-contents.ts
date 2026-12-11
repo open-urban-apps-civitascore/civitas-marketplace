@@ -31,12 +31,30 @@ export interface PackageApi {
     description?: string
 }
 
+/** What a person has once the package runs; in the order the page shows them. */
+export type OutcomeKind = 'map' | 'dashboard' | 'map-service' | 'sensorthings' | 'table' | 'demo'
+
+export interface PackageOutcome {
+    kind: OutcomeKind
+    names: string[]
+}
+
 export interface PackageContents {
     /** The parts in the order the data passes them, kinds present only. */
     parts: PackagePart[]
     apis: PackageApi[]
     /** The demo streams the package ships, as a person reads them; empty without demo data. */
     demoStreams: string[]
+    connection: SourceConnection
+    outcomes: PackageOutcome[]
+}
+
+/** `broker`: the install can set a broker address; otherwise the connection is entered in the portal. */
+export type SourceConnection = 'broker' | 'database' | 'other'
+
+function connectionOf(sources: UseCaseEntry['bundle']['dataSources']): SourceConnection {
+    if (sources.some((source) => source.parameters?.some((parameter) => parameter.field === 'urls'))) return 'broker'
+    return sources.some((source) => source.document.connectionType === 'sql') ? 'database' : 'other'
 }
 
 const DASHBOARD = { one: 'Dashboard', many: 'Dashboards', order: 99 }
@@ -66,18 +84,36 @@ export function summarisePackage(entry: UseCaseEntry): PackageContents {
             return { ...part, label: part.names.length === 1 ? kind.one : kind.many, one: kind.one }
         })
 
+    const apis = (bundle.apis ?? []).map((api) => ({
+        name: text(api.document.name) ?? 'API',
+        standard: text(api.document.standard) ?? 'CUSTOM',
+        description: text(api.document.description),
+    }))
+    const demoStreams = bundle.simulations.flatMap((simulation) =>
+        isSqlSimulation(simulation)
+            ? [simulation.label ?? simulation.sourceRef]
+            : simulation.streams.map((stream) => stream.label ?? stream.name),
+    )
+    const namesOf = (type: PartType) => named.find((part) => part.type === type)?.names ?? []
+    const sinks = (connectionType: string) =>
+        bundle.dataSinks.filter((sink) => sink.document.connectionType === connectionType).map((sink) => text(sink.document.title) ?? 'Datensenke')
+    const served = (standard: string) => apis.filter((api) => api.standard === standard).map((api) => api.name)
+    const readings = served('STA')
+    const outcomes: PackageOutcome[] = [
+        { kind: 'map', names: namesOf('layer') },
+        { kind: 'dashboard', names: namesOf('dashboard') },
+        { kind: 'map-service', names: served('OWS') },
+        { kind: 'sensorthings', names: readings.length > 0 ? readings : sinks('frost') },
+        { kind: 'table', names: sinks('postgis') },
+        { kind: 'demo', names: demoStreams },
+    ]
+
     return {
         parts,
-        apis: (bundle.apis ?? []).map((api) => ({
-            name: text(api.document.name) ?? 'API',
-            standard: text(api.document.standard) ?? 'CUSTOM',
-            description: text(api.document.description),
-        })),
-        demoStreams: bundle.simulations.flatMap((simulation) =>
-            isSqlSimulation(simulation)
-                ? [simulation.label ?? simulation.sourceRef]
-                : simulation.streams.map((stream) => stream.label ?? stream.name),
-        ),
+        apis,
+        demoStreams,
+        connection: connectionOf(bundle.dataSources),
+        outcomes: outcomes.filter((outcome) => outcome.names.length > 0),
     }
 }
 
@@ -93,6 +129,16 @@ function dashboardTitle(content: Record<string, unknown>): string {
         }
     }
     return 'Dashboard'
+}
+
+/** Whether the package behind a catalogue id brings demo data; no when it cannot be read. Never throws. */
+export async function packageHasDemoData(entryId: string): Promise<boolean> {
+    try {
+        const entry = await resolveCatalogEntry(entryId)
+        return entry !== undefined && !isDataStructureEntry(entry) && summarisePackage(entry).demoStreams.length > 0
+    } catch {
+        return false
+    }
 }
 
 const cache = new Map<string, Promise<PackageContents | undefined>>()

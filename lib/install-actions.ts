@@ -17,15 +17,17 @@ import {
     describeInstallFailure,
     describeReleaseFailure,
     describeUninstallFailure,
-    installSteps,
+    installStep,
     resolveBrokerOverride,
     resolveDsnOverride,
     summarizeInstallation,
     type ArtifactCount,
     type InstallationReceipt,
     type InstallationRequest,
+    type InstallRemark,
     type InstallStep,
 } from '@/lib/install-payload'
+import { streamCount } from '@/lib/demo-data'
 import { fetchInstalledDashboards } from '@/lib/installed-dashboards'
 import { fetchInstallationFacts, type InstallationFacts } from '@/lib/installations'
 import { portalFetch } from '@/lib/portal/client'
@@ -184,14 +186,13 @@ export async function installEntry(
 
     const receipt = (await res.response.json()) as InstallationReceipt
     const summary = summarizeInstallation(receipt, entry.manifest.displayName)
-    const poolSegment = createdPool ? ` · Datenpool „${createdPool.name}“ neu angelegt` : ''
     // The first follow-up, so the platform provisions while the demo data and
     // the dashboards are still being set up. Like them, a refusal is a remark
     // in the summary, never an install failure.
     const release =
         releaseRequested && !isDataStructureEntry(effectiveEntry)
             ? await releaseInstalledDataset(receipt.dataSetId)
-            : { started: false, segment: '' }
+            : { started: false }
     // Demo activation happens AFTER the install committed, and its failure is a
     // warning in the summary, never an install failure: the simulator is an
     // add-on, and a dead add-on must not make a use case uninstallable.
@@ -200,15 +201,21 @@ export async function installEntry(
     // same overrides the platform just got. On the MQTT side the raw entry
     // survived only because SIMULATOR_BROKER_URL patches the generator's
     // view separately; SQL has no such second setting.
-    const demoSegment =
+    const demo =
         dataSourceMode === 'demo' && !isDataStructureEntry(effectiveEntry)
             ? await activateDemoStreams(effectiveEntry, receipt)
-            : ''
+            : undefined
     // Same rule as the demo data: the install has committed, so a dashboard
     // that fails to import is a remark in the summary, never an install failure.
-    const dashboardSegment = isDataStructureEntry(effectiveEntry)
-        ? ''
+    const dashboards = isDataStructureEntry(effectiveEntry)
+        ? []
         : await activateDashboards(effectiveEntry, receipt, release.started)
+    const remarks: InstallRemark[] = [
+        ...(createdPool ? [{ tone: 'success' as const, text: `Datenpool „${createdPool.name}“ neu angelegt` }] : []),
+        ...(release.remark ? [release.remark] : []),
+        ...(demo ? [demo] : []),
+        ...dashboards,
+    ]
     const installation = receipt.id ? ` · Installation ${receipt.id}` : ''
 
     // The catalogue badges and the provenance list all read from the install
@@ -219,20 +226,14 @@ export async function installEntry(
     revalidatePath('/installed')
     return {
         status: 'created',
-        detail: `${summary}${poolSegment}${release.segment}${demoSegment}${dashboardSegment}${installation}`,
+        detail: `${summary}${remarks.map(({ text }) => ` · ${text}`).join('')}${installation}`,
         httpStatus: 201,
         installationId: receipt.id,
         outcome: {
             title: receipt.dataSetName ?? entry.manifest.displayName,
             version: entry.manifest.version,
             counts: artifactCounts(receipt),
-            steps: [
-                ...installSteps(poolSegment, true),
-                // The release says itself whether it started; its text need not be read for that.
-                ...installSteps(release.segment, release.started),
-                ...installSteps(demoSegment),
-                ...installSteps(dashboardSegment),
-            ],
+            steps: remarks.map(installStep),
         },
     }
 }
@@ -256,10 +257,9 @@ async function discardCreatedPool(pool: DatapoolOption): Promise<string> {
  */
 async function releaseInstalledDataset(
     dataSetId: string | undefined,
-): Promise<{ started: boolean; segment: string }> {
-    if (!dataSetId) {
-        return { started: false, segment: ' · Freigabe NICHT gestartet: Antwort trägt keine Datensatz-ID' }
-    }
+): Promise<{ started: boolean; remark?: InstallRemark }> {
+    const refused = (text: string) => ({ started: false, remark: { tone: 'warn' as const, text } })
+    if (!dataSetId) return refused('Freigabe NICHT gestartet: Antwort trägt keine Datensatz-ID')
     // Outside the try block: a missing session ends in a redirect, which
     // travels as an exception and must not read as an unreachable backend.
     const accessToken = await getAccessToken()
@@ -269,26 +269,19 @@ async function releaseInstalledDataset(
         try {
             response = await portalFetch(accessToken, `/v1/datasets/${encodeURIComponent(dataSetId)}/${step}`, { method: 'POST' })
         } catch (error) {
-            return {
-                started: false,
-                segment: ` · Freigabe NICHT gestartet: Portal-Backend nicht erreichbar (${error instanceof Error ? error.message : String(error)})`,
-            }
+            return refused(
+                `Freigabe NICHT gestartet: Portal-Backend nicht erreichbar (${error instanceof Error ? error.message : String(error)})`,
+            )
         }
         if (!response.ok) {
-            return {
-                started: false,
-                segment: describeReleaseFailure(
-                    step,
-                    response.status,
-                    response.statusText,
-                    await response.text().catch(() => ''),
-                ),
-            }
+            return refused(
+                describeReleaseFailure(step, response.status, response.statusText, await response.text().catch(() => '')),
+            )
         }
     }
     return {
         started: true,
-        segment: ' · Freigabe gestartet: Die Plattform richtet Speicher und Pipeline ein, danach fließen die Daten',
+        remark: { tone: 'success', text: 'Freigabe gestartet: Die Plattform richtet Speicher und Pipeline ein, danach fließen die Daten' },
     }
 }
 
@@ -332,20 +325,21 @@ function withInstanceAddresses(
 
 /**
  * Registers one simulator publisher per bundled stream (stage B). Every
- * outcome — good or bad — comes back as a summary segment: a demo activation
- * that fails must say so in the install feedback, and one that silently
- * skipped streams would be finding-3 all over again.
+ * outcome, good or bad, comes back as one remark: a demo activation that fails
+ * must say so in the install feedback, and one that silently skipped streams
+ * would be finding-3 all over again.
  *
  * The receipt is the platform's record of what it just created; the streams
  * take their names and origin from it.
  */
-async function activateDemoStreams(entry: UseCaseEntry, receipt: InstallationReceipt): Promise<string> {
+async function activateDemoStreams(entry: UseCaseEntry, receipt: InstallationReceipt): Promise<InstallRemark> {
+    const notStarted = (why: string): InstallRemark => ({ tone: 'warn', text: `Demo-Daten nicht gestartet: ${why}` })
     if (!isSimulatorConfigured()) {
-        return ' · Demo-Daten NICHT aktiviert: SIMULATOR_API_URL ist nicht konfiguriert'
+        return notStarted('Auf dieser Instanz ist kein Demo-Daten-Simulator eingerichtet')
     }
     const installationId = receipt.id
     if (!installationId) {
-        return ' · Demo-Daten NICHT aktiviert: Antwort trägt keine Installations-ID'
+        return notStarted('Die Antwort der Plattform enthält keine Installations-ID')
     }
     try {
         // SIMULATOR_BROKER_URL overrides the package's broker for the simulator
@@ -353,44 +347,45 @@ async function activateDemoStreams(entry: UseCaseEntry, receipt: InstallationRec
         // the container-name URL does not resolve for it.
         const planned = planSimulations(entry, installationId, process.env.SIMULATOR_BROKER_URL, receipt)
         if (planned.length === 0) {
-            return ' · Demo-Daten: Paket bündelt keine Szenarien'
+            return { tone: 'neutral', text: 'Dieses Paket bringt keine Demo-Daten mit' }
         }
-        // Same core as the installed page's reactivation button: per-stream
-        // failure collection, so a partial activation names its gap instead of
-        // hiding the successes behind the first error.
+        // Same core as the installed page's start button: per-stream failure
+        // collection, so a partial activation names its gap instead of hiding
+        // the successes behind the first error.
         const outcome = await registerPlanned(planned, installationId, registerSimulation)
+        const running = outcome.registered.length
         if (outcome.failed.length === 0) {
-            return ` · Demo-Daten: ${outcome.registered.length} Stream(s) aktiv`
+            return { tone: 'success', text: `Demo-Daten laufen: ${streamCount(running)}` }
         }
         const failures = outcome.failed
             .map(({ streamName, detail }) => `${streamName} (${detail})`)
             .join(', ')
-        return ` · Demo-Daten: ${outcome.registered.length} Stream(s) aktiv, fehlgeschlagen: ${failures}`
+        // With some running, the installed page shows those, not the start button.
+        return running > 0
+            ? { tone: 'warn', text: `Demo-Daten laufen nur teilweise: ${streamCount(running)} gestartet, nicht gestartet: ${failures}` }
+            : notStarted(`${failures} - unter „Installiert“ erneut starten`)
     } catch (error) {
-        return ` · Demo-Daten NICHT aktiviert: ${error instanceof Error ? error.message : String(error)}`
+        return notStarted(error instanceof Error ? error.message : String(error))
     }
 }
 
 /**
  * Imports the use case's dashboards into Superset, bound to this installation
  * (see lib/superset/rebind). Like the demo activation, every outcome comes
- * back as a summary segment: a dashboard that is missing must say why, and
- * one that arrived must say where.
+ * back as a remark: a dashboard that is missing must say why, and one that
+ * arrived must say where.
  */
 async function activateDashboards(
     entry: UseCaseEntry,
     receipt: InstallationReceipt,
     releaseStarted: boolean,
-): Promise<string> {
-    if ((entry.bundle.dashboards ?? []).length === 0) return ''
+): Promise<InstallRemark[]> {
+    if ((entry.bundle.dashboards ?? []).length === 0) return []
+    const notImported = (why: string): InstallRemark[] => [{ tone: 'warn', text: `Dashboard NICHT eingespielt: ${why}` }]
     const config = supersetConfig()
-    if (!config) {
-        return ` · Dashboard NICHT eingespielt: ${missingSupersetSettings().join(', ')} nicht konfiguriert`
-    }
+    if (!config) return notImported(`${missingSupersetSettings().join(', ')} nicht konfiguriert`)
     const { id: installationId, dataSetId } = receipt
-    if (!installationId || !dataSetId) {
-        return ' · Dashboard NICHT eingespielt: Antwort trägt keine Installations- oder Datensatz-ID'
-    }
+    if (!installationId || !dataSetId) return notImported('Antwort trägt keine Installations- oder Datensatz-ID')
     const outcomes = await importDashboards(
         entry,
         { installationId, dataSetId, dataSetName: receipt.dataSetName ?? entry.manifest.displayName },
@@ -401,7 +396,7 @@ async function activateDashboards(
     const hint = releaseStarted
         ? ' (zeigt Daten, sobald die Freigabe abgeschlossen ist)'
         : ' (zeigt Daten nach der Freigabe im Portal)'
-    return outcomes.map(({ ok, text }) => ` · ${text}${ok ? hint : ''}`).join('')
+    return outcomes.map(({ ok, text }) => (ok ? { tone: 'success', text: `${text}${hint}` } : { tone: 'warn', text }))
 }
 
 interface DashboardTarget {
@@ -523,9 +518,9 @@ async function removeDemoStreams(installationId: string): Promise<string> {
         for (const id of ids) {
             await deleteSimulation(id)
         }
-        return ids.length > 0 ? ` · ${ids.length} Demo-Stream(s) entfernt` : ''
+        return ids.length > 0 ? ` · Demo-Daten beendet (${streamCount(ids.length)})` : ''
     } catch (error) {
-        return ` · Demo-Stream-Aufräumen fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`
+        return ` · Demo-Daten nicht beendet: ${error instanceof Error ? error.message : String(error)}`
     }
 }
 

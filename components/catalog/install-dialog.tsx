@@ -1,6 +1,7 @@
 'use client'
 
-import { useActionState, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useActionState, useEffect, useId, useRef, useState, useTransition, type ReactNode } from 'react'
+import { useRouter } from 'next/navigation'
 import { ArrowLeft, ArrowRight, Download, FileSearch, PlayCircle, ShieldCheck, X } from 'lucide-react'
 
 import { feedbackText, INSTALL_RESULT_TONES } from '@/components/catalog/install-button'
@@ -8,12 +9,15 @@ import { InstallOutcomeView } from '@/components/catalog/install-outcome'
 import { SubmitButton } from '@/components/catalog/submit-button'
 import { Button } from '@/components/ui/button'
 import { Modal } from '@/components/ui/modal'
-import { InlineNotice, Notice } from '@/components/ui/notice'
+import { InlineNotice, Notice, Pending } from '@/components/ui/notice'
 import { Select } from '@/components/ui/select'
-import type { PackageContents } from '@/lib/catalog/package-contents'
+import type { PackageContents, SourceConnection } from '@/lib/catalog/package-contents'
 import { DATAPOOL_NAME_MAX, DATAPOOL_NAME_MIN, suggestDatapoolName } from '@/lib/datapool-name'
 import type { DatapoolOption } from '@/lib/datapools'
+import { demoDataState, type DemoDataState } from '@/lib/demo-data'
 import { installEntry, type InstallResult } from '@/lib/install-actions'
+import { keepInstallOutcome, newInstallationHref } from '@/lib/install-result'
+import { tabStorage } from '@/lib/tab-storage'
 import { cn } from '@/lib/utils'
 
 /**
@@ -74,12 +78,18 @@ function initialDatapoolId(datapools: DatapoolOption[]): string {
     return datapools.length === 1 ? datapools[0].id : ''
 }
 
+/** The demo data is preselected only where it can run; otherwise the data comes later. */
+export function initialDataSourceMode(demo: DemoDataState): DataSourceMode {
+    return demo === 'ready' ? 'demo' : 'later'
+}
+
 export function InstallDialog({
     entryId,
     displayName,
     version,
     installed = false,
-    demoAvailable = false,
+    demoData,
+    simulatorConfigured,
     datapools = [],
     datapoolProblem,
     canCreateDatapool = false,
@@ -89,6 +99,7 @@ export function InstallDialog({
     title,
     datapoolNamePrefix = '',
     installationHref,
+    opensInstalled = false,
     onInstalled,
 }: {
     entryId: string
@@ -96,8 +107,10 @@ export function InstallDialog({
     version: string
     /** Already present in this instance: the dialog then renders nothing. */
     installed?: boolean
-    /** Simulator reachable — gates the demo-data option, not the dialog. */
-    demoAvailable?: boolean
+    /** The package brings demo data. */
+    demoData: boolean
+    /** This instance has a demo-data simulator; with `demoData` it decides the demo choice. */
+    simulatorConfigured: boolean
     /** The datapools the signed-in user can read; the install goes into one of them. */
     datapools?: DatapoolOption[]
     /** Why the list is empty although the instance may well have datapools. */
@@ -116,6 +129,8 @@ export function InstallDialog({
     datapoolNamePrefix?: string
     /** Where the new installation can be looked at; set, the success message links there in a new tab. */
     installationHref?: (installationId: string) => string
+    /** After a success the page „Installiert“ opens at the new installation and shows the result. */
+    opensInstalled?: boolean
     /** Called once when the install succeeded, e.g. for the assistant to report it in the chat. */
     onInstalled?: (result: InstallResult) => void
 }) {
@@ -123,7 +138,8 @@ export function InstallDialog({
     const [open, setOpen] = useState(false)
     const [acknowledged, setAcknowledged] = useState(false)
     const [step, setStep] = useState(0)
-    const [mode, setMode] = useState<DataSourceMode>(demoAvailable ? 'demo' : 'later')
+    const demo = demoDataState(demoData, simulatorConfigured)
+    const [mode, setMode] = useState<DataSourceMode>(() => initialDataSourceMode(demo))
     const [brokerUrl, setBrokerUrl] = useState('')
     const [datapoolMode, setDatapoolMode] = useState<DatapoolMode>(canCreateDatapool ? 'new' : 'existing')
     const [newDatapoolName, setNewDatapoolName] = useState(() =>
@@ -140,11 +156,17 @@ export function InstallDialog({
     // The action's result is the same object on every render after the install,
     // so the ref keeps the success from being reported twice.
     const reported = useRef<InstallResult | null>(null)
+    const router = useRouter()
+    const [leaving, startLeaving] = useTransition()
     useEffect(() => {
         if (result?.status !== 'created' || reported.current === result) return
         reported.current = result
         onInstalled?.(result)
-    }, [result, onInstalled])
+        const { installationId, outcome } = result
+        if (!opensInstalled || !installationId) return
+        if (outcome) keepInstallOutcome(tabStorage(), installationId, outcome)
+        startLeaving(() => router.push(newInstallationHref(installationId)))
+    }, [result, onInstalled, opensInstalled, router])
 
     const done = installed || result?.status === 'created'
     const datapool = datapools.find((pool) => pool.id === datapoolId)
@@ -244,7 +266,8 @@ export function InstallDialog({
                             ))}
                         </ol>
 
-                        <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-5">
+                        {/* A new scroll area per step, so each step opens at its top. */}
+                        <div key={step} className="flex flex-1 flex-col gap-4 overflow-y-auto p-5">
                             {STEP_HINTS[step] && <p className="text-sm text-muted-foreground">{STEP_HINTS[step]}</p>}
 
                             {step === 0 && (
@@ -253,7 +276,8 @@ export function InstallDialog({
                                     onMode={setMode}
                                     brokerUrl={brokerUrl}
                                     onBrokerUrl={setBrokerUrl}
-                                    demoAvailable={demoAvailable}
+                                    demo={demo}
+                                    connection={contents?.connection ?? 'broker'}
                                 />
                             )}
                             {step === 1 && (
@@ -287,7 +311,8 @@ export function InstallDialog({
                                 />
                             )}
 
-                            {step === 2 && result?.status === 'created' && result.outcome && (
+                            {leaving && <Pending>Installiert. Ihre Installation wird geöffnet …</Pending>}
+                            {step === 2 && !leaving && result?.status === 'created' && result.outcome && (
                                 <InstallOutcomeView
                                     outcome={result.outcome}
                                     installationHref={
@@ -297,7 +322,7 @@ export function InstallDialog({
                                     }
                                 />
                             )}
-                            {step === 2 && result && !(result.status === 'created' && result.outcome) && (
+                            {step === 2 && !leaving && result && !(result.status === 'created' && result.outcome) && (
                                 <Notice tone={INSTALL_RESULT_TONES[result.status]} live>
                                     {feedbackText(result)}
                                     {result.status === 'created' && result.installationId && installationHref && (
@@ -335,7 +360,7 @@ export function InstallDialog({
                                         <ArrowRight aria-hidden className="size-4" />
                                     </Button>
                                 ) : done ? (
-                                    <Button variant="primary" onClick={close}>
+                                    <Button variant="primary" onClick={close} disabled={leaving}>
                                         Fertig
                                     </Button>
                                 ) : (
@@ -447,35 +472,58 @@ function Question({ title, hint }: { title: string; hint?: string }) {
     )
 }
 
-function DataSourceStep({
+// Only a broker address can be set at install; any other connection is entered in the portal.
+const LATER: Record<SourceConnection, string> = {
+    broker: 'Installiert mit der Standard-Konfiguration des Pakets - die Broker-Adresse lässt sich danach im Portal anpassen.',
+    database: 'Installiert mit der Konfiguration des Pakets. Die Datenbank-Verbindung tragen Sie nach der Installation im Portal ein.',
+    other: 'Installiert mit der Konfiguration des Pakets. Die Verbindung zu Ihrer Datenquelle tragen Sie nach der Installation im Portal ein.',
+}
+
+const DATA_SOURCE_HINTS: Record<DemoDataState, string | undefined> = {
+    ready: 'Zum Ausprobieren brauchen Sie noch keine eigenen.',
+    'no-simulator': undefined,
+    none: 'Dieses Paket bringt keine Demo-Daten mit - es arbeitet mit Ihren eigenen Daten.',
+}
+
+/**
+ * Step 1. The demo choice follows the one rule (lib/demo-data): left out for a
+ * package without demo data, shown but not selectable where the instance
+ * cannot run it, recommended where it can.
+ */
+export function DataSourceStep({
     mode,
     onMode,
     brokerUrl,
     onBrokerUrl,
-    demoAvailable,
+    demo,
+    connection,
 }: {
     mode: DataSourceMode
     onMode: (mode: DataSourceMode) => void
     brokerUrl: string
     onBrokerUrl: (url: string) => void
-    demoAvailable: boolean
+    demo: DemoDataState
+    connection: SourceConnection
 }) {
     return (
         <fieldset className="flex flex-col gap-2">
-            <Question title="Woher kommen die Daten?" hint="Zum Ausprobieren brauchen Sie noch keine eigenen." />
-            <Choice
-                name="dataSource"
-                checked={mode === 'demo'}
-                disabled={!demoAvailable}
-                onSelect={() => onMode('demo')}
-                featured={demoAvailable}
-                title="Mit Demo-Daten starten"
-                description={
-                    demoAvailable
-                        ? 'Der Anwendungsfall sendet nach der Freigabe mitgelieferte Beispieldaten - ohne eigene Sensoren, ohne Konfiguration. Ideal, um zu sehen, ob er zu Ihrer Kommune passt.'
-                        : 'Nicht verfügbar: Der Demo-Daten-Simulator ist auf dieser Instanz nicht konfiguriert (SIMULATOR_API_URL).'
-                }
-            />
+            <Question title="Woher kommen die Daten?" hint={DATA_SOURCE_HINTS[demo]} />
+            {demo !== 'none' && (
+                <Choice
+                    name="dataSource"
+                    checked={mode === 'demo'}
+                    disabled={demo !== 'ready'}
+                    onSelect={() => onMode('demo')}
+                    featured={demo === 'ready'}
+                    title="Mit Demo-Daten starten"
+                    description={
+                        demo === 'ready'
+                            ? 'Der Anwendungsfall sendet nach der Freigabe mitgelieferte Beispieldaten - ohne eigene Sensoren, ohne Konfiguration. Ideal, um zu sehen, ob er zu Ihrer Kommune passt.'
+                            : 'Dieses Paket bringt Demo-Daten mit. Auf dieser Instanz ist aber kein Demo-Daten-Simulator eingerichtet.'
+                    }
+                />
+            )}
+            {connection === 'broker' && (
             <Choice
                 name="dataSource"
                 checked={mode === 'custom'}
@@ -497,12 +545,13 @@ function DataSourceStep({
                     </span>
                 </label>
             </Choice>
+            )}
             <Choice
                 name="dataSource"
                 checked={mode === 'later'}
                 onSelect={() => onMode('later')}
                 title="Später konfigurieren"
-                description="Installiert mit der Standard-Konfiguration des Pakets - die Broker-Adresse lässt sich danach im Portal anpassen."
+                description={LATER[connection]}
             />
         </fieldset>
     )

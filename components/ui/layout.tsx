@@ -1,5 +1,6 @@
 import type { ReactNode, Ref } from 'react'
 
+import { Explanation } from '@/components/ui/explanation'
 import { cn } from '@/lib/utils'
 
 /**
@@ -114,10 +115,15 @@ export function Panel({
     icon,
     aside,
     footer,
+    id,
+    titleAs: Title = 'h3',
     className,
     children,
 }: {
     title?: string
+    id?: string
+    /** `h2` where the page has no section heading above the card. */
+    titleAs?: 'h2' | 'h3'
     /** A Lucide icon element, or an `IconTile`. */
     icon?: ReactNode
     aside?: ReactNode
@@ -126,13 +132,16 @@ export function Panel({
     className?: string
     children?: ReactNode
 }) {
+    const headingId = id && title ? `${id}-title` : undefined
     return (
-        <section className={cn('flex flex-col gap-3 rounded-lg border bg-card p-5', className)}>
+        <section id={id} aria-labelledby={headingId} className={cn('flex flex-col gap-3 rounded-lg border bg-card p-5', className)}>
             {title && (
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                         {icon}
-                        <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+                        <Title id={headingId} className="text-sm font-semibold text-foreground">
+                            {title}
+                        </Title>
                     </div>
                     {aside && <div className="shrink-0">{aside}</div>}
                 </div>
@@ -187,19 +196,35 @@ export function FieldList({
 export function Field({
     label,
     hint,
+    explanation,
+    explainedValue,
     layout = 'stacked',
     children,
 }: {
     label: string
-    /** A muted line under the value: an explanation, not a second value. */
+    /** A muted line under the value, always visible: a qualifier or a note, not a second value. */
     hint?: ReactNode
+    /** What the term or the value means, behind a „?“ after the label. */
+    explanation?: ReactNode
+    /** The value's name when the explanation is about the value, not the field. */
+    explainedValue?: string
     layout?: 'stacked' | 'columns'
     children: ReactNode
 }) {
+    const term = (
+        <dt className={cn('relative flex items-center gap-1 text-xs text-muted-foreground', layout === 'columns' && 'sm:pt-0.5')}>
+            {label}
+            {explanation && (
+                <Explanation term={label} value={explainedValue}>
+                    {explanation}
+                </Explanation>
+            )}
+        </dt>
+    )
     if (layout === 'columns') {
         return (
             <>
-                <dt className="text-xs text-muted-foreground sm:pt-0.5">{label}</dt>
+                {term}
                 <dd className="min-w-0 break-words text-sm text-foreground">
                     {children}
                     {hint && <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">{hint}</span>}
@@ -209,7 +234,7 @@ export function Field({
     }
     return (
         <div className="flex flex-col gap-0.5">
-            <dt className="text-xs text-muted-foreground">{label}</dt>
+            {term}
             <dd className="min-w-0 break-words text-sm font-medium text-foreground">
                 {children}
                 {hint && <span className="mt-0.5 block text-xs font-normal leading-relaxed text-muted-foreground">{hint}</span>}

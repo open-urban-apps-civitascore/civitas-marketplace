@@ -294,7 +294,7 @@ describe('registerPlanned', () => {
     })
 
     it('collects a failure and keeps registering the rest', async () => {
-        // The reactivation button leans on this: one dead stream must not veto
+        // „Demo-Daten starten“ leans on this: one dead stream must not veto
         // the other three, and a retry (idempotent PUTs) fills only the gap.
         const outcome = await registerPlanned(
             [planned('inst-1', 'a'), planned('inst-1', 'b'), planned('inst-1', 'c')],

@@ -4,6 +4,7 @@
  * helper cannot live there, and a pure function is worth testing on its own.
  */
 
+import type { NoticeTone } from '@/components/ui/notice'
 import {
     isDataStructureEntry,
     type BundledPipeline,
@@ -721,32 +722,33 @@ export function artifactCounts(receipt: InstallationReceipt): ArtifactCount[] {
     })
 }
 
-/** One follow-up of an install, as the success view shows it. */
-export interface InstallStep {
-    ok: boolean
+/**
+ * How a follow-up of an install turned out, in the message tones (design
+ * system §4.4): done, a fact without anything to do, or something that did not
+ * work. Set where the follow-up is made, never read from its words.
+ */
+export type StepTone = Extract<NoticeTone, 'success' | 'neutral' | 'warn'>
+
+/** One follow-up remark (datapool, release, demo data, dashboard) as its maker wrote it. */
+export interface InstallRemark {
+    tone: StepTone
     text: string
+}
+
+/** One follow-up of an install, as the success view shows it. */
+export interface InstallStep extends InstallRemark {
     link?: { label: string; href: string }
 }
 
-/**
- * The follow-up remarks of an install (datapool, release, demo data,
- * dashboards) as steps. Each is written as ` · ` + text, a dashboard step
- * carries its address; a remark that says NICHT or fehlgeschlagen is a warning
- * unless the caller knows better (`ok`).
- */
-export function installSteps(segment: string, ok?: boolean): InstallStep[] {
-    return segment
-        .split(' · ')
-        .map((part) => part.trim())
-        .filter(Boolean)
-        .map((text) => {
-            const url = text.match(/https?:\/\/\S+/)?.[0]
-            return {
-                ok: ok ?? !/NICHT|fehlgeschlagen/.test(text),
-                text: url ? text.replace(`: ${url}`, '').replace(url, '').replace(/\s+/g, ' ').trim() : text,
-                ...(url ? { link: { label: 'Öffnen', href: url } } : {}),
-            }
-        })
+/** A remark as a step: an address in its text (a dashboard's) becomes the step's link. */
+export function installStep({ tone, text }: InstallRemark): InstallStep {
+    const url = text.match(/https?:\/\/\S+/)?.[0]
+    if (!url) return { tone, text }
+    return {
+        tone,
+        text: text.replace(`: ${url}`, '').replace(url, '').replace(/\s+/g, ' ').trim(),
+        link: { label: 'Öffnen', href: url },
+    }
 }
 
 /**
@@ -857,7 +859,7 @@ export function describeReleaseFailure(
             ? 'Ihrer Rolle fehlt das Recht, Datensätze freizugeben'
             : (failure.detail ?? failure.reason ?? `${httpStatus} ${statusText}`.trim())
     const left = step === 'stage' ? 'Der Datensatz bleibt ein Entwurf' : 'Der Datensatz ist bereit zur Freigabe'
-    return ` · Freigabe NICHT gestartet (${httpStatus}): ${said.replace(/\.+$/, '')}. ${left}, freigeben lässt er sich im Portal`
+    return `Freigabe NICHT gestartet (${httpStatus}): ${said.replace(/\.+$/, '')}. ${left}, freigeben lässt er sich im Portal`
 }
 
 export function describeUninstallFailure(

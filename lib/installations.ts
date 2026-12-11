@@ -6,6 +6,7 @@ import {
 } from '@/lib/installation-list'
 import { portalFetch } from '@/lib/portal/client'
 import { getAccessToken } from '@/lib/session'
+import type { InstallationPart } from '@/lib/uninstall-summary'
 
 interface InstallationRow {
     id: string
@@ -15,8 +16,7 @@ interface InstallationRow {
     /** The dataset the install produced, if any. */
     dataSetId?: string
     dataSetName?: string
-    /** One line per artifact the install created. */
-    artifacts?: { artifactType?: string }[]
+    artifacts?: InstallationPart[]
 }
 
 /** What a page needs to know about the active installation of an entry. */
@@ -24,11 +24,18 @@ export interface ActiveInstallation {
     id: string
     dataSetId?: string
     dataSetName?: string
-    /**
-     * Whether the install created a data source. Demo streams publish into
-     * one, so without it an installation never has streams to miss.
-     */
-    hasDataSource: boolean
+    /** What the install created or reused, as the platform recorded it. */
+    artifacts?: InstallationPart[]
+}
+
+/** The row's facts without the empty ones. */
+export function toActiveInstallation(row: ActiveInstallation): ActiveInstallation {
+    return {
+        id: row.id,
+        ...(row.dataSetId ? { dataSetId: row.dataSetId } : {}),
+        ...(row.dataSetName ? { dataSetName: row.dataSetName } : {}),
+        ...(row.artifacts ? { artifacts: row.artifacts } : {}),
+    }
 }
 
 /**
@@ -110,13 +117,7 @@ export async function fetchActiveInstallation(entryId: string): Promise<ActiveIn
         if (!list.ok) return null
 
         const row = activeInstallationOf(list.rows, entryId)
-        if (!row) return null
-        return {
-            id: row.id,
-            ...(row.dataSetId ? { dataSetId: row.dataSetId } : {}),
-            ...(row.dataSetName ? { dataSetName: row.dataSetName } : {}),
-            hasDataSource: (row.artifacts ?? []).some((artifact) => artifact.artifactType === 'DATA_SOURCE'),
-        }
+        return row && toActiveInstallation(row)
     } catch {
         return null
     }

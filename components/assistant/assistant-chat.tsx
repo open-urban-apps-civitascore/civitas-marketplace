@@ -13,6 +13,7 @@ import { ExternalAnchor } from '@/components/ui/button'
 import { InlineNotice, Notice } from '@/components/ui/notice'
 import { installProposal, loadInstallOptions, type InstallOptions } from '@/lib/assistant/actions'
 import { describeGenerator } from '@/lib/assistant/describe'
+import { installationHref, installReport } from '@/lib/assistant/install-report'
 import type { StructureProposal } from '@/lib/assistant/proposal'
 import {
     READ_TOOL_LABELS,
@@ -33,43 +34,10 @@ const EXAMPLES = [
     'Bau etwas wie die Verkehrszählung, aber für Lärmmessung an Schulen.',
 ]
 
-/** The installed page, opened at one installation (see the installed page's modal). */
-const installationHref = (installationId: string) => `/installed?installation=${encodeURIComponent(installationId)}`
-
-/** The installation's map page (see lib/installation-map, which this file cannot import: it runs on the server). */
-const mapHref = (installationId: string) => `/karte/${encodeURIComponent(installationId)}`
-
 type Part = UIMessage['parts'][number]
 
 function toolNameOf(part: { type: string; toolName?: string }): string {
     return part.type === 'dynamic-tool' ? (part.toolName ?? '') : part.type.replace(/^tool-/, '')
-}
-
-/**
- * The assistant's answer once an install went through: a link to the
- * installation's overview, and what did not work, which in the install's
- * summary is easy to miss between the green lines (a dashboard while Superset
- * was down, demo data while the simulator was). Written here, not by the model:
- * it has to arrive at once and carry the exact id, and it still lands in the
- * history, so the model knows about the install in the next turn.
- */
-function installReport(title: string, result: InstallResult, hasMap: boolean): string {
-    const id = result.installationId ?? ''
-    const lines = [
-        `**Installiert:** „${title}“. [Übersicht der Installation öffnen ↗](${installationHref(id)}): Datensatz, Demo-Ströme und Dashboard auf einen Blick.`,
-    ]
-    if (hasMap) lines.push('', `[Karte der Stationen öffnen ↗](${mapHref(id)}): Punkte erscheinen nach der Freigabe.`)
-    const problems = result.detail
-        .split(' · ')
-        .map((segment) => segment.trim())
-        .filter((segment) => segment.includes('NICHT'))
-    if (problems.length > 0) {
-        lines.push('', 'Dabei hat nicht alles geklappt:', ...problems.map((problem) => `- ${problem}`))
-        if (problems.some((problem) => problem.startsWith('Dashboard'))) {
-            lines.push('', 'Ein fehlendes Dashboard lässt sich in der Übersicht erneut einspielen.')
-        }
-    }
-    return lines.join('\n')
 }
 
 export function AssistantChat() {
@@ -406,7 +374,9 @@ function UseCaseCard({
                         entryId={plan.entryId}
                         displayName={plan.title}
                         version={plan.version}
-                        demoAvailable={options.demoAvailable}
+                        // A generated package always carries a demo scenario (lib/assistant/usecase).
+                        demoData
+                        simulatorConfigured={options.simulatorConfigured}
                         datapools={options.datapools}
                         datapoolProblem={options.datapoolProblem}
                         canCreateDatapool={options.canCreateDatapool}
@@ -426,7 +396,7 @@ function UseCaseCard({
                         <Loader2 className="size-3.5 animate-spin" /> Lade Datenpools …
                     </span>
                 )}
-                {options?.demoAvailable && <SamplePreview entryId={plan.entryId} displayName={plan.title} />}
+                {options?.simulatorConfigured && <SamplePreview entryId={plan.entryId} displayName={plan.title} />}
                 <AdjustButton onAdjust={onAdjust} />
             </div>
         </div>

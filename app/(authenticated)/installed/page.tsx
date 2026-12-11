@@ -3,10 +3,12 @@ import { LayoutList } from 'lucide-react'
 
 import { InstallationSection } from '@/components/catalog/installation-section'
 import { InstallationModal } from '@/components/installed/installation-modal'
-import { ReactivateDemoPanel } from '@/components/installed/reactivate-demo-panel'
+import { NewInstallation } from '@/components/installed/new-installation'
 import { SimulatorPanel } from '@/components/installed/simulator-panel'
-import { UninstallForm, UninstallNotice, UninstallScope } from '@/components/installed/uninstall-button'
+import { StartDemoDataRow } from '@/components/installed/start-demo-data'
+import { UninstallButton, UninstallNotice, UninstallScope } from '@/components/installed/uninstall-button'
 import { Notice } from '@/components/ui/notice'
+import { packageHasDemoData } from '@/lib/catalog/package-contents'
 import {
     installationTitle,
     partitionInstallations,
@@ -19,6 +21,8 @@ import { getAccessToken, requireSession } from '@/lib/session'
 import { isSimulatorConfigured, listSimulations, type SimulationStatus } from '@/lib/simulator/client'
 import { streamsOfInstallation } from '@/lib/simulator/registration'
 import { simulatorUiUrl } from '@/lib/simulator/ui-links'
+import { supersetConfig } from '@/lib/superset/client'
+import { uninstallSummary } from '@/lib/uninstall-summary'
 
 interface InstalledArtifactRow {
     artifactType:
@@ -76,23 +80,19 @@ const dateFormat = new Intl.DateTimeFormat('de-DE', {
 })
 
 /**
- * The installation's simulator panel - or, when the registry holds no streams
- * for an installation that could have them, the one-click reactivation row
- * (the state a simulator restart leaves behind). A DATA_SOURCE artifact is the
- * cheap tell for "could have them": demo streams publish into a datasource, so
- * structure-only installs never show the row.
+ * The installation's simulator panel - or, when none of its demo data runs,
+ * the row to start it. Only for a package that brings demo data: an
+ * installation of one without it has nothing to start.
  */
-function InstallationSimulator({
+async function InstallationSimulator({
     simulations,
     installationId,
     catalogEntryId,
-    hasDataSource,
     simulatorUiBase,
 }: {
     simulations: SimulationStatus[]
     installationId: string
     catalogEntryId?: string
-    hasDataSource: boolean
     simulatorUiBase?: string
 }) {
     const streams = streamsOfInstallation(simulations, installationId)
@@ -105,8 +105,8 @@ function InstallationSimulator({
             />
         )
     }
-    if (!catalogEntryId || !hasDataSource) return null
-    return <ReactivateDemoPanel installationId={installationId} catalogEntryId={catalogEntryId} />
+    if (!catalogEntryId || !(await packageHasDemoData(catalogEntryId))) return null
+    return <StartDemoDataRow installationId={installationId} catalogEntryId={catalogEntryId} />
 }
 
 /**
@@ -119,11 +119,14 @@ function InstallationCard({
     simulations,
     simulatorLive,
     simulatorUiBase,
+    isNew = false,
 }: {
     installation: InstallationRow
     simulations: SimulationStatus[]
     simulatorLive: boolean
     simulatorUiBase?: string
+    /** Just installed. */
+    isNew?: boolean
 }) {
     const showsActions = recordsArtifactActions(installation.artifacts)
 
@@ -136,6 +139,7 @@ function InstallationCard({
                         <span className="font-medium text-foreground">
                             {installationTitle(installation)}
                         </span>
+                        {isNew && <span className="rounded bg-success/10 px-1.5 py-0.5 text-xs font-medium text-success dark:bg-success/20">Neu</span>}
                         {/* Packages the assistant generated carry their own id prefix (lib/assistant/usecase). */}
                         {installation.packageId?.startsWith('urn:openurbanapps:usecase:assistent-') && (
                             <span className="rounded-md bg-violet-500/10 px-1.5 py-0.5 text-xs font-medium text-violet-700 dark:text-violet-400">
@@ -178,7 +182,14 @@ function InstallationCard({
                                     <LayoutList className="size-3.5" />
                                     Übersicht
                                 </Link>
-                                <UninstallForm installationId={installation.id} />
+                                <UninstallButton
+                                    installationId={installation.id}
+                                    summary={uninstallSummary({
+                                        ...installation,
+                                        demoStreams: streamsOfInstallation(simulations, installation.id).length,
+                                        removesCharts: supersetConfig() !== undefined,
+                                    })}
+                                />
                             </>
                         )}
                     </div>
@@ -196,9 +207,6 @@ function InstallationCard({
                     simulations={simulations}
                     installationId={installation.id}
                     catalogEntryId={installation.packageId}
-                    hasDataSource={installation.artifacts.some(
-                        (artifact) => artifact.artifactType === 'DATA_SOURCE',
-                    )}
                     simulatorUiBase={simulatorUiBase}
                 />
             )}
@@ -274,13 +282,13 @@ function InstallationCard({
 export default async function InstalledPage({
     searchParams,
 }: {
-    searchParams: Promise<{ installation?: string | string[] }>
+    searchParams: Promise<{ installation?: string | string[]; new?: string | string[] }>
 }) {
     await requireSession()
     const accessToken = await getAccessToken()
     // `?installation=<id>` opens one installation's overview over the list, so
     // the view has an address the assistant can link to after an install.
-    const requested = (await searchParams).installation
+    const { installation: requested, new: newId } = await searchParams
     const openId = typeof requested === 'string' && requested ? requested : undefined
 
     const list = await readAllInstallations<InstallationRow>(accessToken)
@@ -303,8 +311,8 @@ export default async function InstalledPage({
     // One registry snapshot serves every panel; the panels poll on their own
     // while open. An unreachable simulator degrades to no panels at all - the
     // same demo-day-safe default as the unset SIMULATOR_API_URL. The empty
-    // registry of a REACHABLE simulator is a different state: that is the
-    // restart case the reactivation row exists for, so the two must not blur.
+    // registry of a REACHABLE simulator is a different state: only then can
+    // the start row offer anything, so the two must not blur.
     let simulations: SimulationStatus[] = []
     let simulatorLive = false
     if (isSimulatorConfigured()) {
@@ -347,7 +355,9 @@ export default async function InstalledPage({
                             dashboards={view.dashboards}
                             streams={view.streams}
                             simulatorUiBase={simulatorUiBase}
+                            demoDataEntryId={view.demoData ? view.packageId : undefined}
                             map={view.map}
+                            removesCharts={supersetConfig() !== undefined}
                         />
                     ) : (
                         <p className="text-sm text-muted-foreground">
@@ -380,15 +390,20 @@ export default async function InstalledPage({
                         : 'Zurzeit ist nichts installiert.'}
                 </p>
             ) : (
-                active.map((installation) => (
-                    <InstallationCard
-                        key={installation.id}
-                        installation={installation}
-                        simulations={simulations}
-                        simulatorLive={simulatorLive}
-                        simulatorUiBase={simulatorUiBase}
-                    />
-                ))
+                active.map((installation) => {
+                    const isNew = installation.id === newId
+                    const card = (
+                        <InstallationCard
+                            key={installation.id}
+                            installation={installation}
+                            simulations={simulations}
+                            simulatorLive={simulatorLive}
+                            simulatorUiBase={simulatorUiBase}
+                            isNew={isNew}
+                        />
+                    )
+                    return isNew ? <NewInstallation key={installation.id} installationId={installation.id}>{card}</NewInstallation> : card
+                })
             )}
 
             {history.length > 0 && (

@@ -1,6 +1,6 @@
 import { Check, FlaskConical, type LucideIcon, ShieldCheck, Users } from 'lucide-react'
 
-import { Disclosure } from '@/components/ui/disclosure'
+import { Field } from '@/components/ui/layout'
 import type { AddonCuration } from '@/lib/addon-catalog'
 import {
     CURATION_TIER_CRITERIA,
@@ -62,30 +62,33 @@ export function TierStatus({ tier }: { tier: Tier }) {
 }
 
 /**
- * The seal with what it stands for one click away: the criteria make the
- * badge checkable for the people who sign off (clickdummy, `TierExplainer`).
+ * The seal as the field „Siegel“, its criteria behind the label's „?“: they make
+ * the badge checkable for the people who sign off. What the reviewer wrote about
+ * this entry stays in sight.
  */
 export function TierExplainer({ tier, notes }: { tier: Tier; notes?: string }) {
     return (
-        <div>
-            <CurationTierBadge tier={tier} />
-            <Disclosure className="mt-2" summary="Was bedeutet dieses Siegel?">
-                <div className="rounded-md bg-muted/50 p-3 text-xs">
+        <Field
+            label="Siegel"
+            hint={notes}
+            explainedValue={CURATION_TIER_LABELS[tier]}
+            explanation={
+                <>
                     <p className="text-muted-foreground">{CURATION_TIER_HINTS[tier]}</p>
                     <ul className="mt-2 flex flex-col gap-1">
                         {CURATION_TIER_CRITERIA[tier].map((criterion) => (
-                            <li key={criterion} className="flex items-start gap-1.5 text-foreground">
+                            <li key={criterion} className="flex items-start gap-1.5">
                                 <Check aria-hidden className="mt-0.5 size-3 shrink-0 text-muted-foreground" />
                                 {criterion}
                             </li>
                         ))}
                     </ul>
                     <p className="mt-2 text-muted-foreground">{CURATION_TIER_REVOCABLE}</p>
-                </div>
-            </Disclosure>
-            {/* What the reviewer wrote about this entry, beyond the seal's general meaning. */}
-            {notes && <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{notes}</p>}
-        </div>
+                </>
+            }
+        >
+            <CurationTierBadge tier={tier} />
+        </Field>
     )
 }
 

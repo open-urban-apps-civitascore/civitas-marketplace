@@ -1,12 +1,13 @@
 'use client'
 
-import { createContext, useActionState, useContext, type ReactNode } from 'react'
-import { Loader2, Trash2 } from 'lucide-react'
+import { createContext, startTransition, useActionState, useContext, useState, type ReactNode } from 'react'
+import { Trash2 } from 'lucide-react'
 
-import { buttonClass, ExternalAnchor } from '@/components/ui/button'
+import { Button, ExternalAnchor } from '@/components/ui/button'
+import { ConfirmDialog, Consequences } from '@/components/ui/confirm-dialog'
 import { Notice, NoticeList, type NoticeTone } from '@/components/ui/notice'
 import { uninstallInstallation, type UninstallResult } from '@/lib/install-actions'
-import { cn } from '@/lib/utils'
+import type { UninstallSummary } from '@/lib/uninstall-summary'
 
 type UninstallState = [result: UninstallResult | null, formAction: (data: FormData) => void, pending: boolean]
 
@@ -14,7 +15,7 @@ const UninstallContext = createContext<UninstallState | null>(null)
 
 function useUninstall(): UninstallState {
     const state = useContext(UninstallContext)
-    if (!state) throw new Error('UninstallForm and UninstallNotice belong inside an UninstallScope.')
+    if (!state) throw new Error('UninstallButton and UninstallNotice belong inside an UninstallScope.')
     return state
 }
 
@@ -28,49 +29,71 @@ export function UninstallScope({ children }: { children: ReactNode }) {
 }
 
 /**
- * The button. The platform tears down everything the install CREATED and keeps what other active
- * installations still use; a released dataset is refused with a message the notice shows.
+ * The button, and the question it asks first. The platform removes what the install CREATED; a
+ * released dataset is refused with a message the notice shows.
  *
  * `size`: 'sm' in the header of an installation card, 'md' next to the other buttons of a use
  * case's detail page. `disabled`: set by a page that already knows the platform would refuse, and
  * says why in the element `describedBy` names; the server still decides on every click.
  */
-export function UninstallForm({
+export function UninstallButton({
     installationId,
+    summary,
     size = 'sm',
     disabled = false,
     describedBy,
 }: {
     installationId: string
+    summary: UninstallSummary
     size?: 'sm' | 'md'
     disabled?: boolean
     describedBy?: string
 }) {
-    const [result, formAction, pending] = useUninstall()
+    const [result, uninstall, pending] = useUninstall()
+    const [asking, setAsking] = useState(false)
     if (result?.status === 'uninstalled') return null
 
-    const iconClass = size === 'md' ? 'size-4' : 'size-3.5'
+    function confirm() {
+        // Closed at once: the button shows the work, the notice beneath it the result.
+        setAsking(false)
+        const form = new FormData()
+        form.set('installationId', installationId)
+        startTransition(() => uninstall(form))
+    }
+
     return (
-        <form
-            action={formAction}
-            onSubmit={(event) => {
-                // Native confirm keeps the destructive step deliberate without a dialog stack.
-                if (!window.confirm('Installation wirklich deinstallieren? Alle dabei angelegten Artefakte werden entfernt.')) {
-                    event.preventDefault()
-                }
-            }}
-        >
-            <input type="hidden" name="installationId" value={installationId} />
-            <button
-                type="submit"
-                disabled={pending || disabled}
+        <>
+            <Button
+                variant="danger"
+                icon={Trash2}
+                pending={pending}
+                disabled={disabled}
                 aria-describedby={describedBy}
-                className={cn(buttonClass('danger'), size === 'sm' && 'px-2.5 py-1 text-xs')}
+                onClick={() => setAsking(true)}
+                className={size === 'sm' ? 'px-2.5 py-1 text-xs [&_svg]:size-3.5' : undefined}
             >
-                {pending ? <Loader2 className={`${iconClass} animate-spin`} /> : <Trash2 className={iconClass} />}
                 {pending ? 'Deinstalliere …' : 'Deinstallieren'}
-            </button>
-        </form>
+            </Button>
+            {asking && <UninstallDialog summary={summary} onCancel={() => setAsking(false)} onConfirm={confirm} />}
+        </>
+    )
+}
+
+export function UninstallDialog({ summary, onCancel, onConfirm }: { summary: UninstallSummary; onCancel: () => void; onConfirm: () => void }) {
+    return (
+        <ConfirmDialog
+            heading={`„${summary.title}“ deinstallieren?`}
+            footnote="Entferntes lässt sich nicht zurückholen."
+            onClose={onCancel}
+            confirm={
+                <Button variant="danger" icon={Trash2} onClick={onConfirm}>
+                    Deinstallieren
+                </Button>
+            }
+        >
+            <Consequences happens={summary.removed} stays={summary.kept} happensLabel="Das wird entfernt" />
+            {summary.note && <Notice tone="neutral">{summary.note}</Notice>}
+        </ConfirmDialog>
     )
 }
 
@@ -98,7 +121,7 @@ export function UninstallNotice({ datasetHref, className }: { datasetHref?: stri
         const remarks = result.detail.split(' · ').slice(1)
         return (
             <Notice tone="success" title={TITLES.uninstalled} live className={className}>
-                Alle dabei angelegten Artefakte wurden entfernt.
+                Alles, was die Installation angelegt hat, ist entfernt.
                 {remarks.length > 0 && <NoticeList items={remarks} />}
             </Notice>
         )

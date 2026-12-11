@@ -28,7 +28,7 @@ export interface InstallOptions {
     datapools: DatapoolOption[]
     datapoolProblem?: string
     canCreateDatapool: boolean
-    demoAvailable: boolean
+    simulatorConfigured: boolean
 }
 
 /** Datapools, the right to create one, and whether demo data can run: the install dialog's inputs. */
@@ -39,7 +39,7 @@ export async function loadInstallOptions(): Promise<InstallOptions> {
         datapools: listing.pools,
         datapoolProblem: listing.problem,
         canCreateDatapool,
-        demoAvailable: isSimulatorConfigured(),
+        simulatorConfigured: isSimulatorConfigured(),
     }
 }
 

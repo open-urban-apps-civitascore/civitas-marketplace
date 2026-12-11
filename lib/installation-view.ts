@@ -1,11 +1,13 @@
+import { packageHasDemoData } from '@/lib/catalog/package-contents'
 import { fetchDatasetOverview, type DatasetOverview } from '@/lib/datapool-of-dataset'
 import { installationTitle, readAllInstallations } from '@/lib/installation-list'
 import { installationMapHref, isMapPreviewConfigured, packageMapOf } from '@/lib/installation-map'
 import { fetchInstalledDashboards, type InstalledDashboardLink } from '@/lib/installed-dashboards'
-import type { ActiveInstallation } from '@/lib/installations'
+import { toActiveInstallation, type ActiveInstallation } from '@/lib/installations'
 import { getAccessToken } from '@/lib/session'
 import { isSimulatorConfigured, listSimulations } from '@/lib/simulator/client'
 import { streamsOfInstallation, type InstallationStream } from '@/lib/simulator/registration'
+import type { InstallationPart } from '@/lib/uninstall-summary'
 
 /**
  * Everything the "In dieser Instanz" card shows for ONE installation, found by
@@ -22,7 +24,7 @@ interface InstallationRow {
     uninstalledAt?: string | null
     dataSetId?: string
     dataSetName?: string
-    artifacts?: { artifactType?: string; name?: string }[]
+    artifacts?: InstallationPart[]
 }
 
 export interface InstallationView {
@@ -35,6 +37,8 @@ export interface InstallationView {
     dataset: DatasetOverview | null
     dashboards: InstalledDashboardLink[]
     streams: InstalledStreams
+    /** The package brings demo data, so the view may offer to start it. */
+    demoData: boolean
     /** The map page, when the package publishes a layer on an OWS API. */
     map: { href: string; title: string } | null
 }
@@ -59,17 +63,13 @@ export async function loadInstallationView(installationId: string): Promise<Inst
     const row = list.rows.find((candidate) => candidate.id === installationId && !candidate.uninstalledAt)
     if (!row) return null
 
-    const installation: ActiveInstallation = {
-        id: row.id,
-        ...(row.dataSetId ? { dataSetId: row.dataSetId } : {}),
-        ...(row.dataSetName ? { dataSetName: row.dataSetName } : {}),
-        hasDataSource: (row.artifacts ?? []).some((artifact) => artifact.artifactType === 'DATA_SOURCE'),
-    }
-    const [dataset, dashboards, streams, packageMap] = await Promise.all([
+    const installation = toActiveInstallation(row)
+    const [dataset, dashboards, streams, packageMap, demoData] = await Promise.all([
         row.dataSetId ? fetchDatasetOverview(row.dataSetId, accessToken) : Promise.resolve(null),
         row.packageId ? fetchInstalledDashboards(row.packageId, row.id) : Promise.resolve([]),
         readInstallationStreams(row.id),
         row.packageId && row.dataSetId && isMapPreviewConfigured() ? packageMapOf(row.packageId) : Promise.resolve(null),
+        row.packageId ? packageHasDemoData(row.packageId) : Promise.resolve(false),
     ])
 
     return {
@@ -81,6 +81,7 @@ export async function loadInstallationView(installationId: string): Promise<Inst
         dataset,
         dashboards,
         streams,
+        demoData,
         map: packageMap ? { href: installationMapHref(row.id), title: packageMap.layerTitle } : null,
     }
 }

@@ -1,6 +1,7 @@
-import { ArrowUpRight, Check, TriangleAlert } from 'lucide-react'
+import { ArrowUpRight, Check, Info, TriangleAlert } from 'lucide-react'
 
 import type { InstallOutcome } from '@/lib/install-actions'
+import type { StepTone } from '@/lib/install-payload'
 
 /**
  * A successful install as a short list instead of one line of text: what the
@@ -29,11 +30,7 @@ export function InstallOutcomeView({ outcome, installationHref }: { outcome: Ins
                 <ul className="flex flex-col gap-1.5 text-xs leading-relaxed">
                     {outcome.steps.map((step, index) => (
                         <li key={index} className="flex items-start gap-2">
-                            {step.ok ? (
-                                <Check aria-label="erledigt" className="mt-0.5 size-3.5 shrink-0 text-success" />
-                            ) : (
-                                <TriangleAlert aria-label="Hinweis" className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-warn" />
-                            )}
+                            <StepMark tone={step.tone} />
                             <span className="text-foreground">
                                 {step.text}
                                 {step.link && (
@@ -68,4 +65,11 @@ export function InstallOutcomeView({ outcome, installationHref }: { outcome: Ins
             )}
         </div>
     )
+}
+
+/** A tick for what was done, a neutral mark for a fact, a warning for what did not work. */
+function StepMark({ tone }: { tone: StepTone }) {
+    if (tone === 'success') return <Check aria-label="erledigt" className="mt-0.5 size-3.5 shrink-0 text-success" />
+    if (tone === 'neutral') return <Info aria-label="Hinweis" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+    return <TriangleAlert aria-label="Problem" className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-warn" />
 }

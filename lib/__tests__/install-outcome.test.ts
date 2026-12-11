@@ -1,6 +1,9 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
-import { artifactCounts, installSteps } from '@/lib/install-payload'
+import { InstallOutcomeView } from '@/components/catalog/install-outcome'
+import { artifactCounts, installStep, type InstallStep } from '@/lib/install-payload'
 
 describe('artifactCounts', () => {
     it('counts the core kinds always and the map kinds only where there are some', () => {
@@ -23,28 +26,41 @@ describe('artifactCounts', () => {
     })
 })
 
-describe('installSteps', () => {
-    it('makes one step per remark and pulls a dashboard address out of the text', () => {
-        const steps = installSteps(
-            ' · Demo-Daten: 6 Stream(s) aktiv · Dashboard „Regen“: https://dashboard.example/superset/dashboard/regen-1/ (zeigt Daten, sobald die Freigabe abgeschlossen ist)',
+describe('installStep', () => {
+    it('keeps the tone the follow-up set, whatever its words say', () => {
+        expect(installStep({ tone: 'success', text: 'Freigabe NICHT nötig' }).tone).toBe('success')
+        expect(installStep({ tone: 'neutral', text: 'Dieses Paket bringt keine Demo-Daten mit' }).tone).toBe('neutral')
+        expect(installStep({ tone: 'warn', text: 'Demo-Daten nicht gestartet: Broker nicht erreichbar' }).tone).toBe('warn')
+    })
+
+    it('pulls a dashboard address out of the text into a link', () => {
+        expect(
+            installStep({
+                tone: 'success',
+                text: 'Dashboard „Regen“: https://dashboard.example/superset/dashboard/regen-1/ (zeigt Daten, sobald die Freigabe abgeschlossen ist)',
+            }),
+        ).toEqual({
+            tone: 'success',
+            text: 'Dashboard „Regen“ (zeigt Daten, sobald die Freigabe abgeschlossen ist)',
+            link: { label: 'Öffnen', href: 'https://dashboard.example/superset/dashboard/regen-1/' },
+        })
+    })
+})
+
+describe('InstallOutcomeView', () => {
+    const view = (steps: InstallStep[]) =>
+        renderToStaticMarkup(
+            createElement(InstallOutcomeView, { outcome: { title: 'Kiez-Bäume', version: '1.1.0', counts: [], steps } }),
         )
-        expect(steps).toEqual([
-            { ok: true, text: 'Demo-Daten: 6 Stream(s) aktiv' },
-            {
-                ok: true,
-                text: 'Dashboard „Regen“ (zeigt Daten, sobald die Freigabe abgeschlossen ist)',
-                link: { label: 'Öffnen', href: 'https://dashboard.example/superset/dashboard/regen-1/' },
-            },
+
+    it('gives a tick only to what was done, and a warning only to a problem', () => {
+        const html = view([
+            { tone: 'success', text: 'Demo-Daten laufen: 3 Datenströme' },
+            { tone: 'neutral', text: 'Dieses Paket bringt keine Demo-Daten mit' },
+            { tone: 'warn', text: 'Dashboard NICHT eingespielt' },
         ])
-    })
-
-    it('marks what did not work as a warning', () => {
-        expect(installSteps(' · Dashboard start.dashboard.json NICHT eingespielt: fetch failed')[0].ok).toBe(false)
-        expect(installSteps(' · Demo-Daten: 2 Stream(s) aktiv, fehlgeschlagen: station-b')[0].ok).toBe(false)
-    })
-
-    it('lets the caller decide where it knows better, and gives nothing for an empty remark', () => {
-        expect(installSteps(' · Freigabe gestartet: die Plattform richtet Speicher und Pipeline ein', true)[0].ok).toBe(true)
-        expect(installSteps('')).toEqual([])
+        expect(html.match(/aria-label="erledigt"/g)).toHaveLength(1)
+        expect(html.match(/aria-label="Hinweis"/g)).toHaveLength(1)
+        expect(html.match(/aria-label="Problem"/g)).toHaveLength(1)
     })
 })

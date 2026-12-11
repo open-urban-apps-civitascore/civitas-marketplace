@@ -1,13 +1,14 @@
-import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
-import { ArrowLeft, ArrowUpRight, Check, Globe } from 'lucide-react'
+import { ArrowUpRight, Check, Globe } from 'lucide-react'
 
+import { BackToUseCases } from '@/components/catalog/back-to-use-cases'
 import { CatalogIllustration } from '@/components/catalog/catalog-illustration'
 import { CurationTierBadge } from '@/components/catalog/curation-tier'
 import { DemoDataPanel } from '@/components/catalog/demo-data-panel'
 import { InstallDialog } from '@/components/catalog/install-dialog'
 import { InstallationSection } from '@/components/catalog/installation-section'
 import { LogicModel } from '@/components/catalog/logic-model'
+import { PackageOutcomes } from '@/components/catalog/package-outcomes'
 import { PackageInterfaces, PackageParts } from '@/components/catalog/package-parts'
 import { SamplePreview } from '@/components/catalog/sample-preview'
 import { TechnicalFacts } from '@/components/catalog/technical-facts'
@@ -20,6 +21,7 @@ import { findUseCaseByPath, getOrganisations } from '@/lib/catalog/source'
 import { catalogEntryHref, isCanonicalPath } from '@/lib/use-case-catalog/path'
 import { fetchCanCreateDatapool, fetchDatapools, type DatapoolListing } from '@/lib/datapools'
 import { fetchDatasetOverview, type DatasetOverview } from '@/lib/datapool-of-dataset'
+import { demoDataState } from '@/lib/demo-data'
 import { fetchInstalledDashboards, type InstalledDashboardLink } from '@/lib/installed-dashboards'
 import { fetchActiveInstallation } from '@/lib/installations'
 import { getAccessToken, requireSession } from '@/lib/session'
@@ -27,6 +29,7 @@ import { buildUseCaseListing } from '@/lib/use-case-catalog/listing'
 import { isSimulatorConfigured, listSimulations } from '@/lib/simulator/client'
 import { streamsOfInstallation, type InstallationStream } from '@/lib/simulator/registration'
 import { simulatorUiUrl } from '@/lib/simulator/ui-links'
+import { supersetConfig } from '@/lib/superset/client'
 
 /**
  * One use case in full, for the person who has to decide whether their
@@ -93,17 +96,14 @@ export default async function UseCaseDetailPage({
               readInstallationStreams(installation.id),
           ])
         : [null, [], null]
-    const previewAvailable = isSimulatorConfigured()
+    // Demo data by the one rule (lib/demo-data): the package brings it, the instance runs it.
+    const simulatorConfigured = isSimulatorConfigured()
+    const demoData = (contents?.demoStreams.length ?? 0) > 0
+    const demo = demoDataState(demoData, simulatorConfigured)
 
     return (
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-8">
-            <Link
-                href="/use-cases"
-                className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-            >
-                <ArrowLeft className="size-4" />
-                Zurück zu den Anwendungsfällen
-            </Link>
+            <BackToUseCases />
 
             {/* `items-start` is load-bearing: without it the grid stretches the
                 Steckbrief to the reading column's height and it no longer sticks. */}
@@ -163,14 +163,16 @@ export default async function UseCaseDetailPage({
                                         displayName={listing.displayName}
                                         version={listing.version}
                                         installed={installed}
-                                        demoAvailable={previewAvailable}
+                                        demoData={demoData}
+                                        simulatorConfigured={simulatorConfigured}
                                         datapools={datapools.pools}
                                         datapoolProblem={datapools.problem}
                                         canCreateDatapool={canCreateDatapool}
                                         acknowledge={listing.curation ? (listing.curation.tier === 'experimental' ? 'experimental' : undefined) : 'unreviewed'}
                                         contents={contents}
+                                        opensInstalled
                                     />
-                                    {previewAvailable && !installed && (
+                                    {demo === 'ready' && !installed && (
                                         <SamplePreview entryId={listing.id} displayName={listing.displayName} />
                                     )}
                                 </div>
@@ -201,6 +203,8 @@ export default async function UseCaseDetailPage({
                         </div>
                     </section>
 
+                    <PackageOutcomes outcomes={contents?.outcomes ?? []} />
+
                     <UseCaseGallery
                         media={listing.media}
                         fallback={
@@ -215,12 +219,14 @@ export default async function UseCaseDetailPage({
                             dashboards={dashboards}
                             streams={streams}
                             simulatorUiBase={simulatorUiUrl()}
+                            demoDataEntryId={demoData ? listing.id : undefined}
+                            removesCharts={supersetConfig() !== undefined}
                         />
                     )}
 
                     {/* Not once installed: the installation section shows the streams themselves. */}
-                    {!installed && contents && contents.demoStreams.length > 0 && (
-                        <DemoDataPanel streams={contents.demoStreams} simulatorAvailable={previewAvailable} />
+                    {!installed && contents && demoData && (
+                        <DemoDataPanel streams={contents.demoStreams} simulatorAvailable={simulatorConfigured} />
                     )}
 
                     {/* What it is good for, before what you operate it through (Ewa, 2026-09-23). */}
@@ -232,7 +238,7 @@ export default async function UseCaseDetailPage({
                 <div className="flex min-w-0 flex-col gap-6 lg:sticky lg:top-2">
                     <UseCaseInfobox
                         entry={summary}
-                        demoData={contents ? contents.demoStreams.length > 0 : undefined}
+                        demoData={contents ? demoData : undefined}
                         leadHref={leadOrganisationHref(summary, organisations)}
                     />
                 </div>
@@ -257,8 +263,8 @@ export default async function UseCaseDetailPage({
 /**
  * The installation's demo streams, or null when the simulator is not
  * configured or not reachable. Null and an empty list are different states, as
- * on the installed page: only a REACHABLE simulator without streams is the
- * restart case that the hint to switch them on again exists for.
+ * on the installed page: only a REACHABLE simulator without streams can be
+ * asked to start them.
  */
 async function readInstallationStreams(installationId: string): Promise<InstallationStream[] | null> {
     if (!isSimulatorConfigured()) return null
