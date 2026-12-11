@@ -70,16 +70,14 @@ export function UseCaseInfobox({
 
             <Group label="Einordnung">
                 {curation ? (
-                    <div className="pb-1">
-                        <TierExplainer tier={curation.tier} notes={curation.notes} />
-                    </div>
+                    <TierExplainer tier={curation.tier} notes={curation.notes} />
                 ) : (
                     <Field label="Siegel">
                         <span className="font-normal text-muted-foreground">Noch ohne Siegel</span>
                     </Field>
                 )}
                 {status && (
-                    <Field label={FIELD_LABELS.status} hint={USE_CASE_STATUS_HINTS[status]}>
+                    <Field label={FIELD_LABELS.status} explanation={USE_CASE_STATUS_HINTS[status]} explainedValue={USE_CASE_STATUS_LABELS[status]}>
                         {USE_CASE_STATUS_LABELS[status]}
                     </Field>
                 )}

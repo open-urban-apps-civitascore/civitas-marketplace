@@ -70,7 +70,9 @@ export async function toggleSimulation(id: string, on: boolean): Promise<ToggleS
     }
 }
 
-export interface ReactivateResult {
+const NO_DEMO_DATA = 'Dieses Paket bringt keine Demo-Daten mit.'
+
+export interface StartDemoDataResult {
     status: 'ok' | 'partial' | 'error'
     /** Streams now registered (idempotent PUTs — re-running converges). */
     registered?: number
@@ -79,18 +81,18 @@ export interface ReactivateResult {
 }
 
 /**
- * Re-registers an installation's demo streams from its catalogue entry — the
- * marketplace half the simulator registry's docstring always promised: the
- * registry is deliberately in-memory, so a simulator restart forgets every
- * stream, and this action recomputes the desired set from the SOURCE (package
- * scenarios + datasource subscription + broker override) instead of replaying
- * any snapshot. Registration failures are collected per stream, not fatal —
- * the PUTs are idempotent, so clicking again converges.
+ * Starts an installation's demo streams from its catalogue entry, whether they
+ * never ran (the install went without them) or stopped (the simulator's
+ * registry is in-memory, so a restart forgets every stream). The streams are
+ * recomputed from the SOURCE (package scenarios + datasource subscription +
+ * broker override) instead of replaying any snapshot. Registration failures
+ * are collected per stream, not fatal: the PUTs are idempotent, so clicking
+ * again converges.
  */
-export async function reactivateDemoStreams(
-    _prev: ReactivateResult | null,
+export async function startDemoData(
+    _prev: StartDemoDataResult | null,
     formData: FormData,
-): Promise<ReactivateResult> {
+): Promise<StartDemoDataResult> {
     await requireSession()
 
     const installationId = formData.get('installationId')
@@ -104,7 +106,7 @@ export async function reactivateDemoStreams(
         return { status: 'error', detail: 'installationId oder catalogEntryId fehlt' }
     }
     if (!isSimulatorConfigured()) {
-        return { status: 'error', detail: 'SIMULATOR_API_URL ist nicht konfiguriert' }
+        return { status: 'error', detail: 'Auf dieser Instanz ist kein Demo-Daten-Simulator eingerichtet.' }
     }
 
     let entry
@@ -122,13 +124,12 @@ export async function reactivateDemoStreams(
         return { status: 'error', detail: `Unbekannter Katalog-Eintrag: ${catalogEntryId}` }
     }
     if (isDataStructureEntry(entry)) {
-        return { status: 'error', detail: 'Dieses Paket bündelt keine Demo-Szenarien' }
+        return { status: 'error', detail: NO_DEMO_DATA }
     }
 
-    // Only an installation that took the demo data has streams to reactivate,
-    // so the demo database applies here as it did at install. Without it this
-    // button would re-plan from the package's placeholder address and the
-    // generator would refuse the SQL registration all over again.
+    // Demo data writes into the demo database, as at an install with demo
+    // data. Without it the streams would be planned from the package's
+    // placeholder address, and the generator would refuse the SQL registration.
     const demoDsn = resolveDsnOverride('demo', process.env.DEMO_DATASOURCE_DB_DSN)
     const effectiveEntry = demoDsn
         ? {
@@ -141,7 +142,7 @@ export async function reactivateDemoStreams(
         : entry
 
     // The platform's record names the streams as the install did. Unreadable,
-    // the names come from the package rather than the reactivation failing.
+    // the names come from the package rather than the start failing.
     const installation = await fetchInstallation(installationId)
 
     let planned
@@ -159,13 +160,14 @@ export async function reactivateDemoStreams(
         return { status: 'error', detail: error instanceof Error ? error.message : String(error) }
     }
     if (planned.length === 0) {
-        return { status: 'error', detail: 'Dieses Paket bündelt keine Demo-Szenarien' }
+        return { status: 'error', detail: NO_DEMO_DATA }
     }
 
     const outcome = await registerPlanned(planned, installationId, registerSimulation)
-    // The installed page re-reads the registry snapshot — a successful pass
-    // replaces the reactivation row with the live panel.
+    // Both pages re-read the registry snapshot: once streams run, the start
+    // button gives way to the live view.
     revalidatePath('/installed')
+    revalidatePath('/(authenticated)/use-cases/[publisher]/[slug]', 'page')
 
     if (outcome.failed.length === 0) {
         return { status: 'ok', registered: outcome.registered.length }

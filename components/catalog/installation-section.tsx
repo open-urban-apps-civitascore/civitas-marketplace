@@ -1,4 +1,3 @@
-import Link from 'next/link'
 import {
     ArrowUpRight,
     Database,
@@ -13,7 +12,8 @@ import {
 
 import { RefreshWhilePending } from '@/components/catalog/refresh-while-pending'
 import { SupersetMark } from '@/components/icons/superset-mark'
-import { UninstallForm, UninstallNotice, UninstallScope } from '@/components/installed/uninstall-button'
+import { StartDemoDataForm } from '@/components/installed/start-demo-data'
+import { UninstallButton, UninstallNotice, UninstallScope } from '@/components/installed/uninstall-button'
 import { Flow, FlowGroup, FlowItem, FlowNote } from '@/components/ui/flow'
 import { InlineNotice } from '@/components/ui/notice'
 import { StatusPill } from '@/components/ui/status-pill'
@@ -25,6 +25,7 @@ import type { InstallationStream } from '@/lib/simulator/registration'
 import { simulationUiHref } from '@/lib/simulator/ui-links'
 import { datasetStatusLabel } from '@/lib/ui/dataset-status'
 import { uninstallBlocker } from '@/lib/uninstall-blocker'
+import { uninstallSummary } from '@/lib/uninstall-summary'
 
 /**
  * What an installed use case is in THIS instance, below the catalogue's
@@ -40,6 +41,7 @@ import { uninstallBlocker } from '@/lib/uninstall-blocker'
  *
  * `streams` is null when the simulator is not configured or not reachable,
  * an empty list when it is reachable and holds none for this installation.
+ * Demo data is spoken of only for a package that brings some (`demoDataEntryId`).
  */
 export function InstallationSection({
     installation,
@@ -47,7 +49,9 @@ export function InstallationSection({
     dashboards,
     streams,
     simulatorUiBase,
+    demoDataEntryId,
     map,
+    removesCharts = false,
 }: {
     installation: ActiveInstallation
     /** Every dataset of the use case, each with its overview (null when it could not be read). */
@@ -55,8 +59,12 @@ export function InstallationSection({
     dashboards: InstalledDashboardLink[]
     streams: InstallationStream[] | null
     simulatorUiBase?: string
+    /** The catalogue entry to start demo data from; absent when its package brings none. */
+    demoDataEntryId?: string
     /** The map page, when the package publishes a layer. */
     map?: { href: string; title: string } | null
+    /** Superset is connected: an uninstall clears its charts too. */
+    removesCharts?: boolean
 }) {
     const overviews = datasets.flatMap(({ overview }) => (overview ? [overview] : []))
     // The first dataset that stops an uninstall, with the link to it.
@@ -108,14 +116,10 @@ export function InstallationSection({
                 ))}
                 {demoMissing && (
                     <FlowNote>
-                        Für diese Installation laufen keine Demo-Daten, zum Beispiel nach einem
-                        Neustart des Simulators.{' '}
-                        <Link
-                            href="/installed"
-                            className="font-medium text-primary underline-offset-2 hover:underline"
-                        >
-                            Unter „Installiert“ einschalten
-                        </Link>
+                        <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                            Keine Demo-Daten aktiv
+                            <StartDemoDataForm installationId={installation.id} catalogEntryId={demoDataEntryId} />
+                        </span>
                     </FlowNote>
                 )}
             </FlowGroup>
@@ -248,8 +252,15 @@ export function InstallationSection({
                             </p>
                         </div>
                         <div className="sm:shrink-0">
-                            <UninstallForm
+                            <UninstallButton
                                 installationId={installation.id}
+                                summary={uninstallSummary({
+                                    ...installation,
+                                    datapoolName: dataset?.datapool?.name,
+                                    demoStreams: streams?.length,
+                                    removesCharts,
+                                    statusKnown: dataset?.status !== undefined,
+                                })}
                                 size="md"
                                 disabled={blocker !== null}
                                 describedBy={blocker ? 'uninstall-blocker' : undefined}

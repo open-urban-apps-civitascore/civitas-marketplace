@@ -7,6 +7,7 @@ import {
 } from '@/lib/installation-list'
 import { portalFetch } from '@/lib/portal/client'
 import { getAccessToken } from '@/lib/session'
+import type { InstallationPart } from '@/lib/uninstall-summary'
 
 interface InstallationRow {
     id: string

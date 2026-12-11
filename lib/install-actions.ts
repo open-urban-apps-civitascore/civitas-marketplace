@@ -35,6 +35,7 @@ import {
     type ArtifactCount,
     type InstallationReceipt,
     type InstallationRequest,
+    type InstallRemark,
     type InstallStep,
 } from '@/lib/install-payload'
 import {
@@ -213,7 +214,7 @@ export async function installEntry(
     // same overrides the platform just got. On the MQTT side the raw entry
     // survived only because SIMULATOR_BROKER_URL patches the generator's
     // view separately; SQL has no such second setting.
-    const demoSegment =
+    const demo =
         dataSourceMode === 'demo' && !isDataStructureEntry(effectiveEntry)
             ? await activateDemoStreams(effectiveEntry, receipt)
             : ''
@@ -427,20 +428,21 @@ function withInstanceAddresses(
 
 /**
  * Registers one simulator publisher per bundled stream (stage B). Every
- * outcome — good or bad — comes back as a summary segment: a demo activation
- * that fails must say so in the install feedback, and one that silently
- * skipped streams would be finding-3 all over again.
+ * outcome, good or bad, comes back as one remark: a demo activation that fails
+ * must say so in the install feedback, and one that silently skipped streams
+ * would be finding-3 all over again.
  *
  * The receipt is the platform's record of what it just created; the streams
  * take their names and origin from it.
  */
-async function activateDemoStreams(entry: UseCaseEntry, receipt: InstallationReceipt): Promise<string> {
+async function activateDemoStreams(entry: UseCaseEntry, receipt: InstallationReceipt): Promise<InstallRemark> {
+    const notStarted = (why: string): InstallRemark => ({ tone: 'warn', text: `Demo-Daten nicht gestartet: ${why}` })
     if (!isSimulatorConfigured()) {
-        return ' · Demo-Daten NICHT aktiviert: SIMULATOR_API_URL ist nicht konfiguriert'
+        return notStarted('Auf dieser Instanz ist kein Demo-Daten-Simulator eingerichtet')
     }
     const installationId = receipt.id
     if (!installationId) {
-        return ' · Demo-Daten NICHT aktiviert: Antwort trägt keine Installations-ID'
+        return notStarted('Die Antwort der Plattform enthält keine Installations-ID')
     }
     try {
         // SIMULATOR_BROKER_URL overrides the package's broker for the simulator
@@ -448,21 +450,25 @@ async function activateDemoStreams(entry: UseCaseEntry, receipt: InstallationRec
         // the container-name URL does not resolve for it.
         const planned = planSimulations(entry, installationId, process.env.SIMULATOR_BROKER_URL, receipt)
         if (planned.length === 0) {
-            return ' · Demo-Daten: Paket bündelt keine Szenarien'
+            return { tone: 'neutral', text: 'Dieses Paket bringt keine Demo-Daten mit' }
         }
-        // Same core as the installed page's reactivation button: per-stream
-        // failure collection, so a partial activation names its gap instead of
-        // hiding the successes behind the first error.
+        // Same core as the installed page's start button: per-stream failure
+        // collection, so a partial activation names its gap instead of hiding
+        // the successes behind the first error.
         const outcome = await registerPlanned(planned, installationId, registerSimulation)
+        const running = outcome.registered.length
         if (outcome.failed.length === 0) {
-            return ` · Demo-Daten: ${outcome.registered.length} Stream(s) aktiv`
+            return { tone: 'success', text: `Demo-Daten laufen: ${streamCount(running)}` }
         }
         const failures = outcome.failed
             .map(({ streamName, detail }) => `${streamName} (${detail})`)
             .join(', ')
-        return ` · Demo-Daten: ${outcome.registered.length} Stream(s) aktiv, fehlgeschlagen: ${failures}`
+        // With some running, the installed page shows those, not the start button.
+        return running > 0
+            ? { tone: 'warn', text: `Demo-Daten laufen nur teilweise: ${streamCount(running)} gestartet, nicht gestartet: ${failures}` }
+            : notStarted(`${failures} - unter „Installiert“ erneut starten`)
     } catch (error) {
-        return ` · Demo-Daten NICHT aktiviert: ${error instanceof Error ? error.message : String(error)}`
+        return notStarted(error instanceof Error ? error.message : String(error))
     }
 }
 
@@ -559,9 +565,9 @@ async function removeDemoStreams(installationId: string): Promise<string> {
         for (const id of ids) {
             await deleteSimulation(id)
         }
-        return ids.length > 0 ? ` · ${ids.length} Demo-Stream(s) entfernt` : ''
+        return ids.length > 0 ? ` · Demo-Daten beendet (${streamCount(ids.length)})` : ''
     } catch (error) {
-        return ` · Demo-Stream-Aufräumen fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`
+        return ` · Demo-Daten nicht beendet: ${error instanceof Error ? error.message : String(error)}`
     }
 }
 

@@ -24,7 +24,7 @@ import { assembleCatalogEntry } from '@/lib/catalog/assemble'
 import { BundleError } from '@/lib/catalog/bundle'
 import { resolveCatalogEntry } from '@/lib/catalog/source'
 import { isDataStructureEntry, type CatalogEntry, type UseCaseEntry } from '@/lib/catalog/types'
-import { installEntry, reimportDashboards, uninstallInstallation } from '@/lib/install-actions'
+import { installEntry, reimportDashboards, uninstallInstallation, type InstallResult } from '@/lib/install-actions'
 import type { InstallationRequest } from '@/lib/install-payload'
 import { fetchInstalledDashboards, type InstalledDashboardLink } from '@/lib/installed-dashboards'
 import { mockPackages } from '@/lib/mock-catalog'
@@ -40,6 +40,7 @@ const PORTAL = 'http://portal.test:8080'
 const SIM = 'http://sim.test'
 const TRAFFIC = 'urn:openurbanapps:usecase:verkehrszaehlung'
 const STRUCTURE = 'urn:core:standard:openurbanapps:datastructure:environment:airqualitystation:q7it0vhxlx'
+const TREES = 'urn:openurbanapps:usecase:kiez-baumkataster'
 const RECEIPT = {
     id: 'inst-1',
     dataSetId: 'ds-1',
@@ -69,6 +70,8 @@ let events: string[]
 let requests: { method: string; url: string; body?: unknown }[]
 const on = (method: string, prefix: string, answer: () => Response) => routes.push([method, prefix, answer])
 const portalCalls = () => requests.filter(({ url }) => url.startsWith(PORTAL)).map(({ method, url }) => `${method} ${url.slice(PORTAL.length)}`)
+/** The install result's line about demo data. */
+const demoStep = (result: InstallResult) => result.outcome?.steps.find(({ text }) => text.includes('Demo-Daten'))
 const installRequest = () => requests.find(({ method, url }) => method === 'POST' && url === `${PORTAL}/v1/installations`)?.body as InstallationRequest
 
 beforeEach(() => {
@@ -89,7 +92,7 @@ beforeEach(() => {
         return route ? route[2]() : new Response('{}', { status: 404, statusText: 'Not Found' })
     }))
     vi.spyOn(console, 'warn').mockImplementation(() => {})
-    vi.mocked(resolveCatalogEntry).mockImplementation(async (id) => (id === TRAFFIC || id === STRUCTURE ? entry(id) : undefined))
+    vi.mocked(resolveCatalogEntry).mockImplementation(async (id) => ([TRAFFIC, STRUCTURE, TREES].includes(id) ? entry(id) : undefined))
     vi.mocked(supersetConfig).mockReturnValue(undefined)
 })
 
@@ -214,8 +217,8 @@ describe('installEntry, the install', () => {
         const result = await installEntry(null, form({ entryId: TRAFFIC, datapoolMode: 'new', newDatapoolName: 'Musterpool', releaseMode: 'release' }))
         expect(result.outcome).toMatchObject({ title: 'Verkehr Musterbach', version: entry(TRAFFIC).manifest.version })
         const steps = result.outcome!.steps
-        expect(steps.find(({ text }) => text.includes('Musterpool'))).toMatchObject({ ok: true })
-        expect(steps.find(({ text }) => text.includes('Freigabe NICHT gestartet'))).toMatchObject({ ok: false })
+        expect(steps.find(({ text }) => text.includes('Musterpool'))).toMatchObject({ tone: 'success' })
+        expect(steps.find(({ text }) => text.includes('Freigabe NICHT gestartet'))).toMatchObject({ tone: 'warn' })
     })
 
     it('installs a single data structure without a pool and never releases it', async () => {
@@ -256,8 +259,7 @@ describe('installEntry, demo data and dashboards', () => {
         on('POST', `${PORTAL}/v1/installations`, json(RECEIPT, 201, 'Created'))
         on('PUT', `${SIM}/simulations/inst-1--`, json({}))
         const result = await installEntry(null, form({ entryId: TRAFFIC, datapoolId: 'pool-1', dataSourceMode: 'demo' }))
-        expect(result.detail).toMatch(/Demo-Daten: [1-9]\d* Stream\(s\) aktiv/)
-        expect(result.detail).not.toContain('fehlgeschlagen')
+        expect(demoStep(result)).toMatchObject({ tone: 'success', text: expect.stringMatching(/^Demo-Daten laufen: [1-9]\d* Datenstr(om|öme)$/) })
         expect(events.findIndex((event) => event.startsWith(`PUT ${SIM}`))).toBeGreaterThan(events.indexOf(`POST ${PORTAL}/v1/installations`))
     })
 
@@ -265,7 +267,8 @@ describe('installEntry, demo data and dashboards', () => {
         on('POST', `${PORTAL}/v1/installations`, json(RECEIPT, 201, 'Created'))
         const result = await installEntry(null, form({ entryId: TRAFFIC, datapoolId: 'pool-1', dataSourceMode: 'demo' }))
         expect(result.status).toBe('created')
-        expect(result.detail).toContain('Demo-Daten NICHT aktiviert: SIMULATOR_API_URL ist nicht konfiguriert')
+        expect(demoStep(result)).toEqual({ tone: 'warn', text: 'Demo-Daten nicht gestartet: Auf dieser Instanz ist kein Demo-Daten-Simulator eingerichtet' })
+        expect(result.detail).not.toContain('SIMULATOR_API_URL')
     })
 
     it('reports a failing simulator as a remark, never as a failed install', async () => {
@@ -274,8 +277,17 @@ describe('installEntry, demo data and dashboards', () => {
         on('PUT', `${SIM}/simulations/`, json({ error: 'Broker nicht erreichbar' }, 502, 'Bad Gateway'))
         const result = await installEntry(null, form({ entryId: TRAFFIC, datapoolId: 'pool-1', dataSourceMode: 'demo' }))
         expect(result.status).toBe('created')
-        expect(result.detail).toContain('Demo-Daten: 0 Stream(s) aktiv, fehlgeschlagen:')
-        expect(result.detail).toContain('Broker nicht erreichbar')
+        expect(demoStep(result)).toMatchObject({ tone: 'warn', text: expect.stringMatching(/^Demo-Daten nicht gestartet: .*Broker nicht erreichbar/) })
+        expect(demoStep(result)?.text).toMatch(/unter „Installiert“ erneut starten$/)
+    })
+
+    it('says plainly that a package without demo data has none, and asks the simulator nothing', async () => {
+        vi.stubEnv('SIMULATOR_API_URL', SIM)
+        on('POST', `${PORTAL}/v1/installations`, json(RECEIPT, 201, 'Created'))
+        const result = await installEntry(null, form({ entryId: TREES, datapoolId: 'pool-1', dataSourceMode: 'demo' }))
+        expect(result.status).toBe('created')
+        expect(demoStep(result)).toEqual({ tone: 'neutral', text: 'Dieses Paket bringt keine Demo-Daten mit' })
+        expect(requests.some(({ url }) => url.startsWith(SIM))).toBe(false)
     })
 
     it('names the missing Superset settings for a package with a dashboard', async () => {
@@ -328,7 +340,7 @@ describe('uninstallInstallation', () => {
         on('DELETE', `${PORTAL}/v1/installations/inst-1`, empty(204))
         const result = await uninstallInstallation(null, form({ installationId: 'inst-1' }))
         expect(result).toMatchObject({ status: 'uninstalled', httpStatus: 204 })
-        expect(result.detail).toBe('Deinstalliert · 1 Demo-Stream(s) entfernt · Superset: 1 Dashboard(s), 2 Chart(s), 1 Dataset(s) entfernt')
+        expect(result.detail).toBe('Deinstalliert · Demo-Daten beendet (1 Datenstrom) · Superset: 1 Dashboard(s), 2 Chart(s), 1 Dataset(s) entfernt')
         // Only this installation's streams, and Superset for the dataset of the platform's record.
         expect(requests.filter(({ method, url }) => method === 'DELETE' && url.startsWith(SIM)).map(({ url }) => url)).toEqual([`${SIM}/simulations/inst-1--zaehler`])
         expect(removeInstallationDashboards).toHaveBeenCalledWith(SUPERSET, { dataSetId: 'ds-1', slugs: ['verkehr-inst-1'] })
@@ -355,7 +367,7 @@ describe('uninstallInstallation', () => {
         vi.mocked(removeInstallationDashboards).mockRejectedValue(new Error('Superset antwortet nicht'))
         const result = await uninstallInstallation(null, form({ installationId: 'inst-1' }))
         expect(result.status).toBe('uninstalled')
-        expect(result.detail).toContain('Demo-Stream-Aufräumen fehlgeschlagen: Simulator startet neu')
+        expect(result.detail).toContain('Demo-Daten nicht beendet: Simulator startet neu')
         expect(result.detail).toContain('Superset-Aufräumen fehlgeschlagen: Superset antwortet nicht')
     })
 

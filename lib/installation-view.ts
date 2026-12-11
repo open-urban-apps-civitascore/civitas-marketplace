@@ -1,3 +1,4 @@
+import { packageHasDemoData } from '@/lib/catalog/package-contents'
 import { fetchDatasetOverview, type DatasetOverview } from '@/lib/datapool-of-dataset'
 import { installationTitle, readAllInstallations } from '@/lib/installation-list'
 import { installationMapHref, isMapPreviewConfigured, packageMapOf } from '@/lib/installation-map'
@@ -7,6 +8,7 @@ import { dataSetOf, dataSetsOf, type ActiveInstallation } from '@/lib/installati
 import { getAccessToken } from '@/lib/session'
 import { isSimulatorConfigured, listSimulations } from '@/lib/simulator/client'
 import { streamsOfInstallation, type InstallationStream } from '@/lib/simulator/registration'
+import type { InstallationPart } from '@/lib/uninstall-summary'
 
 /**
  * Everything the "In dieser Instanz" card shows for ONE installation, found by
@@ -36,6 +38,8 @@ export interface InstallationView {
     datasets: { id: string; name?: string; overview: DatasetOverview | null }[]
     dashboards: InstalledDashboardLink[]
     streams: InstalledStreams
+    /** The package brings demo data, so the view may offer to start it. */
+    demoData: boolean
     /** The map page, when the package publishes a layer on an OWS API. */
     map: { href: string; title: string } | null
 }
@@ -92,6 +96,7 @@ export async function loadInstallationView(installationId: string): Promise<Inst
         datasets,
         dashboards,
         streams,
+        demoData,
         map: packageMap ? { href: installationMapHref(row.id), title: packageMap.layerTitle } : null,
     }
 }
