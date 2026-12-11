@@ -62,7 +62,7 @@ export default async function NewSharePage() {
             </Link>
             <PageHeader
                 title="Neues Paket teilen"
-                lead="Aus einem Datensatz dieser Instanz wird ein Paket. Nach zwei Prüfungen durch das Katalog-Team steht es im Katalog als Anwendungsfall. Die Daten selbst bleiben hier."
+                lead="Aus einem Datensatz dieser Instanz wird ein Paket. Nach der Prüfung durch das Katalog-Team steht es im Katalog als Anwendungsfall. Die Daten selbst bleiben hier."
             />
 
             {/* Neutral: setting it up is the operator's task, nothing the person here can supply. */}

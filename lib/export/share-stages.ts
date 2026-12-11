@@ -4,6 +4,7 @@ import type { BundleStatus, CatalogStatus } from '@/lib/export/status'
 
 // The four stages of sharing, in one place so the wizard and the share tabs say the same.
 // A "no" never resets a version: the stage stays `declined` and the version is used up.
+// Shown are three phases (`PHASES`): the stages carry no names of their own.
 
 export type StageKey = 'propose' | 'review' | 'catalog' | 'listing'
 
@@ -12,20 +13,60 @@ export type StageState = 'done' | 'current' | 'waiting' | 'blocked' | 'declined'
 
 export interface Stage {
     key: StageKey
-    title: string
-    short: string
     who: string
     turn: 'you' | 'reviewers'
 }
 
 export const STAGES: readonly Stage[] = [
-    { key: 'propose', title: 'Paket einreichen', short: 'Einreichen', who: 'Du', turn: 'you' },
-    { key: 'review', title: 'Paket-Prüfung', short: 'Paket-Prüfung', who: 'Das Katalog-Team', turn: 'reviewers' },
-    { key: 'catalog', title: 'Katalog-Eintrag vorschlagen', short: 'Katalog-Eintrag', who: 'Du', turn: 'you' },
-    { key: 'listing', title: 'Eintrags-Prüfung', short: 'Eintrags-Prüfung', who: 'Das Katalog-Team', turn: 'reviewers' },
+    { key: 'propose', who: 'Du', turn: 'you' },
+    { key: 'review', who: 'Das Katalog-Team', turn: 'reviewers' },
+    { key: 'catalog', who: 'Du', turn: 'you' },
+    { key: 'listing', who: 'Das Katalog-Team', turn: 'reviewers' },
 ]
 
+/** The two proposals at GitLab, each at the stage that reviews it. */
+export const PROPOSAL_AT: Partial<Record<StageKey, { name: string }>> = {
+    review: { name: 'Paket-Vorschlag' },
+    listing: { name: 'Eintrags-Vorschlag' },
+}
+
 export const WAITING_FOR_TEAM = 'Wartet auf das Katalog-Team'
+
+/** Both reviews show as one phase; these words tell them apart. */
+export const IN_REVIEW = { package: 'Paket in Prüfung', entry: 'Katalog-Eintrag in Prüfung' } as const
+
+// What a person sees of the four stages: three phases, the middle one from the first review to the second.
+
+export type PhaseKey = 'submitted' | 'review' | 'listed'
+
+export interface Phase {
+    key: PhaseKey
+    title: string
+    /** Until it is reached, where the title would claim too much. */
+    ahead?: string
+}
+
+export const PHASES: readonly Phase[] = [
+    { key: 'submitted', title: 'Eingereicht', ahead: 'Einreichen' },
+    { key: 'review', title: 'In Prüfung' },
+    { key: 'listed', title: 'Im Katalog' },
+]
+
+export function phaseTitle(phase: Phase, reached: boolean): string {
+    return reached ? phase.title : (phase.ahead ?? phase.title)
+}
+
+const REVIEW_STAGES = ['review', 'catalog', 'listing'] as const
+
+/** Where the middle phase stands: the first of its stages not done. */
+export function reviewStageOf(of: Record<StageKey, string>): (typeof REVIEW_STAGES)[number] {
+    return REVIEW_STAGES.find((key) => of[key] !== 'done') ?? 'listing'
+}
+
+export function phasesOf<S extends string>(of: Record<StageKey, S>): Record<PhaseKey, S | 'done' | 'later'> {
+    const through = REVIEW_STAGES.every((key) => of[key] === 'done')
+    return { submitted: of.propose, review: through ? 'done' : of[reviewStageOf(of)], listed: through ? 'done' : 'later' }
+}
 
 export interface ShareFacts {
     version?: string
@@ -152,7 +193,7 @@ export function shareProgress({ version, bundleMrState, bundle, catalog, withdra
             active: 'review',
             turn: 'reviewers',
             finished: false,
-            summary: 'Paket in Prüfung',
+            summary: IN_REVIEW.package,
         }
     }
 
@@ -214,7 +255,7 @@ export function shareProgress({ version, bundleMrState, bundle, catalog, withdra
                 active: 'listing',
                 turn: 'reviewers',
                 finished: false,
-                summary: 'Katalog-Eintrag in Prüfung',
+                summary: IN_REVIEW.entry,
             }
         }
         if (catalog?.state === 'unconfigured') {

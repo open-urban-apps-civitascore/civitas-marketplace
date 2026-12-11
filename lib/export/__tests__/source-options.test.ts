@@ -21,17 +21,17 @@ const draft = (datasetId: string, facts: Partial<ShareDraft> = {}): ShareDraft =
 })
 
 describe('the choices of „Auswählen“', () => {
-    it('names each dataset, then its status and where it came from, in German', () => {
+    it('names each dataset and its status in German, and marks only what came from the catalogue', () => {
         const sources: ExportSource[] = [
             { id: 'a', name: 'Baumkataster Mitte', status: 'AVAILABLE', installed: false },
             { id: 'b', name: 'Bodenfeuchte', status: 'DRAFT', installed: true, catalog: { id: 'urn:x:usecase:bodenfeuchte', displayName: 'Bodenfeuchte im Park', description: '', version: '1.0.0', maintainer: '', license: 'EUPL-1.2', keywords: [], metadata: {} } },
             { id: 'c', name: 'Regenmessnetz', status: 'READY', installed: false },
         ]
         expect(sourceOptions(sources, [])).toEqual([
-            { value: 'a', label: 'Baumkataster Mitte', detail: 'Freigegeben · hier angelegt' },
+            { value: 'a', label: 'Baumkataster Mitte', detail: 'Freigegeben' },
             // The portal's name, not the catalogue's: it is the dataset being chosen.
             { value: 'b', label: 'Bodenfeuchte', detail: 'Entwurf · aus dem Katalog installiert' },
-            { value: 'c', label: 'Regenmessnetz', detail: 'Bereit zur Freigabe · hier angelegt' },
+            { value: 'c', label: 'Regenmessnetz', detail: 'Bereit zur Freigabe' },
         ])
     })
 
@@ -138,7 +138,7 @@ describe('the choices once the share listing is read (rc.7, plan of 2026-10-18, 
 
     it('leaves the accepted one a choice where the address starts from it („Neue Version teilen“), never one with a proposal open', () => {
         const options = sourceOptions(sources, [], read, { datasetId: 'b', from: { version: '1.0.1', slug: 'regen' } })
-        expect(options.find((option) => option.value === 'b')).toEqual({ value: 'b', label: 'Regenmessnetz', detail: 'Freigegeben · hier angelegt' })
+        expect(options.find((option) => option.value === 'b')).toEqual({ value: 'b', label: 'Regenmessnetz', detail: 'Freigegeben' })
         const fromReview = sourceOptions(sources, [], read, { datasetId: 'a', from: { version: '1.1.0', slug: 'baeume' } })
         expect(fromReview.find((option) => option.value === 'a')?.disabled).toBe(true)
     })

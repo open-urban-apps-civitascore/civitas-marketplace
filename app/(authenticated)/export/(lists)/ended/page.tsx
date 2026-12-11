@@ -16,7 +16,7 @@ export default async function EndedPage() {
     const canList = readiness === 'ready' && right === 'allowed'
 
     return (
-        <ShareTabFrame tab="ended" enabled={canList}>
+        <ShareTabFrame tab="ended">
             {canList ? <EndedShares /> : <ShareListAccess tab="ended" readiness={readiness} right={right} />}
         </ShareTabFrame>
     )

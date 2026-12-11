@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 
+import { useRememberShares } from '@/components/export/arrived-shares'
 import { useShareDrafts } from '@/components/export/use-share-drafts'
 import { useSharedListing } from '@/components/export/use-shared-listing'
 import type { SharedPackageRow } from '@/lib/export/share-listing'
@@ -38,6 +39,11 @@ export function ShareListingProvider({
     const [wanted, setWanted] = useState(false)
     const listing = useSharedListing(wanted)
     const want = useCallback(() => setWanted(true), [])
+    const complete = useMemo(
+        () => (listing.rows && !listing.error ? shareTabs(listing.rows, { instance: listing.instance, person }) : undefined),
+        [listing.rows, listing.error, listing.instance, person],
+    )
+    useRememberShares(draftOwner, complete)
     const value = useMemo(() => ({ listing, wanted, want, person, draftOwner }), [listing, wanted, want, person, draftOwner])
     return <ShareListingContext value={value}>{children}</ShareListingContext>
 }
@@ -67,6 +73,7 @@ export function useShareView(enabled: boolean) {
         tabs,
         instance: listing.instance,
         person,
+        ownerTag: draftOwner,
         older: enabled ? listing.older : undefined,
         catalogHistory: listing.catalogHistory,
         drafts,
@@ -77,7 +84,13 @@ export function useShareView(enabled: boolean) {
         pending: enabled && (!wanted || listing.pending),
         readAt: enabled ? listing.readAt : undefined,
         reload: listing.reload,
+        reread: listing.reread,
     }
+}
+
+/** The name proposals are made for. */
+export function useSharePerson(): string | undefined {
+    return useShareListingContext().person
 }
 
 export function useShareListingReload(): () => void {

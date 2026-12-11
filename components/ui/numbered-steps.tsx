@@ -14,8 +14,8 @@ const COLUMNS: Record<number, string> = {
  * column, then the title and an optional line. Boxes forced equal heights
  * onto unequal text and left tiles half empty; a numbered sequence cannot
  * look half empty, because nothing in it is a container. First drawn for the
- * front page's „So funktioniert’s“, shared with „So läuft Teilen ab“ so both
- * read alike (plan of 2026-10-18). Server-safe: no hooks.
+ * front page's „So funktioniert’s“, shared with the first visit to „Teilen“ so both
+ * read alike. Server-safe: no hooks.
  */
 export function NumberedSteps({
     steps,

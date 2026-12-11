@@ -21,6 +21,7 @@ import {
     followedDecline,
     followsRefOf,
     nameTakenIn,
+    offerNotice,
     packageRows,
     restoredBasics,
     sharedPackageOf,
@@ -39,9 +40,14 @@ import {
 import { reviewChangeNotice, shareProgress, takenOutNotice } from '@/lib/export/share-stages'
 import { mergeRequestRef, rememberShareResult, reviewChangeBelow, shareKey, takenOutOf, type ShareStates } from '@/lib/export/share-state'
 import { draftMetadata, metadataDraft, METADATA_GROUPS, type MetadataDraft } from '@/lib/export/metadata'
-import { reachableStep, type WizardStep } from '@/lib/export/wizard-address'
+import { reachableStep, type SubmittedVersion, type WizardStep } from '@/lib/export/wizard-address'
+import { chosenDemo } from '@/lib/export/demo-choice'
+import { requiredMarks, voluntaryParts, type SteckbriefPart } from '@/lib/export/steckbrief-progress'
 import { useCaseSlugPattern } from '@/lib/catalog/use-case-id'
 import { THEME_LABELS, type Theme } from '@/lib/catalog/vocabulary'
+import { useCatalogProposal } from '@/components/export/catalog-proposal'
+import { PartPanel, SteckbriefLayout } from '@/components/export/steckbrief-layout'
+import { SubmittedShare, submittedRow } from '@/components/export/submitted-share'
 import { DiscardDraftDialog } from '@/components/export/delete-share-dialog'
 import { MetadataForm } from '@/components/export/metadata-form'
 import { OrganisationField } from '@/components/export/organisation-field'
@@ -100,6 +106,8 @@ function listingStateOf(enabled: boolean, view: ReturnType<typeof useShareView>)
 interface FillState {
     from: string
     answer?: NewVersionFill
+    /** Its texts wait for „Angaben übernehmen“. */
+    offer?: boolean
 }
 
 interface Opened {
@@ -148,9 +156,11 @@ export function ExportPanel(props: PanelProps) {
     const stage = start.stage
     const blocked = stage?.kind === 'busy'
     const notice = source && stage ? stageNotice(stage, source.name) : undefined
-    const current: WizardStep = !source ? 1 : opened?.restarting ? 1
+    // Submitted before a reload: GitLab knows where it stands, the form is gone. Not while it is still open here.
+    const submitted = source && address.step === 3 && !hasDraft && (opened?.reached ?? 1) < 3 ? address.submitted : undefined
+    const current: WizardStep = !source ? 1 : submitted ? 3 : opened?.restarting ? 1
         : reachableStep(address.step, { datasetKnown: true, steckbrief: hasDraft || (opened?.reached ?? 1) >= 3 })
-    const editing = opened && !opened.offer && opened.id === source?.id && !opened.restarting ? opened : undefined
+    const editing = opened && !submitted && !opened.offer && opened.id === source?.id && !opened.restarting ? opened : undefined
     // The fill waits for the content, so the content comes first; a continued share fills in its own.
     const [contentRead, setContentRead] = useState<string>()
     const continued = opened?.id === source?.id && opened?.draft !== undefined
@@ -172,7 +182,7 @@ export function ExportPanel(props: PanelProps) {
             })
         return () => request.abort()
     }, [fillKey, answered, fillTarget, fillSlug, fillVersion])
-    const fill: FillState | undefined = fillVersion && fillKey ? { from: fillVersion, ...(answered ? { answer: answered } : {}) } : undefined
+    const fill: FillState | undefined = fillVersion && fillKey ? { from: fillVersion, ...(answered ? { answer: answered } : {}), ...(start.offer ? { offer: true } : {}) } : undefined
 
     useEffect(() => {
         if (!ready || opened?.restarting) return
@@ -229,10 +239,19 @@ export function ExportPanel(props: PanelProps) {
         if (current > 1) back({ datasetId: id, step: 1, ...carry })
         else pickerHeading.current?.focus()
     }
+    const showSubmitted = (version: SubmittedVersion) => {
+        if (!source || address.step !== 3) return
+        if (address.submitted?.slug !== version.slug || address.submitted.version !== version.version) replace({ datasetId: source.id, step: 3, ...carry, submitted: version })
+    }
     const options = sourceOptions(props.sources, drafts, listing, { datasetId: address.datasetId, ...(from ? { from } : {}) })
 
     if (!props.sources.length) return <EmptyState>Diese Instanz hat noch keinen Datensatz, den du lesen darfst.</EmptyState>
-    if (address.datasetId && !ready) return <Steps current={source ? address.step : 1} />
+    if (address.datasetId && !ready) {
+        return <div className="flex flex-col gap-6">
+            <Steps current={source ? address.step : 1} />
+            <Pending>Wird geladen …</Pending>
+        </div>
+    }
     const started = opened?.offer && !blocked ? drafts.find((draft) => draft.datasetId === opened.id) ?? opened.offer : undefined
     const startedLine = started ? `Für diesen Datensatz hast du am ${draftStartedOn(started)} angefangen.` : undefined
     return <div className="flex flex-col gap-6">
@@ -266,20 +285,27 @@ export function ExportPanel(props: PanelProps) {
             {restarting && <DiscardDraftDialog title={draftTitle(restarting)} draft={restarting} onCancel={() => setRestarting(undefined)}
                 onConfirm={() => { setRestarting(undefined); discard(restarting.datasetId); startAfresh(restarting.datasetId) }} />}
         </section>}
-        {editing && source && <ExportEditor key={`${source.id}:${editing.run}`} {...props} source={source} draft={editing.draft}
+        {submitted && source && <SubmittedStep shared={submitted} datasetId={source.id} view={view} catalogUrl={props.catalogUrl} />}
+        {editing && source && <ExportEditor key={`${source.id}:${editing.run}`} {...props} person={view.person} source={source} draft={editing.draft}
             step={current} blocked={blocked} listing={facts}
             start={{ ...(start.version ? { version: start.version } : {}), ...(fill ? { fill } : {}) }}
-            onNavigate={go} onFallBack={fallBack} onProposed={reloadListing} onContentRead={() => setContentRead(source.id)} onDiscarded={() => startAfresh(source.id)} />}
+            onNavigate={go} onFallBack={fallBack} onProposed={reloadListing} onSubmitted={showSubmitted} onContentRead={() => setContentRead(source.id)} onDiscarded={() => startAfresh(source.id)} />}
     </div>
 }
 
-/** Labels shared with the server's messages (`parseForm`). */
-const BASIC_FIELDS: { key: 'displayName' | 'maintainer' | 'license' | 'keywords'; label: string; hint?: string }[] = [
-    { key: 'displayName', label: 'Name im Katalog *' },
-    { key: 'maintainer', label: 'Herausgeber *' },
-    { key: 'license', label: 'Lizenz *' },
-    { key: 'keywords', label: 'Schlagworte', hint: 'Mit Komma trennen.' },
-]
+function SubmittedStep({ shared, datasetId, view, catalogUrl }: { shared: SubmittedVersion; datasetId: string; view: ReturnType<typeof useShareView>; catalogUrl?: string }) {
+    const { proposing, propose, outcomeFor } = useCatalogProposal(view.reload)
+    const row = submittedRow(view.rows ?? [], shared, datasetId)
+    const pkg = row && sharedPackageOf(view.rows ?? [], { slug: row.slug, targetKey: row.targetKey, anyInstance: true }, view.instance)
+    return <SubmittedShare shared={shared} row={row} person={view.person}
+        reading={view.error ? 'failed' : view.rows === null || view.loaded === 0 ? 'loading' : 'read'}
+        suggested={suggestedVersion(pkg, [shared.version])}
+        catalogBlocker={catalogUrl ? undefined : NO_CATALOGUE}
+        checking={view.pending} proposing={row !== undefined && proposing === row.key} outcome={row && outcomeFor(row.key)}
+        onCheck={view.reload} onPropose={propose} />
+}
+
+const NO_CATALOGUE = 'Der Katalog ist auf dieser Instanz noch nicht eingerichtet - das richtet der Betrieb ein.'
 
 const ADDRESS_FIELDS: { key: 'publisher' | 'slug' | 'domain'; label: string; hint: string }[] = [
     { key: 'publisher', label: 'Herausgeber-Kürzel *', hint: 'Steht vorn in der Adresse, zum Beispiel openurbanapps. 2 bis 40 Kleinbuchstaben oder Ziffern.' },
@@ -300,7 +326,8 @@ function stamped(payload: ShareDraft, startedAt: { current: string | undefined }
     startedAt.current ??= at
     return { ...payload, savedAt: at, startedAt: startedAt.current }
 }
-function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaults, organisations, draftOwner, draft, step, blocked, listing, start, onNavigate, onFallBack, onProposed, onContentRead, onDiscarded }: PanelProps & {
+function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaults, organisations, draftOwner, person, draft, step, blocked, listing, start, onNavigate, onFallBack, onProposed, onSubmitted, onContentRead, onDiscarded }: PanelProps & {
+    person?: string
     source: ExportSource
     draft?: ShareDraft
     step: WizardStep
@@ -310,6 +337,8 @@ function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaul
     onNavigate: (step: WizardStep) => void
     onFallBack: (step: WizardStep) => void
     onProposed: () => void
+    /** Keeps the submitted version in the address, for a reload. */
+    onSubmitted: (version: SubmittedVersion) => void
     onContentRead: () => void
     onDiscarded: () => void
 }) {
@@ -321,8 +350,9 @@ function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaul
     }, [step])
     const [inventory, setInventory] = useState<Awaited<ReturnType<typeof inspectExportSource>> | null>(null)
     const [inventoryAttempt, setInventoryAttempt] = useState(0)
-    // Demo streams are taken along unless unticked, so a stream made in the meantime arrives ticked.
+    // Demo streams are taken along unless unticked, so a stream made in the meantime arrives ticked; drafts only on request.
     const [demoExcluded, setDemoExcluded] = useState<ReadonlySet<string>>(() => new Set(draft?.demoExcluded ?? []))
+    const [demoWanted, setDemoWanted] = useState<ReadonlySet<string>>(() => new Set(draft?.demoWanted ?? []))
     const [pending, startTransition] = useTransition()
     const [result, setResult] = useState<ExportActionResult | null>(null)
     const [preview, setPreview] = useState<ExportActionResult['preview']>()
@@ -340,7 +370,10 @@ function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaul
     }
     const catalog = source.catalog
     const filled = start.fill?.answer?.status === 'ok' ? start.fill.answer.steckbrief : undefined
-    const startingWith = { ...(filled ? { fill: filled } : {}), ...(start.version ? { version: start.version } : {}) }
+    // Offered texts wait for the click; the address applies at once, so it stays the same package.
+    const texts = start.fill?.offer ? undefined : filled
+    const startingWith = { ...(texts ? { fill: texts } : filled ? { address: filled } : {}), ...(start.version ? { version: start.version } : {}) }
+    const startingMetadata = () => metadataDraft(texts?.metadata ?? catalog?.metadata)
     const [basics, setBasics] = useState<SteckbriefBasics>(() => restoredBasics(startingBasics(source, defaults, startingWith), draft?.basics, organisations))
     // New organisations proposed in this share: its catalogue entry adds them to the list.
     const [proposals, setProposals] = useState<Organisation[]>(() => draft?.organisations ?? [])
@@ -354,7 +387,7 @@ function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaul
         },
     }
     const [metadata, setMetadata] = useState(() =>
-        draft ? restoreMetadata(draft.metadata, metadataDraft(filled?.metadata ?? catalog?.metadata)) : metadataDraft(filled?.metadata ?? catalog?.metadata))
+        draft ? restoreMetadata(draft.metadata, startingMetadata()) : startingMetadata())
     const [targetKey, setTargetKey] = useState(() =>
         draft && targets.some((target) => target.key === draft.targetKey) ? draft.targetKey
             : filled && targets.some((target) => target.key === filled.targetKey) ? filled.targetKey : targets[0]?.key ?? '')
@@ -362,15 +395,25 @@ function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaul
     const [untouched, setUntouched] = useState(!draft)
     const startKey = `${filled ? `${filled.targetKey}|${filled.from}` : ''}|${start.version ?? ''}`
     const [startedWith, setStartedWith] = useState(startKey)
-    const [filledFrom, setFilledFrom] = useState(draft ? undefined : filled)
+    const [filledFrom, setFilledFrom] = useState(draft ? undefined : texts)
     if (startKey !== startedWith) {
         setStartedWith(startKey)
         if (untouched) {
             setBasics(startingBasics(source, defaults, startingWith))
-            setMetadata(metadataDraft(filled?.metadata ?? catalog?.metadata))
+            setMetadata(startingMetadata())
             if (filled && targets.some((target) => target.key === filled.targetKey)) setTargetKey(filled.targetKey)
-            setFilledFrom(filled)
+            setFilledFrom(texts)
         }
+    }
+    const offered = start.fill?.offer && filled && !filledFrom ? filled : undefined
+    const takeOver = (earlier: NonNullable<typeof filled>) => {
+        setBasics({ ...startingBasics(source, defaults, { fill: earlier, version: basics.version }), changeNote: basics.changeNote })
+        setMetadata(metadataDraft(earlier.metadata))
+        setFilledFrom(earlier)
+        setDirty(true)
+        setUntouched(false)
+        // The button goes with its notice.
+        stepHeading.current?.focus()
     }
     // Only real changes save, so a draft keeps the time of its last real change.
     const [dirty, setDirty] = useState(false)
@@ -379,8 +422,6 @@ function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaul
     const startedAt = useRef(draft ? draftStart(draft) : undefined)
     const [pendingIntent, setPendingIntent] = useState<ExportIntent>()
     const [discarding, setDiscarding] = useState<Pick<ShareDraft, 'savedAt' | 'startedAt'>>()
-    // Once edited it stays open, so fixing a value does not fold it away mid-typing.
-    const [addressOpen, setAddressOpen] = useState(false)
     const { save: saveDraft, discard: discardDraft } = useShareDraftActions(draftOwner)
     const unsaved = useRef<ShareDraft | null>(null)
     const forgeReady = readiness === 'ready' && targets.length > 0 && mayShare
@@ -495,12 +536,21 @@ function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaul
         setBasics({ ...basics, [key]: value })
         setDirty(true)
         setUntouched(false)
-        if (key === 'publisher' || key === 'slug' || key === 'domain') setAddressOpen(true)
     }
     const addressInvalid = !SEGMENT.test(basics.publisher.trim().toLowerCase()) || !useCaseSlugPattern.test(basics.slug.trim().toLowerCase())
         || !SEGMENT.test(basics.domain.trim().toLowerCase())
     // Valid values as `catalogEntryHref` spells them; wrong ones not tidied, so they show as typed.
     const addressHref = `/use-cases/${basics.publisher.trim().toLowerCase()}/${basics.slug.trim().toLowerCase()}`
+    const voluntary = voluntaryParts(metadata, basics.keywords, Boolean(basics.maintainer.trim()))
+    const facts: SteckbriefPart = { id: 'pflichtangaben', title: 'Pflichtangaben', group: 'required', marks: requiredMarks(basics, false) }
+    const change: SteckbriefPart | undefined = whatChanged && {
+        id: 'geaendert', title: 'Änderung', group: 'required', marks: requiredMarks(basics, true).slice(0, 1),
+    }
+    const addressPart: SteckbriefPart = {
+        id: 'adresse', title: 'Adresse und Ablageort', group: 'prefilled', wrong: addressInvalid,
+        said: 'schon ausgefüllt',
+        marks: ADDRESS_FIELDS.map(({ key, label }) => ({ id: `adresse-${key}`, label, filled: Boolean(basics[key].trim()) })),
+    }
     const editMetadata = (next: MetadataDraft) => { setMetadata(next); setDirty(true); setUntouched(false) }
     const chooseTarget = (key: string) => { setTargetKey(key); setDirty(true); setUntouched(false) }
     useEffect(() => {
@@ -509,7 +559,7 @@ function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaul
         if (!dirty || !resumeAt) return
         const payload: ShareDraft = {
             datasetId: source.id, datasetName: source.name, savedAt: '', step: resumeAt,
-            basics, metadata, targetKey, demoExcluded: [...demoExcluded],
+            basics, metadata, targetKey, demoExcluded: [...demoExcluded], demoWanted: [...demoWanted],
             ...(proposals.length ? { organisations: proposals } : {}),
         }
         unsaved.current = payload
@@ -522,7 +572,7 @@ function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaul
             unsaved.current = null
         }, 600)
         return () => window.clearTimeout(timer)
-    }, [dirty, step, basics, metadata, targetKey, demoExcluded, proposals, source.id, source.name, saveDraft])
+    }, [dirty, step, basics, metadata, targetKey, demoExcluded, demoWanted, proposals, source.id, source.name, saveDraft])
     // Leaving before the timer fires writes the last edits at once.
     useEffect(() => {
         const flush = () => {
@@ -548,9 +598,11 @@ function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaul
         return () => window.removeEventListener('beforeunload', warn)
     }, [pending])
     const reloadInventory = () => { setInventory(null); setInventoryAttempt((n) => n + 1) }
-    const demoChosen = (inventory?.demo?.sources ?? []).filter((demoSource) => !demoSource.problem)
-        .flatMap((demoSource) => [...demoSource.streams.map((stream) => stream.id), ...(demoSource.generated ? [demoSource.generated.id] : [])])
-        .filter((id) => !demoExcluded.has(id))
+    const demoChosen = chosenDemo(inventory?.demo?.sources ?? [], demoExcluded, demoWanted)
+    const wantDemo = (id: string) => {
+        setDirty(true)
+        setDemoWanted((wanted) => new Set([...wanted, id]))
+    }
     const toggleDemo = (id: string) => {
         setDirty(true)
         setDemoExcluded((excluded) => {
@@ -573,11 +625,17 @@ function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaul
         answer.busy ? <InProgressLink />
             : answer.mrUrl && answer.mrUrl !== known.bundle?.mrUrl && answer.mrUrl !== known.catalog?.mrUrl ? <ExternalAnchor href={answer.mrUrl}>In GitLab ansehen</ExternalAnchor>
                 : undefined
-    // Latest `run` and `onFallBack` for the effects below; declared first, so it is current when they run.
-    const latest = useRef({ run, onFallBack })
+    // The latest callbacks for the effects below; declared first, so it is current when they run.
+    const latest = useRef({ run, onFallBack, onSubmitted })
     useEffect(() => {
-        latest.current = { run, onFallBack }
+        latest.current = { run, onFallBack, onSubmitted }
     })
+    const proposed = known.bundle?.state === 'mr-open' || known.bundle?.state === 'on-base'
+    const submittedSlug = basics.slug.trim().toLowerCase()
+    const submittedVersion = basics.version.trim()
+    useEffect(() => {
+        if (step === 3 && proposed) latest.current.onSubmitted({ slug: submittedSlug, version: submittedVersion })
+    }, [step, proposed, submittedSlug, submittedVersion])
     useEffect(() => {
         if (lacksStructure && step > 1) latest.current.onFallBack(1)
     }, [lacksStructure, step])
@@ -595,6 +653,8 @@ function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaul
         else latest.current.run('preview')
     }, [step, preview, pending, inventory])
     return <div className="flex flex-col gap-6">
+        {/* First thing on the step: nothing can be submitted beside another proposal. */}
+        {step >= 2 && busyNotice && <StageNoticeView notice={busyNotice} />}
         {step >= 2 && <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm"><span className="text-muted-foreground">Datensatz: </span><strong>{source.name}</strong></p>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -611,7 +671,7 @@ function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaul
                 : inventory.error ? <Notice tone="error" title="Der Inhalt ließ sich nicht lesen" live action={<Button onClick={reloadInventory}>Erneut laden</Button>}>{inventory.error}</Notice>
                 : <>
                     <PackageContents source={source} artifacts={inventory.artifacts} demo={inventory.demo}
-                        demoExcluded={demoExcluded} onToggleDemo={toggleDemo} onReloadDemo={reloadInventory} />
+                        demoExcluded={demoExcluded} demoWanted={demoWanted} onToggleDemo={toggleDemo} onWantDemo={wantDemo} onReloadDemo={reloadInventory} />
                     {lacksStructure && <Notice tone="warn" title="Es fehlt eine eigene Datenstruktur">Ohne eigene Datenstruktur lässt sich das Paket nicht teilen - die Paketprüfung verlangt mindestens eine.</Notice>}
                     {!!inventory.warnings.length && <Notice tone="warn" title="Hinweise zum Inhalt"><NoticeList items={inventory.warnings} /></Notice>}
                     <div className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
@@ -626,12 +686,14 @@ function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaul
         {/* Announced, as focus stays in the dropdown. */}
         {step === 1 && !blocked && <p role="status" className="sr-only">{inventory && !inventory.error ? `Inhalt von „${source.name}“ gelesen` : ''}</p>}
         {step === 2 && <form className="flex flex-col gap-6" onSubmit={(event) => { event.preventDefault(); run('preview') }}>
-            <div><h2 ref={stepHeading} tabIndex={-1} className="scroll-mt-20 text-xl font-semibold focus:outline-none">Steckbrief ergänzen</h2><p className="mt-1 text-sm text-muted-foreground">Pflichtfelder sind mit * markiert. Weitere Angaben kannst du ergänzen, soweit sie bekannt sind.</p>
+            <div><h2 ref={stepHeading} tabIndex={-1} className="scroll-mt-20 text-xl font-semibold focus:outline-none">Steckbrief ergänzen</h2><p className="mt-1 text-sm text-muted-foreground">Für die Vorschau reichen die Pflichtangaben. Alles andere kannst du ergänzen, soweit du es weißt.</p>
                 <div className="mt-3 flex flex-col gap-2 empty:hidden">
-                    {busyNotice && <StageNoticeView notice={busyNotice} />}
                     {nameNotice && <StageNoticeView notice={nameNotice} />}
                     {source.notice && !filledFrom && <Notice tone="neutral">{source.notice}</Notice>}
                     {filledFrom && <Notice tone="neutral">{filledNotice(filledFrom)}</Notice>}
+                    {offered && <Notice tone="neutral" title={offerNotice(offered.from, !untouched).title} action={<Button onClick={() => takeOver(offered)}>Angaben übernehmen</Button>}>
+                        {offerNotice(offered.from, !untouched).text}
+                    </Notice>}
                     {fillNotice}
                     {known.bundle?.state === 'mr-open' && <Notice tone="neutral">Für Version {basics.version} ist schon ein Vorschlag in Prüfung{mergeRequestRef(known.bundle.mrUrl) ? ` (${mergeRequestRef(known.bundle.mrUrl)})` : ''}. Er enthält den vorherigen Stand - Änderungen gehen erst, wenn er angenommen oder zurückgezogen ist, dann mit einer neuen Version.</Notice>}
                     {known.bundle?.state === 'on-base' && <Notice tone="neutral">Version {basics.version} ist schon angenommen. Änderungen am Steckbrief gehen jetzt nur noch mit einer neuen Version.</Notice>}
@@ -639,42 +701,40 @@ function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaul
                     {reviewChange}
                 </div></div>
             <fieldset disabled={pending} className="flex flex-col gap-6 disabled:opacity-60">
-                {whatChanged && <section className="flex flex-col gap-2 rounded-xl border bg-card p-5">
-                    <label htmlFor="was-geaendert" className="font-semibold">Was hast du geändert? *</label>
-                    <p id="was-geaendert-warum" className="text-sm text-muted-foreground">{whatChangedLead(whatChanged)}</p>
-                    <p id="was-geaendert-grund" className="break-words text-sm text-foreground">{reasonWords(whatChanged.decline)}{' '}
-                        <ExternalAnchor href={whatChanged.decline.mrUrl}>Vorschlag ansehen</ExternalAnchor></p>
-                    <textarea id="was-geaendert" rows={3} maxLength={CHANGE_NOTE_MAX} required className={inputClass} value={basics.changeNote}
-                        aria-describedby="was-geaendert-warum was-geaendert-grund was-geaendert-hinweis" onChange={(event) => editBasics('changeNote', event.target.value)} />
-                    <span id="was-geaendert-hinweis" className="text-xs text-muted-foreground">1 bis {CHANGE_NOTE_MAX} Zeichen. Das Katalog-Team liest den Text im öffentlichen Vorschlag bei GitLab.</span>
-                </section>}
-                <section className="grid gap-4 rounded-xl border bg-card p-5 md:grid-cols-2">
-                    <h3 className="font-semibold md:col-span-2">Grundangaben</h3>
-                    {BASIC_FIELDS.map(({ key, label, hint }) => key === 'maintainer'
-                        ? <OrganisationField key={key} id="herausgeber" label={label} required value={{ name: basics.maintainer, code: basics.maintainerOrg }} options={organisationOptions}
-                            onChange={(choice) => { setBasics({ ...basics, maintainer: choice.name, maintainerOrg: choice.code }); setDirty(true); setUntouched(false) }} />
-                        : <label key={key} className="flex flex-col gap-1 text-sm"><span>{label}</span><input className={inputClass} value={basics[key]} required={key !== 'keywords'} onChange={(event) => editBasics(key, event.target.value)} />
-                            {hint && <span className="text-xs text-muted-foreground">{hint}</span>}</label>)}
-                    <label className="flex flex-col gap-1 text-sm md:col-span-2"><span>Kurzbeschreibung *</span><textarea rows={4} className={inputClass} value={basics.description} required onChange={(event) => editBasics('description', event.target.value)} /></label>
-                </section>
-                <MetadataForm value={metadata} onChange={editMetadata}
-                    organisations={{ ...organisationOptions, publisher: { name: basics.maintainer, code: basics.maintainerOrg }, follows: true }} />
-                <section className="grid gap-4 rounded-xl border bg-card p-5 md:grid-cols-2">
-                    <h3 className="font-semibold md:col-span-2">Adresse und Version im Katalog</h3>
-                    <p className="text-sm text-muted-foreground md:col-span-2">{catalog || filledFrom ? 'Die nächste Version ist vorgeschlagen. Für eine eigenständige Variante kannst du die Adresse ändern.' : 'Die Adresse ist aus dem Namen des Datensatzes gebildet. Ändern musst du sie nur, wenn sie anders lauten soll.'}</p>
-                    <label className="flex flex-col gap-1 text-sm"><span>Version *</span><input className={inputClass} value={basics.version} required onChange={(event) => editBasics('version', event.target.value)} />
-                        <span className="text-xs text-muted-foreground">Drei Zahlen mit Punkt, zum Beispiel 1.0.0. Eine neue Version muss höher sein als die letzte.</span></label>
-                    <p className="text-sm md:col-span-2"><span className="text-muted-foreground">Adresse im Katalog: </span><span className="break-all">{addressHref}</span></p>
-                    <Disclosure className="md:col-span-2" summary="Adresse ändern" open={addressOpen || addressInvalid} onOpenChange={setAddressOpen}>
-                        <div className="grid gap-4 md:grid-cols-2">
-                            {ADDRESS_FIELDS.map(({ key, label, hint }) =>
-                                <label key={key} className="flex flex-col gap-1 text-sm"><span>{label}</span><input className={inputClass} value={basics[key]} required onChange={(event) => editBasics(key, event.target.value)} /><span className="text-xs text-muted-foreground">{hint}</span></label>)}
+                <SteckbriefLayout parts={[...(change ? [change] : []), facts, ...voluntary, addressPart]}
+                    action={!inventory?.error && <Button type="submit" icon={Eye} pending={pending || !inventory}>Vorschau erstellen</Button>}>
+                    {whatChanged && change && <PartPanel part={change}>
+                        <div className="flex flex-col gap-2 md:col-span-2">
+                            <label htmlFor="was-geaendert" className="text-sm">Was hast du geändert? *</label>
+                            <p id="was-geaendert-warum" className="text-sm text-muted-foreground">{whatChangedLead(whatChanged)}</p>
+                            <p id="was-geaendert-grund" className="break-words text-sm text-foreground">{reasonWords(whatChanged.decline)}{' '}
+                                <ExternalAnchor href={whatChanged.decline.mrUrl}>Vorschlag ansehen</ExternalAnchor></p>
+                            <textarea id="was-geaendert" rows={3} maxLength={CHANGE_NOTE_MAX} required className={inputClass} value={basics.changeNote}
+                                aria-describedby="was-geaendert-warum was-geaendert-grund was-geaendert-hinweis" onChange={(event) => editBasics('changeNote', event.target.value)} />
+                            <span id="was-geaendert-hinweis" className="text-xs text-muted-foreground">1 bis {CHANGE_NOTE_MAX} Zeichen. Das Katalog-Team liest den Text im öffentlichen Vorschlag bei GitLab.</span>
                         </div>
-                    </Disclosure>
-                    <label className="flex flex-col gap-1 text-sm md:col-span-2"><span>Ablageort</span><Select value={targetKey} onValueChange={chooseTarget} disabled={!targets.length} placeholder="Nicht eingerichtet - die Vorschau geht trotzdem"
-                        options={targets.map((target) => ({ value: target.key, label: target.label }))} />
-                        <span className="text-xs text-muted-foreground">Wo das Paket bei GitLab abgelegt wird.</span></label>
-                </section>
+                    </PartPanel>}
+                    <PartPanel part={facts}>
+                        <label className="flex flex-col gap-1 text-sm"><span>Name im Katalog *</span><input id="name-im-katalog" className={inputClass} value={basics.displayName} required onChange={(event) => editBasics('displayName', event.target.value)} /></label>
+                        <OrganisationField id="herausgeber" label="Herausgeber *" required value={{ name: basics.maintainer, code: basics.maintainerOrg }} options={organisationOptions}
+                            onChange={(choice) => { setBasics({ ...basics, maintainer: choice.name, maintainerOrg: choice.code }); setDirty(true); setUntouched(false) }} />
+                        <label className="flex flex-col gap-1 text-sm"><span>Lizenz *</span><input id="lizenz" className={inputClass} value={basics.license} required onChange={(event) => editBasics('license', event.target.value)} /></label>
+                        <label className="flex flex-col gap-1 text-sm"><span>Version *</span><input id="version" className={inputClass} value={basics.version} required onChange={(event) => editBasics('version', event.target.value)} />
+                            <span className="text-xs text-muted-foreground">Drei Zahlen mit Punkt, zum Beispiel 1.0.0. Eine neue Version muss höher sein als die letzte.</span></label>
+                        <label className="flex flex-col gap-1 text-sm md:col-span-2"><span>Kurzbeschreibung *</span><textarea id="kurzbeschreibung" rows={4} className={inputClass} value={basics.description} required onChange={(event) => editBasics('description', event.target.value)} /></label>
+                    </PartPanel>
+                    <MetadataForm value={metadata} onChange={editMetadata} keywords={basics.keywords} onKeywordsChange={(keywords) => editBasics('keywords', keywords)} parts={voluntary} later
+                        organisations={{ ...organisationOptions, publisher: { name: basics.maintainer, code: basics.maintainerOrg }, follows: true }} />
+                    <PartPanel part={addressPart}>
+                        <p className="text-sm text-muted-foreground md:col-span-2">{catalog || filled ? 'Die Adresse ist die der bisherigen Version. Für eine eigenständige Variante kannst du sie ändern.' : 'Die Adresse ist aus dem Namen des Datensatzes gebildet. Ändern musst du sie nur, wenn sie anders lauten soll.'}</p>
+                        <p className="text-sm md:col-span-2"><span className="text-muted-foreground">Adresse im Katalog: </span><span className="break-all">{addressHref}</span></p>
+                        {ADDRESS_FIELDS.map(({ key, label, hint }) =>
+                            <label key={key} className="flex flex-col gap-1 text-sm"><span>{label}</span><input id={`adresse-${key}`} className={inputClass} value={basics[key]} required onChange={(event) => editBasics(key, event.target.value)} /><span className="text-xs text-muted-foreground">{hint}</span></label>)}
+                        <label className="flex flex-col gap-1 text-sm md:col-span-2"><span>Ablageort</span><Select value={targetKey} onValueChange={chooseTarget} disabled={!targets.length} placeholder="Nicht eingerichtet - die Vorschau geht trotzdem"
+                            options={targets.map((target) => ({ value: target.key, label: target.label }))} />
+                            <span className="text-xs text-muted-foreground">Wo das Paket bei GitLab abgelegt wird.</span></label>
+                    </PartPanel>
+                </SteckbriefLayout>
                 {/* The preview needs the demo streams, so it waits for the content rather than going without. */}
                 {inventory?.error && <InlineNotice tone="warn" id="inhalt-fehlt">Der Inhalt ließ sich nicht lesen ({inventory.error}). Ohne ihn fehlen dem Paket die Demo-Daten - bitte erst neu laden.</InlineNotice>}
                 <div className="flex flex-wrap gap-2"><Button onClick={backToChoice}>Zurück zur Auswahl</Button>
@@ -685,21 +745,21 @@ function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaul
         </form>}
         {step === 3 && <>
             <div className="flex flex-wrap items-start justify-between gap-3">
-                <div><h2 ref={stepHeading} tabIndex={-1} className="scroll-mt-20 text-xl font-semibold focus:outline-none">Vorschau & Teilen</h2><p className="mt-1 text-sm text-muted-foreground">Prüfe Steckbrief und Paket. Nach dem Einreichen prüft das Katalog-Team zweimal: erst das Paket, dann den Katalog-Eintrag, den du dazwischen vorschlägst.</p></div>
+                <div><h2 ref={stepHeading} tabIndex={-1} className="scroll-mt-20 text-xl font-semibold focus:outline-none">Vorschau & Teilen</h2><p className="mt-1 text-sm text-muted-foreground">Prüfe Steckbrief und Paket. Nach dem Einreichen prüft das Katalog-Team.</p></div>
                 <Button variant="ghost" disabled={pending} onClick={() => onNavigate(2)}>Steckbrief bearbeiten</Button>
             </div>
             {/* The same heading while the preview is made again, so focus stays on it when the preview arrives. */}
             {!preview ? <Pending>Vorschau wird erstellt …</Pending> : <>
-                {busyNotice && <StageNoticeView notice={busyNotice} />}
                 {takenOut}
                 {reviewChange}
                 <ShareSteps
+                    person={person}
                     progress={shareProgress({ version: basics.version, bundle: known.bundle, catalog: known.catalog })}
                     pendingIntent={pending && (pendingIntent === 'bundle' || pendingIntent === 'status' || pendingIntent === 'catalog') ? pendingIntent : undefined}
                     busy={pending}
                     proposeBlocker={previewBlocker ?? setupBlocker ?? (beside.length ? BUSY_BLOCKER : undefined)}
                     proposeWaits={!previewBlocker && !setupBlocker && beside.length > 0}
-                    catalogBlocker={previewBlocker ?? setupBlocker ?? (catalogUrl ? undefined : 'Der Katalog ist auf dieser Instanz noch nicht eingerichtet - das richtet der Betrieb ein.')}
+                    catalogBlocker={previewBlocker ?? setupBlocker ?? (catalogUrl ? undefined : NO_CATALOGUE)}
                     canCheck={forgeReady}
                     bundleMrUrl={known.bundle?.mrUrl}
                     catalogMrUrl={known.catalog?.mrUrl}

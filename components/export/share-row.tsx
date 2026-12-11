@@ -18,6 +18,7 @@ export function ShareRow({
     track,
     status,
     reasons,
+    note,
     earlier,
     actions,
     kind = { icon: LayoutGrid, tone: 'usecase' },
@@ -33,6 +34,8 @@ export function ShareRow({
     track?: TrackStep[]
     status?: ReactNode
     reasons?: ReasonLine[]
+    /** A quiet line under the reasons. */
+    note?: string
     earlier?: string
     actions?: ReactNode
     kind?: { icon: LucideIcon; tone: Tone }
@@ -40,7 +43,7 @@ export function ShareRow({
     children?: ReactNode
 }) {
     // Left out when empty: an empty cell adds a gap at phone width.
-    const middle = Boolean(track || status || reasons?.length || earlier)
+    const middle = Boolean(track || status || reasons?.length || note || earlier)
     return (
         // Focusable, so a link to the row moves the focus there, not to the top of the page.
         <li
@@ -66,6 +69,7 @@ export function ShareRow({
                         {track && <ShareTrack steps={track} />}
                         {status}
                         {reasons?.map((reason) => <ReasonText key={reason.text} reason={reason} />)}
+                        {note && <p className="text-xs text-muted-foreground">{note}</p>}
                         {earlier && <p className="text-xs text-muted-foreground">{earlier}</p>}
                     </div>
                 )}

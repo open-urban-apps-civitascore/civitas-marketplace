@@ -10,7 +10,7 @@ import { slugify } from '@/lib/export/names'
 import { organisationNamed } from '@/lib/export/organisations'
 import type { ShareProposal, SharedPackageRow } from '@/lib/export/share-listing'
 import { higherFirst, lastDecided, sameVersionAgain, sharedPackageOf, usedVersions, type SharedPackage } from '@/lib/export/shared-package'
-import { aboveAll, isNewerVersion, nextPatch, STAGES, takenOutNotice } from '@/lib/export/share-stages'
+import { aboveAll, IN_REVIEW, isNewerVersion, nextPatch, takenOutNotice } from '@/lib/export/share-stages'
 import { instanceMatch, OPEN_OUTCOMES, type ShareOutcome, type TabRow } from '@/lib/export/share-tabs'
 import type { ExportSource } from '@/lib/export/sources'
 import { catalogEntryPath } from '@/lib/use-case-catalog/path'
@@ -237,11 +237,13 @@ export function stageHint(stage: DatasetStage): string | undefined {
 
 function busyStage(tabbed: TabRow): string {
     if (tabbed.outcome === 'removal-pending') return 'Entfernen'
-    return STAGES.find((stage) => stage.key === tabbed.progress.active)?.short ?? STAGES[2].short
+    return tabbed.progress.active === 'review' ? IN_REVIEW.package : IN_REVIEW.entry
 }
 
 export interface StageNotice {
     text: string
+    /** Nothing can be submitted meanwhile. */
+    tone?: 'warn'
     link?: { label: string; href: string; external?: true }
 }
 
@@ -265,10 +267,10 @@ export function stageNotice(stage: DatasetStage, datasetName: string): StageNoti
             const shown = open ?? stage.rows[0]
             const link = { label: shown.origin === 'other' ? 'Vorschlag bei GitLab' : 'Zu „In Arbeit“', ...busyLink(shown) }
             if (open?.origin === 'other') {
-                return { text: `Für das Paket „${open.row.slug}“ läuft schon ein Vorschlag von einer anderen Instanz (Version ${open.row.version}, ${busyStage(open)}).`, link }
+                return { text: `Für das Paket „${open.row.slug}“ läuft schon ein Vorschlag von einer anderen Instanz (Version ${open.row.version}, ${busyStage(open)}).`, tone: 'warn', link }
             }
-            if (open) return { text: `Für „${datasetName}“ läuft schon ein Vorschlag (Version ${open.row.version}, ${busyStage(open)}).`, link }
-            return { text: `Für „${datasetName}“ ist Version ${shown.row.version} angenommen, steht aber noch nicht im Katalog. ${nextOnRow(shown)}`, link }
+            if (open) return { text: `Für „${datasetName}“ läuft schon ein Vorschlag (Version ${open.row.version}, ${busyStage(open)}).`, tone: 'warn', link }
+            return { text: `Für „${datasetName}“ ist Version ${shown.row.version} angenommen, steht aber noch nicht im Katalog. ${nextOnRow(shown)}`, tone: 'warn', link }
         }
         case 'listed':
             return { text: `„${stage.name}“ steht schon im Katalog (Version ${stage.version}). Du teilst eine neue Version - die bisherige bleibt im Katalog, bis das Katalog-Team die neue aufnimmt.` }
@@ -287,7 +289,7 @@ export function stageNotice(stage: DatasetStage, datasetName: string): StageNoti
             return {
                 text:
                     `Unter dem Kurznamen „${stage.slug}“ hat schon eine andere Instanz ein Paket geteilt. ` +
-                    'Wähl im Steckbrief unter „Adresse ändern“ einen eigenen Kurznamen - sonst wird dein Paket eine neue Version davon.',
+                    'Wähl im Steckbrief unter „Adresse und Ablageort“ einen eigenen Kurznamen - sonst wird dein Paket eine neue Version davon.',
             }
         default:
             return undefined
@@ -310,6 +312,8 @@ export interface WizardStart {
     /** `suggested`, or the same version for „Erneut einreichen“ where allowed. */
     version?: string
     fill?: { targetKey: string; slug: string; version: string }
+    /** The fill's texts are offered, not filled in: nobody asked for a new version of them. */
+    offer?: true
 }
 
 /** Fills nothing for a busy dataset, a started share (it fills its own) or a package found only by name. */
@@ -337,6 +341,7 @@ export function wizardStart(
         ...(suggested ? { suggested } : {}),
         ...(version ? { version } : {}),
         ...(asks && fillVersion && fillSlug && fillTarget ? { fill: { targetKey: fillTarget, slug: fillSlug, version: fillVersion } } : {}),
+        ...(!from && !installedPackageOf(source) ? { offer: true as const } : {}),
     }
 }
 
@@ -411,9 +416,11 @@ export function restoredBasics(initial: SteckbriefBasics, saved: Record<string, 
 export function startingBasics(
     source: Pick<ExportSource, 'name' | 'description' | 'catalog' | 'installedFrom'>,
     defaults: SteckbriefDefaults,
-    start: { fill?: Omit<FilledSteckbrief, 'from' | 'targetKey'>; version?: string } = {},
+    start: { fill?: Omit<FilledSteckbrief, 'from' | 'targetKey'>; address?: Pick<FilledSteckbrief, 'publisher' | 'slug' | 'domain'>; version?: string } = {},
 ): SteckbriefBasics {
     const { fill, version } = start
+    // Without taking over its texts, a new version still keeps the package's address.
+    const of = start.address ?? fill
     const catalog = source.catalog
     const installed = installedPackageOf(source)
     // The catalogue's own split, not another regex: a looser one seeds a slug the server rejects on submit.
@@ -423,10 +430,10 @@ export function startingBasics(
     return {
         displayName: fill?.displayName ?? catalog?.displayName ?? source.name,
         description: fill?.description ?? catalog?.description ?? source.description ?? '',
-        slug: fill?.slug ?? address?.slug ?? slugify(source.name),
-        publisher: fill?.publisher ?? address?.publisher ?? defaults.publisher,
+        slug: of?.slug ?? address?.slug ?? slugify(source.name),
+        publisher: of?.publisher ?? address?.publisher ?? defaults.publisher,
         version: version ?? (catalog ? nextPatch(catalog.version) : '1.0.0'),
-        domain: fill?.domain ?? 'general',
+        domain: of?.domain ?? 'general',
         maintainer: who.maintainer,
         maintainerOrg: who.maintainerOrg ?? '',
         license: fill?.license ?? catalog?.license ?? 'EUPL-1.2',
@@ -488,7 +495,7 @@ export function entryUsedUpRefusal(followed: FollowedDecline, instead: string): 
     return `Nicht eingereicht: ${followedFact(followed)}. Trag im Steckbrief eine höhere Version ein, zum Beispiel ${instead}.`
 }
 
-const OPEN_STAGE: Record<OpenShare['kind'], string> = { bundle: 'Paket-Prüfung', catalog: 'Eintrags-Prüfung', removal: 'Entfernen', text: 'Textänderung' }
+const OPEN_STAGE: Record<OpenShare['kind'], string> = { bundle: IN_REVIEW.package, catalog: IN_REVIEW.entry, removal: 'Entfernen', text: 'Textänderung' }
 
 export function busyRefusal(open: OpenShare): string {
     return `Nicht eingereicht: Für dieses Paket läuft schon ein Vorschlag (Version ${open.version}, ${OPEN_STAGE[open.kind]}, Vorschlag !${open.iid}). Eine neue Version geht erst, wenn über ihn entschieden oder er zurückgezogen ist.`
@@ -537,6 +544,13 @@ export function filledNotice(steckbrief: Pick<FilledSteckbrief, 'from' | 'full' 
         `Die Angaben sind aus Version ${from} übernommen - bis auf Umsetzung, Kontakt, Kosten, Wirkungslogik, Kooperation und Bilder. ` +
         `Diese Abschnitte gehören zu der Instanz, die Version ${from} geteilt hat${whose}. Ergänze sie für deine Instanz, soweit du sie kennst.`
     )
+}
+
+export function offerNotice(from: string, replaces: boolean): { title: string; text: string } {
+    return {
+        title: `Aus diesem Datensatz wurde schon Version ${from} geteilt`,
+        text: `Du kannst Name, Beschreibung, Herausgeber, Lizenz und die freiwilligen Angaben daraus übernehmen und danach ändern.${replaces ? ' Was du hier schon eingetragen hast, wird dabei ersetzt.' : ''}`,
+    }
 }
 
 export function unfilledNotice(from: string, detail: string | undefined): string {

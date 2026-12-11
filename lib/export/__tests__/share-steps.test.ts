@@ -33,9 +33,10 @@ const decline = (iid: number, extra: Partial<Decline> = {}): Decline => ({
 const verified = { state: 'verified' as const }
 
 /** The steps as the wizard renders them (`export-panel.tsx`): the removal's "no" by the rule it uses. */
-function steps({ bundle, catalog, version = '1.0.0' }: { bundle?: BundleStatus; catalog?: CatalogStatus; version?: string }) {
+function steps({ bundle, catalog, version = '1.0.0', person }: { bundle?: BundleStatus; catalog?: CatalogStatus; version?: string; person?: string }) {
     return renderToStaticMarkup(
         createElement(ShareSteps, {
+            person,
             progress: shareProgress({ version, bundle, catalog }),
             busy: false,
             canCheck: true,
@@ -62,7 +63,7 @@ describe('„So geht es weiter“ after a "no"', () => {
         expect(review).not.toContain('data-mark="yours"')
         // After their words the proposal, where a reason cut at 300 characters goes on (decision 4).
         expect(text(review)).toBe(
-            'Paket-Prüfung Das Katalog-Team - nicht angenommen am 21.10. Grund (spaudanjo): „Die Datenquelle ist nicht öffentlich.“ Vorschlag ansehen ' +
+            'In Prüfung Das Katalog-Team - nicht angenommen am 21.10. Grund (spaudanjo): „Die Datenquelle ist nicht öffentlich.“ Vorschlag ansehen ' +
                 'Für die überarbeitete Fassung trag im Steckbrief eine höhere Version ein, zum Beispiel 1.0.1.',
         )
         expect(review).toContain(`href="${WEB}/14"`)
@@ -80,17 +81,16 @@ describe('„So geht es weiter“ after a "no"', () => {
             catalog: { state: 'declined', mrUrl: `${WEB}/32`, declined: decline(32, { closedAt: '2026-10-22T09:41:28Z', closedBy: 'walkable.cities.2021', viaMarketplace: true, reason: { kind: 'none' } }) },
             version: '1.1.4',
         })
-        const [, , catalog, listing] = stages(html)
-        expect(text(listing)).toBe(
-            'Eintrags-Prüfung Über das Marktplatz-Konto - nicht angenommen am 22.10. Ohne Begründung. Vorschlag ansehen ' +
+        const [, review, listed] = stages(html)
+        expect(text(review)).toBe(
+            'In Prüfung Über das Marktplatz-Konto - nicht angenommen am 22.10. Ohne Begründung. Vorschlag ansehen ' +
                 'Der Eintrag entsteht aus dem angenommenen Paket. Für einen anderen Eintrag trag im Steckbrief eine höhere Version ein, zum Beispiel 1.1.5 - sie wird wieder geprüft.',
         )
-        expect(listing).toContain('lucide-triangle-alert')
+        expect(review).toContain('lucide-triangle-alert')
         expect(text(html)).not.toContain('Das Katalog-Team - nicht angenommen')
-        // Stage 3 is done; the proposal turned down is linked once, after the words at the stage that turned it down.
-        expect(catalog).toContain('data-mark="done"')
-        expect(catalog).not.toContain(`href="${WEB}/32"`)
-        expect(listing).toContain(`href="${WEB}/32"`)
+        // The proposal turned down is linked once, after the team's words.
+        expect(html.split(`href="${WEB}/32"`).length - 1).toBe(1)
+        expect(listed).toContain('data-mark="later"')
         expect(html).not.toContain('bg-primary')
         expect(text(html)).not.toContain('Katalog-Eintrag vorschlagen Du bist dran')
     })
@@ -113,7 +113,7 @@ describe('„So geht es weiter“ after a "no"', () => {
         expect(html).toMatch(/<p class="[^"]*text-sm[^"]*text-foreground[^"]*">Grund \(spaudanjo\): „Wird noch gebraucht.“ <a /)
         expect(html).toContain(`href="${WEB}/40"`)
         expect(html).not.toContain('bg-primary')
-        expect(text(stages(html)[2])).toContain('Katalog-Eintrag vorschlagen')
+        expect(text(stages(html)[1])).toContain('Katalog-Eintrag vorschlagen')
     })
 
     it('tells only the later of two "no"s: the entry turned down after its removal was, not the removal as news (S8, then S5)', () => {
@@ -122,8 +122,8 @@ describe('„So geht es weiter“ after a "no"', () => {
             catalog: { state: 'declined', mrUrl: `${WEB}/8`, declined: decline(8, { closedAt: '2026-10-22T10:00:00.000Z' }) },
         })
         expect(text(html)).not.toContain('Das Entfernen')
-        expect(stages(html)[3]).toContain('lucide-triangle-alert')
-        expect(text(stages(html)[3])).toContain('Das Katalog-Team - nicht angenommen am 22.10.')
+        expect(stages(html)[1]).toContain('lucide-triangle-alert')
+        expect(text(stages(html)[1])).toContain('Das Katalog-Team - nicht angenommen am 22.10.')
         // The other way round the removal is the news, above the steps.
         const later = steps({
             bundle: { state: 'on-base', verification: verified, removal: { state: 'closed', mrUrl: `${WEB}/40`, declined: decline(40, { closedAt: '2026-10-22T10:00:00.000Z' }) } },
@@ -134,30 +134,27 @@ describe('„So geht es weiter“ after a "no"', () => {
 
     it('keeps the person’s next step as it was where nothing was turned down', () => {
         const html = steps({ bundle: { state: 'on-base', verification: verified }, catalog: { state: 'none' } })
-        expect(stages(html)[2]).toContain('data-mark="yours"')
-        expect(stages(html)[2]).toContain('bg-primary')
+        expect(stages(html)[1]).toContain('data-mark="yours"')
+        expect(stages(html)[1]).toContain('bg-primary')
+        // Asked for here, so it is said here what it is for.
+        expect(text(stages(html)[1])).toContain('Du bist dran Das Paket ist angenommen. Damit andere es finden, fehlt noch der Katalog-Eintrag.')
         expect(html).not.toContain('lucide-triangle-alert')
     })
 
-    it('numbers the steps on one line, says how many there are while nothing is submitted, and draws no rule per row', () => {
+    it('numbers the three stages on one line, and draws no rule per row', () => {
         const start = steps({})
         const marks = [...start.matchAll(/data-mark="(\w+)"[^>]*>(\d?)/g)].map((match) => [match[1], match[2]])
-        expect(marks).toEqual([['yours', '1'], ['later', '2'], ['later', '3'], ['later', '4']])
-        expect(text(start)).toContain('Vier Schritte bis in den Katalog - den ersten machst du hier.')
-        // Three joins between four steps, and no hairline under each row.
-        expect(start.match(/w-px flex-1/g)).toHaveLength(3)
+        expect(marks).toEqual([['yours', '1'], ['later', '2'], ['later', '3']])
+        // Two joins between three stages, and no hairline under each row.
+        expect(start.match(/w-px flex-1/g)).toHaveLength(2)
         expect(stages(start).some((stage) => stage.includes('border-t'))).toBe(false)
-        // Once submitted, the first is done, and the lead about it would be stale.
-        const submitted = createElement(ShareSteps, {
-            progress: shareProgress({ version: '1.0.0', bundleMrState: 'opened' }),
-            busy: false,
-            canCheck: true,
-            version: '1.0.0',
-            onPropose: () => {},
-            onCheck: () => {},
-            onCatalog: () => {},
-        })
-        expect(text(renderToStaticMarkup(submitted))).not.toContain('Vier Schritte')
+    })
+
+    it('calls the first stage „Einreichen“ until the share is handed in, and names the goal last', () => {
+        const title = (html: string) => stages(html).map((stage) => stage.match(/<p class="text-sm [^"]*">([^<]+)</)?.[1])
+        expect(title(steps({}))).toEqual(['Einreichen', 'In Prüfung', 'Im Katalog'])
+        expect(title(steps({ bundle: { state: 'mr-open', mrUrl: `${WEB}/5` } }))).toEqual(['Eingereicht', 'In Prüfung', 'Im Katalog'])
+        expect(text(stages(steps({}))[2])).toContain('Andere können den Anwendungsfall finden und nachnutzen')
     })
 })
 
@@ -199,5 +196,27 @@ describe('„So geht es weiter“ beside another proposal, and on leaving the pa
         const html = render(shareProgress({ version: '1.1.0' }))
         expect(text(html)).toContain('Hat es vorher eine Frage, steht sie im Vorschlag bei GitLab - schau dort nach, wenn es länger dauert.')
         expect(text(html)).not.toContain('bist du wieder dran')
+    })
+})
+
+describe('beside „Zur Prüfung einreichen“', () => {
+    it('names the name the public proposal will carry', () => {
+        const html = steps({ person: 'Kim Muster' })
+        expect(html.replace(/<[^>]+>/g, ' ')).toContain('Im öffentlichen Vorschlag bei GitLab steht dein Name aus der Anmeldung: „Kim Muster“.')
+    })
+})
+
+describe('the two proposals at GitLab', () => {
+    it('stand at „In Prüfung“ once there are any, each by its name', () => {
+        expect(text(steps({}))).not.toMatch(/(Paket|Eintrags)-Vorschlag/)
+        const inReview = stages(steps({ bundle: { state: 'mr-open', mrUrl: `${WEB}/5` } }))
+        expect(text(inReview[1])).toContain('Wartet auf das Katalog-Team Paket-Vorschlag !5 ansehen')
+        const both = stages(steps({ bundle: { state: 'on-base', mrUrl: `${WEB}/5`, verification: verified }, catalog: { state: 'mr-open', mrUrl: `${WEB}/6` } }))
+        expect(text(both[1])).toContain('Paket-Vorschlag !5 ansehen Eintrags-Vorschlag !6 ansehen')
+        expect(both[1]).toContain(`href="${WEB}/5"`)
+        expect(both[1]).toContain(`href="${WEB}/6"`)
+        // The second wait looks like the first, so it says what is read now.
+        expect(text(both[1])).toContain('Wartet auf das Katalog-Team - es prüft den Katalog-Eintrag')
+        expect(text(both[0] + both[2])).not.toContain('ansehen')
     })
 })

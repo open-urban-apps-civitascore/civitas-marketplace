@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/session', () => ({ requireSession: vi.fn(), getAccessToken: vi.fn() }))
 vi.mock('@/lib/export/text-edit-actions', () => ({ proposeTextEdit: vi.fn(), withdrawTextEdit: vi.fn() }))
-vi.mock('@/components/export/share-listing-provider', () => ({ useShareListingReload: () => () => {}, useShareView: vi.fn() }))
+vi.mock('@/components/export/share-listing-provider', () => ({ useShareListingReload: () => () => {}, useSharePerson: () => 'Kim Muster', useShareView: vi.fn() }))
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }))
 vi.mock('next/link', () => ({
     default: ({ href, children, ...rest }: { href: string; children: ReactNode }) => createElement('a', { href, ...rest }, children),
@@ -48,7 +48,7 @@ describe('the form „Texte ändern“', () => {
 
 describe('the preview before sending', () => {
     const preview = (changes: Parameters<typeof TextEditPreview>[0]['changes']) =>
-        renderToStaticMarkup(createElement(TextEditPreview, { changes, pending: false, onBack: () => {}, onSend: () => {} }))
+        renderToStaticMarkup(createElement(TextEditPreview, { changes, pending: false, person: 'Kim Muster', onBack: () => {}, onSend: () => {} }))
 
     it('shows each change as old and new, says who decides, and sends only from here', () => {
         const html = preview([{ key: 'description', label: 'Kurzbeschreibung', before: 'Stadtbäume', after: 'Bäume der Stadt' }, { key: 'keywords', label: 'Schlagworte', before: 'baum', after: '' }])
@@ -57,7 +57,7 @@ describe('the preview before sending', () => {
         expect(shown).toContain('Kurzbeschreibung Bisher Stadtbäume Neu Bäume der Stadt')
         expect(shown).toContain('Schlagworte Bisher baum Neu Keine Angabe')
         expect(shown).toContain('Das Katalog-Team prüft den Vorschlag')
-        expect(shown).toContain('Dein Name erscheint im öffentlichen Vorschlag bei GitLab.')
+        expect(shown).toContain('Im öffentlichen Vorschlag bei GitLab steht dein Name aus der Anmeldung: „Kim Muster“.')
         expect(shown).toContain('Zurück zum Bearbeiten Änderung vorschlagen')
         expect(shown).not.toContain('bleibt der bisherige')
         expect(strictProblemsOf(shown)).toEqual([])

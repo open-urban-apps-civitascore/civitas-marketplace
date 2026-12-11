@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { declinedStage, isNewerVersion, nextPatch, removalDeclinedNotice, reviewChangeNotice, shareProgress, takenOutNotice } from '@/lib/export/share-stages'
+import { declinedStage, isNewerVersion, nextPatch, phasesOf, removalDeclinedNotice, reviewChangeNotice, shareProgress, takenOutNotice, type StageState } from '@/lib/export/share-stages'
 
 const verified = { state: 'verified' as const, mergedMrUrl: 'https://gitlab.example/mr/1' }
 
@@ -242,5 +242,20 @@ describe('the wizard’s words for a "no" (2026-10-22, 3.3)', () => {
         expect(reviewChangeNotice('1.1.4')).toBe(
             'Bei der Prüfung von Version 1.1.4 hat das Katalog-Team etwas geändert. Eine neue Version aus dem Datensatz überschreibt das - übernimm die Änderung vorher auf deiner Instanz.',
         )
+    })
+})
+
+describe('the three stages a person sees', () => {
+    const states = (propose: StageState, review: StageState, catalog: StageState, listing: StageState) => ({ propose, review, catalog, listing })
+
+    it('puts both reviews and the click between them under „In Prüfung“', () => {
+        expect(phasesOf(states('current', 'later', 'later', 'later'))).toEqual({ submitted: 'current', review: 'later', listed: 'later' })
+        expect(phasesOf(states('done', 'waiting', 'later', 'later'))).toEqual({ submitted: 'done', review: 'waiting', listed: 'later' })
+        expect(phasesOf(states('done', 'done', 'current', 'later'))).toEqual({ submitted: 'done', review: 'current', listed: 'later' })
+        expect(phasesOf(states('done', 'done', 'done', 'declined'))).toEqual({ submitted: 'done', review: 'declined', listed: 'later' })
+    })
+
+    it('reaches „Im Katalog“ only when the entry is accepted', () => {
+        expect(phasesOf(states('done', 'done', 'done', 'done'))).toEqual({ submitted: 'done', review: 'done', listed: 'done' })
     })
 })

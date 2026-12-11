@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/export-actions', () => ({ adjustDemoInSimulator: vi.fn() }))
 import { DemoGroup, type DemoAdjust } from '@/components/export/package-contents'
 import type { DemoInventory } from '@/lib/export-actions'
+import { chosenDemo } from '@/lib/export/demo-choice'
 import { generatedId, type DemoSource } from '@/lib/export/simulations'
 
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
@@ -24,14 +25,25 @@ const FEED: DemoSource = {
 
 const UI = 'https://simulator.example'
 
-function render(demo: DemoInventory, { excluded = [], adjust }: { excluded?: string[]; adjust?: DemoAdjust } = {}): string {
+function render(demo: DemoInventory, { excluded = [], wanted = [generatedId('src-feed')], adjust }: { excluded?: string[]; wanted?: string[]; adjust?: DemoAdjust } = {}): string {
     return renderToStaticMarkup(
-        createElement(DemoGroup, { demo, excluded: new Set(excluded), onToggle: () => {}, onReload: () => {}, adjust: adjust ?? { onAdjust: () => {} } }),
+        createElement(DemoGroup, { demo, excluded: new Set(excluded), wanted: new Set(wanted), onToggle: () => {}, onReload: () => {}, adjust: adjust ?? { onAdjust: () => {} } }),
     )
 }
 
 describe('drafted demo data in „Was kommt ins Paket?“', () => {
-    it('is ticked by default, says what it makes, and shows the first messages', () => {
+    it('is only offered at first: what it is good for and a button, nothing ticked or drafted', () => {
+        const html = render({ sources: [FEED], simulatorUi: UI }, { wanted: [] })
+        const said = text(html)
+        expect(said).toContain('Mit Demo-Daten können andere dein Paket sofort ausprobieren, ohne eigene Datenquelle.')
+        expect(html).toMatch(/<button[^>]*>[\s\S]*?Demo-Daten vorschlagen<\/button>/)
+        expect(html).not.toContain('type="checkbox"')
+        expect(said).not.toContain('Erzeugte Demo-Daten')
+        expect(said).not.toContain('ausgewählt')
+        expect(said).not.toContain('sensorId')
+    })
+
+    it('once asked for is ticked, says what it makes, and shows the first messages', () => {
         const html = render({ sources: [FEED], simulatorUi: UI })
         const said = text(html)
         expect(html).toMatch(/<input type="checkbox"[^>]*checked=""/)
@@ -56,6 +68,19 @@ describe('drafted demo data in „Was kommt ins Paket?“', () => {
         expect(html).not.toMatch(/checked=""/)
         expect(text(html)).toContain('0 von 1 ausgewählt')
         expect(text(html)).not.toContain('Im Simulator anpassen')
+    })
+
+    it('goes into the package only when asked for and still ticked', () => {
+        const id = generatedId('src-feed')
+        expect(chosenDemo([FEED], new Set(), new Set())).toEqual([])
+        expect(chosenDemo([FEED], new Set(), new Set([id]))).toEqual([id])
+        expect(chosenDemo([FEED], new Set([id]), new Set([id]))).toEqual([])
+    })
+
+    it('keeps the streams someone made in the simulator ticked, without being asked', () => {
+        const made: DemoSource = { ...FEED, generated: undefined, streams: [{ id: 's1', label: 'Feed 1', matchedBy: 'origin' }, { id: 's2', label: 'Feed 2', matchedBy: 'origin' }] }
+        expect(chosenDemo([made], new Set(['s2']), new Set())).toEqual(['s1'])
+        expect(chosenDemo([{ ...made, problem: 'no-topic' }], new Set(), new Set())).toEqual([])
     })
 
     it('still goes into the package without a simulator, only without a preview or adjusting', () => {

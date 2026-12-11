@@ -11,13 +11,13 @@ vi.mock('next/link', () => ({
 }))
 
 import { InProgress } from '@/components/export/in-progress'
-import { SHARE_PROCESS_STEPS, ShareProcessBlock, shareProcessOpens } from '@/components/export/share-process'
-import { ShareListAccess } from '@/components/export/share-tab-frame'
+import { nothingSharedYet } from '@/components/export/share-process'
+import { ShareListAccess, SharePageHead, ShareTabFrame } from '@/components/export/share-tab-frame'
 import { EmptyTab, TAB_LEADS } from '@/components/export/share-tab-states'
 import type { ShareDraft } from '@/lib/export/share-drafts'
 import type { SharedPackageRow } from '@/lib/export/share-listing'
 import { LISTING_HIDDEN_BECAUSE } from '@/lib/export/share-permission'
-import { shareTabs } from '@/lib/export/share-tabs'
+import { shareTabs, type ShareTab, type ShareTabs } from '@/lib/export/share-tabs'
 
 /** What a reader meets: the text, without markup. */
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
@@ -26,7 +26,7 @@ const render = (element: ReturnType<typeof createElement>) => renderToStaticMark
 describe('an empty tab', () => {
     it('says that nothing is in progress, and leads to the wizard in the words of the page’s button', () => {
         const html = render(createElement(EmptyTab, { tab: 'in-progress' }))
-        expect(text(html)).toBe('Gerade ist nichts in Arbeit. Was du anfängst oder einreichst, steht hier, bis es im Katalog ist. Neues Paket teilen')
+        expect(text(html)).toBe('Gerade ist nichts in Arbeit. Was du anfängst oder einreichst, steht hier, bis es im Katalog ist. Neu teilen')
         expect(html).toContain('<a href="/export/new"')
         // A link that looks like text: the button next to the heading stays the page's one primary.
         expect(html).not.toContain('bg-primary')
@@ -35,7 +35,7 @@ describe('an empty tab', () => {
     it('says that nothing is published, and where to look meanwhile', () => {
         const html = render(createElement(EmptyTab, { tab: 'published' }))
         expect(text(html)).toBe(
-            'Von dieser Instanz steht noch nichts im Katalog. Ein Paket kommt hierher, wenn beide Prüfungen durch sind - den Stand siehst du unter „In Arbeit“. Neues Paket teilen',
+            'Von dieser Instanz steht noch nichts im Katalog. Ein Paket kommt hierher, wenn die Prüfung durch ist - den Stand siehst du unter „In Arbeit“. Neu teilen',
         )
     })
 
@@ -45,11 +45,8 @@ describe('an empty tab', () => {
         expect(html).not.toContain('<a ')
     })
 
-    it('has a lead for every tab', () => {
-        expect(TAB_LEADS['in-progress']).toBe(
-            'Was angefangen oder eingereicht ist und noch nicht im Katalog steht. Bei jedem Eintrag steht, wer gerade dran ist. ' +
-                'Was das Katalog-Team nicht angenommen hat, bleibt hier 30 Tage lang und steht von Anfang an auch unter „Beendet“.',
-        )
+    it('has a lead for „Veröffentlicht“ and „Beendet“', () => {
+        expect(TAB_LEADS['in-progress']).toBeUndefined()
         expect(TAB_LEADS.published).toContain('Herausnehmen kann einen Eintrag nur das Katalog-Team.')
         expect(TAB_LEADS.ended).toBe('Was zurückgezogen, nicht angenommen, entfernt oder aus dem Katalog genommen wurde, mit Datum und Namen, soweit GitLab sie kennt. Dort bleibt alles erhalten.')
     })
@@ -144,33 +141,58 @@ describe('why a tab stays empty for a person', () => {
     })
 })
 
-describe('„So läuft Teilen ab“', () => {
-    const view = { enabled: true, draftsReady: true, rows: [], counts: { inProgress: 0, published: 0 } }
+describe('a first visit to „Teilen“', () => {
+    const view = { draftsReady: true, rows: [], tabs: { counts: { inProgress: 0, published: 0 }, ended: [] } }
+    const list = (props: Partial<Parameters<typeof InProgress>[0]>) =>
+        render(createElement(InProgress, { drafts: [], rows: [], loaded: 1, onReload: () => {}, onDiscard: () => {}, ...props }))
+    const counts = (inProgress: number, published: number) => ({ ...view, tabs: { ...view.tabs, counts: { inProgress, published } } })
 
-    it('opens by itself only when this instance has nothing in progress and nothing published', () => {
-        expect(shareProcessOpens(view)).toBe(true)
-        expect(shareProcessOpens({ ...view, counts: { inProgress: 1, published: 0 } })).toBe(false)
-        expect(shareProcessOpens({ ...view, counts: { inProgress: 0, published: 2 } })).toBe(false)
-        // Without the right to see what was submitted, only the started shares are known.
-        expect(shareProcessOpens({ ...view, enabled: false })).toBe(true)
+    it('is one with nothing started, in progress, published or ended', () => {
+        expect(nothingSharedYet(view)).toBe(true)
+        expect(nothingSharedYet(counts(1, 0))).toBe(false)
+        expect(nothingSharedYet(counts(0, 2))).toBe(false)
+        expect(nothingSharedYet({ ...view, tabs: { ...view.tabs, ended: [{} as ShareTabs['ended'][number]] } })).toBe(false)
     })
 
-    it('stays folded while the lists load, or when GitLab could not be read', () => {
-        expect(shareProcessOpens({ ...view, draftsReady: false })).toBe(false)
-        expect(shareProcessOpens({ ...view, rows: null })).toBe(false)
-        expect(shareProcessOpens({ ...view, error: 'GitLab-Fehler (500)' })).toBe(false)
+    it('is not claimed while the lists load, or when GitLab could not be read', () => {
+        expect(nothingSharedYet({ ...view, draftsReady: false })).toBe(false)
+        expect(nothingSharedYet({ ...view, rows: null })).toBe(false)
+        expect(nothingSharedYet({ ...view, error: 'GitLab-Fehler (500)' })).toBe(false)
     })
 
-    it('names the four steps and what is shared, folded into one line', () => {
-        const html = render(createElement(ShareProcessBlock, { open: false }))
-        expect(html).toContain('aria-expanded="false"')
+    it('shows the three steps openly in place of the empty list, with the way into the wizard', () => {
+        const html = list({ nothingShared: true })
         expect(text(html)).toBe(
-            'So läuft Teilen ab 01 Datensatz wählen und Steckbrief ergänzen 02 Paket-Prüfung durch das Katalog-Team 03 Katalog-Eintrag vorschlagen ' +
-                '04 Eintrags-Prüfung, dann veröffentlicht Geteilt wird der Aufbau, nie die Daten. Dein Name steht im öffentlichen Vorschlag bei GitLab.',
+            'Noch nichts geteilt - so läuft es ab ' +
+                '01 Einreichen Du wählst einen Datensatz und ergänzt den Steckbrief. Daraus entsteht das Paket, das du zur Prüfung einreichst. ' +
+                '02 In Prüfung Das Katalog-Team sieht sich das Paket bei GitLab an. Ist es angenommen, schlägst du mit einem Klick den Katalog-Eintrag vor - auch den prüft das Team. ' +
+                '03 Im Katalog Der Anwendungsfall steht im Katalog. Andere finden ihn im Marktplatz und können ihn nachnutzen. ' +
+                'Neu teilen',
         )
-        // Folded content stays in the page to animate, but cannot be reached.
-        expect(html).toMatch(/<div id="[^"]+" inert=""/)
-        expect(render(createElement(ShareProcessBlock, { open: true }))).toContain('aria-expanded="true"')
-        expect(SHARE_PROCESS_STEPS).toHaveLength(4)
+        expect(html).toContain('<a href="/export/new"')
+        // Nothing to fold open, and the head's button stays the page's one primary.
+        expect(html).not.toMatch(/aria-expanded|inert|bg-primary/)
+    })
+
+    it('says only that nothing is in progress once something was shared', () => {
+        expect(text(list({}))).not.toContain('so läuft es ab')
+    })
+})
+
+describe('the head of „Teilen“', () => {
+    it('says what is shared, and starts a share', () => {
+        const html = render(createElement(SharePageHead))
+        expect(text(html)).toBe('Teilen Geteilt wird der Aufbau, nie die Daten. Neu teilen')
+        expect(html).toMatch(/<a href="\/export\/new" class="[^"]*bg-primary/)
+    })
+})
+
+describe('the frame of a tab', () => {
+    const frame = (tab: ShareTab) => render(createElement(ShareTabFrame, { tab } as Parameters<typeof ShareTabFrame>[0], 'Liste'))
+
+    it('puts no line between the tabs and the list of „In Arbeit“, whose rows say who is next', () => {
+        expect(frame('in-progress')).not.toMatch(/<p[ >]/)
+        expect(text(frame('published'))).toContain('Was aus dieser Instanz im Katalog steht.')
+        expect(text(frame('ended'))).toContain('Dort bleibt alles erhalten.')
     })
 })

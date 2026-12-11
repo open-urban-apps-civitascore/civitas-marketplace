@@ -95,10 +95,9 @@ describe('the progress line', () => {
     const html = renderToStaticMarkup(
         createElement(ShareTrack, {
             steps: [
-                { label: 'Einreichen', mark: 'done' },
-                { label: 'Paket-Prüfung', mark: 'done' },
-                { label: 'Katalog-Eintrag', mark: 'yours' },
-                { label: 'Eintrags-Prüfung', mark: 'later' },
+                { label: 'Eingereicht', mark: 'done' },
+                { label: 'In Prüfung', mark: 'yours' },
+                { label: 'Im Katalog', mark: 'later' },
             ],
         }),
     )
@@ -109,48 +108,53 @@ describe('the progress line', () => {
     })
 
     it('shows one mark per step, the person’s step in the text colour and its label in bold', () => {
-        expect([...html.matchAll(/data-mark="(\w+)"/g)].map((match) => match[1])).toEqual(['done', 'done', 'yours', 'later'])
+        expect([...html.matchAll(/data-mark="(\w+)"/g)].map((match) => match[1])).toEqual(['done', 'yours', 'later'])
         expect(html).toContain('border-[3px] border-foreground')
         expect(html).not.toContain('primary')
-        expect(html).toMatch(/font-semibold text-foreground">Katalog-Eintrag</)
-        // Left out at phone width, where four labels do not fit.
-        expect(html).toMatch(/hidden pr-2 text-xs leading-snug sm:block[^"]*">Einreichen</)
+        expect(html).toMatch(/font-semibold text-foreground">In Prüfung</)
+        // Three labels fit at phone width too.
+        expect(html).toMatch(/class="pr-2 text-xs leading-snug[^"]*">Eingereicht</)
     })
 })
 
 describe('a row of „In Arbeit“', () => {
     it('says where it stands in a sentence a screen reader hears, with the line beside it for the eye', () => {
         const html = list([row('baeume', { bundle: onBase(), catalog: { state: 'none' } })])
-        const sentence = 'Katalog-Eintrag (3 von 4) - Paket angenommen · du bist dran: Katalog-Eintrag vorschlagen'
+        const sentence = 'Paket angenommen - damit andere es finden, fehlt noch der Katalog-Eintrag · du bist dran: Katalog-Eintrag vorschlagen'
         expect(text(heard(html))).toContain(sentence)
         // The labels under the marks are not heard: the sentence says it once.
-        expect(text(heard(html))).not.toContain('Einreichen')
-        expect(text(html)).toContain('Einreichen Paket-Prüfung Katalog-Eintrag Eintrags-Prüfung')
+        expect(text(heard(html))).not.toContain('Eingereicht')
+        expect(text(html)).toContain('Eingereicht In Prüfung Im Katalog')
         expect(text(heard(html))).toContain('Paket baeume Version 1.1.0')
         expect(text(heard(html))).toContain('aus Datensatz „Baumkataster Mitte“ · eingereicht am 12.10. von Ewa')
     })
 
-    it('offers the person’s move as a secondary button, with the quiet ways on and out before it', () => {
+    it('offers the person’s own move as the one primary button of the card, with only the way out before it', () => {
         const html = list([row('baeume', { bundle: onBase(), catalog: { state: 'none' } })])
-        expect(text(heard(card(html, 'Paket baeume')))).toMatch(/Neue Version teilen Zurückziehen Katalog-Eintrag vorschlagen$/)
-        // The new version starts from this one: the wizard fills its Steckbrief from it (rc.7).
-        expect(html).toContain('href="/export/new?source=dataset:ds-baeume&amp;from=1.1.0&amp;package=baeume"')
+        expect(text(heard(card(html, 'Paket baeume')))).toMatch(/ Zurückziehen Katalog-Eintrag vorschlagen$/)
+        // The next step is the entry: a new version beside it would read as a second way on.
+        expect(text(html)).not.toContain('Neue Version teilen')
+        expect(html.match(/bg-primary/g)).toHaveLength(1)
+        expect(html).toMatch(/<button[^>]*class="[^"]*bg-primary[^"]*"[^>]*>[\s\S]*?Katalog-Eintrag vorschlagen<\/button>/)
         // The card can be linked to, from the wizard's notice for a busy dataset - and takes the focus a link to it gives.
         expect(html).toMatch(/<li id="in-arbeit-baeume-1\.1\.0-[a-z0-9]+" tabindex="-1" class=/)
-        // One primary per surface, and that is „Neues Paket teilen“ next to the heading.
+    })
+
+    it('keeps a colleague’s move secondary', () => {
+        const html = list([row('baeume', { bundle: onBase(), catalog: { state: 'none' } })], {}, 'Kim')
         expect(html).not.toContain('bg-primary')
     })
 
     it('names the colleague whose move it is', () => {
         const html = list([row('baeume', { bundle: onBase(), catalog: { state: 'none' } })], {}, 'Kim')
-        expect(text(html)).toContain('Katalog-Eintrag (3 von 4) - Paket angenommen · Ewa ist dran: Katalog-Eintrag vorschlagen')
+        expect(text(html)).toContain('Paket angenommen - damit andere es finden, fehlt noch der Katalog-Eintrag · Ewa ist dran: Katalog-Eintrag vorschlagen')
         expect(text(html)).not.toContain('du bist dran')
     })
 
     it('says why a proposal that would bring back a taken-out version should go, and offers „Zurückziehen“ for it', () => {
         const html = list([row('baeume', { bundle: onBase(), catalog: { state: 'mr-open', mrUrl: `${WEB}/29`, takenOut: { version: '1.1.0' }, bringsBack: true } })])
         expect(text(heard(html))).toContain(
-            'Eintrags-Prüfung (4 von 4) - das Katalog-Team hat diese Version aus dem Katalog genommen, der offene Vorschlag würde sie zurückbringen · du bist dran: Vorschlag zurückziehen Vorschlag ansehen',
+            'Das Katalog-Team hat diese Version aus dem Katalog genommen, der offene Vorschlag würde sie zurückbringen · du bist dran: Vorschlag zurückziehen Vorschlag ansehen',
         )
         expect(text(heard(card(html, 'Paket baeume')))).toMatch(/Zurückziehen$/)
         expect(html).toContain('lucide-undo2')
@@ -158,9 +162,11 @@ describe('a row of „In Arbeit“', () => {
 
     it('leads a stage that waits for the catalogue team to its proposal at GitLab, not to a button', () => {
         const html = list([row('regen', { bundleMr: { url: `${WEB}/31`, state: 'opened' } })])
-        expect(text(html)).toContain('Paket-Prüfung (2 von 4) - wartet auf das Katalog-Team · Vorschlag !31')
-        expect(html).toMatch(new RegExp(`<a href="${WEB}/31" target="_blank"[^>]*>In GitLab ansehen`))
+        expect(text(html)).toContain('Paket in Prüfung - wartet auf das Katalog-Team · Vorschlag !31')
+        expect(html).toMatch(new RegExp(`<a href="${WEB}/31" target="_blank"[^>]*>Paket-Vorschlag ansehen`))
         expect(html).not.toContain('border px-3 py-1.5')
+        const entry = list([row('baeume', { bundle: onBase(), catalog: { state: 'mr-open', mrUrl: `${WEB}/32` } })])
+        expect(entry).toMatch(new RegExp(`<a href="${WEB}/32" target="_blank"[^>]*>Eintrags-Vorschlag ansehen`))
     })
 
     it('shows a removal without a progress line, in one line with the undo mark', () => {
@@ -200,16 +206,16 @@ describe('a "no" in a row of „In Arbeit“ (2026-10-22)', () => {
     it('says what the team said in the sentence’s size and colour, before the actions, with the proposal to look at (S1)', () => {
         const html = card(list([row('pegel', { bundleMr: { url: `${WEB}/14`, state: 'closed' }, proposals: [turnedDown('bundle', 14)] })]), 'Paket pegel')
         const heardText = text(heard(html))
-        expect(heardText).toContain('Paket-Prüfung (2 von 4) - nicht angenommen am 21.10. · du bist dran: Grund lesen und eine neue Version teilen')
-        expect(heardText).toMatch(/Grund \(spaudanjo\): „Die Datenquelle ist nicht öffentlich\.“ Vorschlag ansehen \(!14\) Neue Version teilen$/)
+        expect(heardText).toContain('Paket nicht angenommen am 21.10. · du bist dran: Grund lesen und eine neue Version teilen')
+        expect(heardText).toMatch(/Grund \(spaudanjo\): „Die Datenquelle ist nicht öffentlich\.“ Vorschlag ansehen \(!14\) Bleibt bis 20\.11\. in dieser Liste und dauerhaft unter „Beendet“\. Neue Version teilen$/)
         // Seen without the number, which only a screen reader needs.
         expect(text(html)).toContain('„Die Datenquelle ist nicht öffentlich.“ Vorschlag ansehen (!14)')
         expect(html).toMatch(/Vorschlag ansehen<span class="sr-only"> \(!14\)<\/span>/)
         expect(html).toMatch(/<p class="break-words text-sm leading-relaxed text-foreground">Grund \(spaudanjo\)/)
         expect(html).toContain(`href="${WEB}/14"`)
-        // The problem mark on the step turned down; the way on is a secondary button, never the page's primary.
-        expect([...html.matchAll(/data-mark="(\w+)"/g)].map((match) => match[1])).toEqual(['done', 'problem', 'later', 'later'])
-        expect(html).not.toContain('bg-primary')
+        // The problem mark on the step turned down; the way on is the person's own move, so the card's primary.
+        expect([...html.matchAll(/data-mark="(\w+)"/g)].map((match) => match[1])).toEqual(['done', 'problem', 'later'])
+        expect(html.match(/bg-primary/g)).toHaveLength(1)
     })
 
     it('tells the entry closed through the marketplace’s account as such, and offers no entry for that version again (S5, S10: !31 and !32)', () => {
@@ -224,7 +230,7 @@ describe('a "no" in a row of „In Arbeit“ (2026-10-22)', () => {
         })
         const html = card(list([musterbach]), 'Jungbaumbewässerung Musterbach')
         expect(text(heard(html))).toContain(
-            'Eintrags-Prüfung (4 von 4) - nicht angenommen am 22.10. · du bist dran: bei Bedarf eine neue Version teilen Über das Marktplatz-Konto geschlossen, ohne Begründung. Vorschlag ansehen (!32)',
+            'Katalog-Eintrag nicht angenommen am 22.10. · du bist dran: bei Bedarf eine neue Version teilen Über das Marktplatz-Konto geschlossen, ohne Begründung. Vorschlag ansehen (!32)',
         )
         expect(text(html)).not.toContain('Katalog-Team')
         expect(text(html)).not.toContain('Katalog-Eintrag vorschlagen')
@@ -278,10 +284,9 @@ describe('the groups of „In Arbeit“', () => {
         const headings = [...html.matchAll(/<h3[^>]*>(.*?)<\/h3>/g)].map((match) => text(match[1]))
         expect(headings).toEqual(['Du bist dran · 1 , 1 Eintrag', 'Wartet auf andere · 2 , 2 Einträge', 'Stand nicht lesbar · 1 , 1 Eintrag'])
         // Heard without the dot: „Du bist dran, 1 Eintrag“.
-        expect(text(heard(html))).toContain('Du bist dran , 1 Eintrag Hier liegt der nächste Schritt bei dir - in jeder Zeile steht, welcher.')
-        expect(text(html)).toContain(
-            'Wartet auf andere · 2 , 2 Einträge Hier ist gerade jemand anderes dran - meist das Katalog-Team, manchmal jemand aus deiner Instanz oder der Betrieb. In jeder Zeile steht, woran es hängt.',
-        )
+        // No line about the group: each row says who is next.
+        expect(text(heard(html))).toContain('Du bist dran , 1 Eintrag Paket mine')
+        expect(text(html)).not.toMatch(/Hier liegt der nächste Schritt|Hier ist gerade jemand anderes dran/)
         expect(html.match(/<h4 /g)).toHaveLength(4)
         expect(html.match(/<ul /g)).toHaveLength(3)
         // The person's move first, then a colleague's, then the catalogue team's, then what could not be read.
@@ -296,8 +301,6 @@ describe('the groups of „In Arbeit“', () => {
     it('says that nothing waits for the person once GitLab answered, and leaves out „Stand nicht lesbar“ when all could be read', () => {
         const html = list([waiting('regen')])
         expect([...html.matchAll(/<h3[^>]*>(.*?)<\/h3>/g)].map((match) => text(match[1]))).toEqual(['Du bist dran · 0 , 0 Einträge', 'Wartet auf andere · 1 , 1 Eintrag'])
-        // No lead over nothing.
-        expect(text(html)).not.toContain('Hier liegt der nächste Schritt')
         expect(text(html)).not.toContain('Stand nicht lesbar')
     })
 

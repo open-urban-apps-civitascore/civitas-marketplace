@@ -24,6 +24,7 @@ import {
     followsLine,
     followsRefOf,
     nameTakenIn,
+    offerNotice,
     openSharesOf,
     packageOfSource,
     packageRows,
@@ -326,7 +327,8 @@ describe('where a dataset stands in „Auswählen“ (plan of 2026-10-18, sectio
         expect(stage.kind).toBe('busy')
         expect(stageHint(stage)).toBe('In Arbeit (1.1.0) - nicht wählbar')
         expect(stageNotice(stage, DATASET.name)).toEqual({
-            text: 'Für „Baumkataster Mitte“ läuft schon ein Vorschlag (Version 1.1.0, Paket-Prüfung).',
+            text: 'Für „Baumkataster Mitte“ läuft schon ein Vorschlag (Version 1.1.0, Paket in Prüfung).',
+            tone: 'warn',
             link: { label: 'Zu „In Arbeit“', href: inProgressHref(rows[1]) },
         })
         expect(inProgressHref(rows[1])).toMatch(/^\/export#in-arbeit-baeume-1\.1\.0-[a-z0-9]+$/)
@@ -522,7 +524,7 @@ describe('where a dataset stands in „Auswählen“ (plan of 2026-10-18, sectio
         // Nothing in the dropdown: it says where this dataset stands, and nothing of it was shared.
         expect(stageHint(stage)).toBeUndefined()
         expect(stageNotice(stage, DATASET.name)?.text).toBe(
-            'Unter dem Kurznamen „baumkataster-mitte“ hat schon eine andere Instanz ein Paket geteilt. Wähl im Steckbrief unter „Adresse ändern“ einen eigenen Kurznamen - sonst wird dein Paket eine neue Version davon.',
+            'Unter dem Kurznamen „baumkataster-mitte“ hat schon eine andere Instanz ein Paket geteilt. Wähl im Steckbrief unter „Adresse und Ablageort“ einen eigenen Kurznamen - sonst wird dein Paket eine neue Version davon.',
         )
         // The Steckbrief asks the same of the short name typed: not where this instance shared into that package too.
         expect(nameTakenIn([theirs], 'Baumkataster-Mitte', HERE, 't')?.slug).toBe('baumkataster-mitte')
@@ -622,6 +624,35 @@ describe('the Steckbrief a new version starts with', () => {
             'Die Angaben aus Version 1.0.1 ließen sich nicht übernehmen: GitLab antwortet nicht. Die Felder sind vorbelegt wie bei einem neuen Paket.',
         )
         expect(unfilledNotice('1.0.1', undefined)).toBe('Die Angaben aus Version 1.0.1 ließen sich nicht übernehmen. Die Felder sind vorbelegt wie bei einem neuen Paket.')
+    })
+})
+
+describe('texts of an earlier version are offered, not filled in (UX-Test 1, 14)', () => {
+    const rows = [listed('1.0.0', 1)]
+
+    it('offers them where the person only chose the dataset', () => {
+        expect(wizardStart(DATASET, facts(rows), {}, ['t'])).toMatchObject({ offer: true, fill: { version: '1.0.0' } })
+    })
+
+    it('fills them in for „Neue Version teilen“, and for a dataset installed from the catalogue', () => {
+        expect(wizardStart(DATASET, facts(rows), { from: { version: '1.0.0', slug: 'baeume' } }, ['t']).offer).toBeUndefined()
+        const installed = { ...DATASET, installedFrom: 'urn:core:shared:openurbanapps:usecase:environment:baeume:1.0.0' }
+        expect(wizardStart(installed, facts(rows), {}, ['t']).offer).toBeUndefined()
+    })
+
+    it('keeps the package’s address, so it stays a new version of the same package', () => {
+        const defaults = { publisher: 'openurbanapps', maintainer: 'Stadt Musterhausen', maintainerOrg: 'musterhausen' }
+        const start = startingBasics({ name: 'Bäume Mitte', description: 'Aus dem Portal' }, defaults, { address: { publisher: 'musterbach', slug: 'baeume', domain: 'environment' }, version: '1.0.1' })
+        expect(start).toMatchObject({ publisher: 'musterbach', slug: 'baeume', domain: 'environment', version: '1.0.1' })
+        expect(start).toMatchObject({ displayName: 'Bäume Mitte', description: 'Aus dem Portal', maintainer: 'Stadt Musterhausen' })
+    })
+
+    it('says whose texts they are, and that typed ones are replaced', () => {
+        expect(offerNotice('1.0.0', false)).toEqual({
+            title: 'Aus diesem Datensatz wurde schon Version 1.0.0 geteilt',
+            text: 'Du kannst Name, Beschreibung, Herausgeber, Lizenz und die freiwilligen Angaben daraus übernehmen und danach ändern.',
+        })
+        expect(offerNotice('1.0.0', true).text).toContain('Was du hier schon eingetragen hast, wird dabei ersetzt.')
     })
 })
 
@@ -732,7 +763,7 @@ describe('the server’s side', () => {
         expect(openSharesOf(requests, 'Baeume', BOT).map((open) => open.iid)).toEqual([1, 2, 3, 4])
         expect(openSharesOf(requests, 'baeume', BOT)[1]).toEqual({ kind: 'catalog', slug: 'baeume', version: '1.0.0', iid: 2, url: `${WEB}/2` })
         expect(busyRefusal(openSharesOf(requests, 'baeume', BOT)[1])).toBe(
-            'Nicht eingereicht: Für dieses Paket läuft schon ein Vorschlag (Version 1.0.0, Eintrags-Prüfung, Vorschlag !2). Eine neue Version geht erst, wenn über ihn entschieden oder er zurückgezogen ist.',
+            'Nicht eingereicht: Für dieses Paket läuft schon ein Vorschlag (Version 1.0.0, Katalog-Eintrag in Prüfung, Vorschlag !2). Eine neue Version geht erst, wenn über ihn entschieden oder er zurückgezogen ist.',
         )
     })
 

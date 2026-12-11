@@ -159,7 +159,7 @@ describe('a dataset with another proposal open (plan of 2026-10-18, section 10.7
         const result = await exportAction(null, bundleForm('1.2.0'))
         expect(result).toMatchObject({ intent: 'bundle', status: 'invalid', busy: true, mrUrl: `${WEB}/31` })
         expect(result.detail).toBe(
-            'Nicht eingereicht: Für dieses Paket läuft schon ein Vorschlag (Version 1.1.0, Paket-Prüfung, Vorschlag !31). Eine neue Version geht erst, wenn über ihn entschieden oder er zurückgezogen ist.',
+            'Nicht eingereicht: Für dieses Paket läuft schon ein Vorschlag (Version 1.1.0, Paket in Prüfung, Vorschlag !31). Eine neue Version geht erst, wenn über ihn entschieden oder er zurückgezogen ist.',
         )
         expect(readUseCase).not.toHaveBeenCalled()
         expect(openMergeRequest).not.toHaveBeenCalled()
@@ -170,7 +170,7 @@ describe('a dataset with another proposal open (plan of 2026-10-18, section 10.7
         vi.stubGlobal('fetch', fakeGitLab({ catalogRequests: [request(8, 'catalog/baeume-1.1.0', { web_url: `${CATALOG}/-/merge_requests/8` })] }).fetchImpl)
         const result = await exportAction(null, bundleForm('1.2.0'))
         expect(result).toMatchObject({ status: 'invalid', busy: true, mrUrl: `${CATALOG}/-/merge_requests/8` })
-        expect(result.detail).toContain('(Version 1.1.0, Eintrags-Prüfung, Vorschlag !8)')
+        expect(result.detail).toContain('(Version 1.1.0, Katalog-Eintrag in Prüfung, Vorschlag !8)')
         expect(openMergeRequest).not.toHaveBeenCalled()
     })
 

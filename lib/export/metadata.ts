@@ -19,22 +19,17 @@ export interface MetadataField {
     options?: Record<string, string>
     hint?: string
 }
-export const METADATA_GROUPS: { title: string; fields: MetadataField[] }[] = [
-    { title: 'Umsetzung & Beteiligte', fields: [
-        { path: 'implementation.status', label: FIELD_LABELS.status, options: USE_CASE_STATUS_LABELS },
-        { path: 'implementation.operator', label: FIELD_LABELS.operator },
-        { path: 'implementation.operatorOrg', label: `${FIELD_LABELS.operator} (Kürzel)`, kind: 'organisation' },
-        { path: 'implementation.parties.stakeholders', label: FIELD_LABELS.stakeholders, kind: 'list' },
-        { path: 'implementation.parties.serviceProviders', label: FIELD_LABELS.serviceProviders, kind: 'list' },
-        { path: 'implementation.stack', label: FIELD_LABELS.stack, kind: 'list' },
-    ] },
-    { title: 'Kontakt', fields: [
-        { path: 'contact.name', label: 'Name / Kontaktstelle' },
-        { path: 'contact.role', label: 'Rolle' },
-        { path: 'contact.email', label: 'E-Mail', kind: 'email' },
-        { path: 'contact.url', label: 'Kontaktseite', kind: 'url', hint: 'HTTPS-Adresse. Ein Kontakt braucht eine E-Mail oder eine Kontaktseite.' },
-    ] },
-    { title: 'Kosten & Ressourcen', fields: [
+export interface MetadataGroup {
+    id: string
+    title: string
+    fields: MetadataField[]
+}
+/** In the order that helps someone else decide. */
+export const METADATA_GROUPS: MetadataGroup[] = [
+    { id: 'wirkung', title: 'Wirkungslogik', fields: LOGIC_MODEL_STEPS.map((step) => ({
+        path: `implementation.logicModel.${step.key}`, label: `${step.label} - ${step.gloss}`, hint: step.hint, kind: 'multiline',
+    })) },
+    { id: 'kosten', title: 'Kosten & Ressourcen', fields: [
         { path: 'implementation.resources.totalCost', label: FIELD_LABELS.totalCost, options: COST_BAND_LABELS, hint: 'Gesamtkosten über 36 Monate - die Frage aus dem CIVITAS-Connect-Formular. Enthält die laufenden Kosten bereits; nicht zusätzlich unter „Aufbaukosten“ eintragen.' },
         { path: 'implementation.resources.setupCost', label: FIELD_LABELS.setupCost, options: COST_BAND_LABELS },
         { path: 'implementation.resources.runningCost', label: FIELD_LABELS.runningCost, options: COST_BAND_LABELS },
@@ -42,10 +37,21 @@ export const METADATA_GROUPS: { title: string; fields: MetadataField[] }[] = [
         { path: 'implementation.resources.funding', label: FIELD_LABELS.funding },
         { path: 'implementation.resources.note', label: FIELD_LABELS.note, kind: 'multiline' },
     ] },
-    { title: 'Wirkungslogik', fields: LOGIC_MODEL_STEPS.map((step) => ({
-        path: `implementation.logicModel.${step.key}`, label: `${step.label} - ${step.gloss}`, hint: step.hint, kind: 'multiline',
-    })) },
-    { title: 'Kooperation & Referenz', fields: [
+    { id: 'umsetzung', title: 'Umsetzung & Beteiligte', fields: [
+        { path: 'implementation.status', label: FIELD_LABELS.status, options: USE_CASE_STATUS_LABELS },
+        { path: 'implementation.operator', label: FIELD_LABELS.operator },
+        { path: 'implementation.operatorOrg', label: `${FIELD_LABELS.operator} (Kürzel)`, kind: 'organisation' },
+        { path: 'implementation.parties.stakeholders', label: FIELD_LABELS.stakeholders, kind: 'list' },
+        { path: 'implementation.parties.serviceProviders', label: FIELD_LABELS.serviceProviders, kind: 'list' },
+        { path: 'implementation.stack', label: FIELD_LABELS.stack, kind: 'list' },
+    ] },
+    { id: 'kontakt', title: 'Kontakt', fields: [
+        { path: 'contact.name', label: 'Name / Kontaktstelle' },
+        { path: 'contact.role', label: 'Rolle' },
+        { path: 'contact.email', label: 'E-Mail', kind: 'email' },
+        { path: 'contact.url', label: 'Kontaktseite', kind: 'url', hint: 'HTTPS-Adresse. Ein Kontakt braucht eine E-Mail oder eine Kontaktseite.' },
+    ] },
+    { id: 'kooperation', title: 'Kooperation & Referenz', fields: [
         { path: 'implementation.collaboration.wanted', label: FIELD_LABELS.collaboration, options: { true: COLLABORATION_LABELS.sought, false: COLLABORATION_LABELS.notSought } },
         { path: 'implementation.collaboration.seeking', label: 'Gesuchte Unterstützung', kind: 'multiline' },
         { path: 'implementation.reference.url', label: FIELD_LABELS.reference, kind: 'url', hint: 'HTTPS-Adresse' },

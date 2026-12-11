@@ -12,7 +12,7 @@ export default async function PublishedPage() {
     const canList = readiness === 'ready' && right === 'allowed'
 
     return (
-        <ShareTabFrame tab="published" enabled={canList}>
+        <ShareTabFrame tab="published">
             {canList ? <PublishedShares /> : <ShareListAccess tab="published" readiness={readiness} right={right} />}
         </ShareTabFrame>
     )

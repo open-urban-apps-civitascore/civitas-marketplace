@@ -40,7 +40,4 @@ export const LISTING_HIDDEN_BECAUSE: Record<Exclude<ShareRight, 'allowed'>, stri
     unknown: 'Deine Berechtigung konnte nicht geprüft werden, weil das Portal-Backend nicht antwortet. Bitte lade die Seite später neu.',
 }
 
-/** Never the e-mail address: it would be published in a public merge request. */
-export function proposerName(user: { name?: string | null } | undefined): string {
-    return user?.name?.trim() || 'unbekannt'
-}
+export { proposerName } from '@/lib/export/proposer'

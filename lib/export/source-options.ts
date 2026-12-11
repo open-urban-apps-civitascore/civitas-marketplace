@@ -21,10 +21,9 @@ export interface OpenedChoice {
     from?: { version: string; slug?: string }
 }
 
-/** Nothing when the installations could not be read: a guess would be wrong for all of them at once. */
+/** Only the exception is marked: a dataset made here is the normal case. */
 function originLabel(installed: boolean | undefined): string | undefined {
-    if (installed === undefined) return undefined
-    return installed ? 'aus dem Katalog installiert' : 'hier angelegt'
+    return installed ? 'aus dem Katalog installiert' : undefined
 }
 
 export function sourceOptions(sources: ExportSource[], drafts: ShareDraft[], listing?: ListingState, opened: OpenedChoice = {}): SourceOption[] {

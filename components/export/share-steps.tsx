@@ -5,20 +5,41 @@ import { Disclosure } from '@/components/ui/disclosure'
 import { Panel } from '@/components/ui/layout'
 import { InlineNotice } from '@/components/ui/notice'
 import { reasonWords, type Decline } from '@/lib/export/declines'
+import { proposerLine } from '@/lib/export/proposer'
 import { mergeRequestRef } from '@/lib/export/share-state'
-import { declinedStage, removalDeclinedNotice, STAGES, WAITING_FOR_TEAM, type DeclinedStage, type ShareProgress, type Stage, type StageState } from '@/lib/export/share-stages'
+import {
+    declinedStage,
+    PHASES,
+    phasesOf,
+    phaseTitle,
+    PROPOSAL_AT,
+    removalDeclinedNotice,
+    reviewStageOf,
+    STAGES,
+    WAITING_FOR_TEAM,
+    type DeclinedStage,
+    type Phase,
+    type ShareProgress,
+    type Stage,
+    type StageState,
+} from '@/lib/export/share-stages'
 import { cn } from '@/lib/utils'
 
 // One primary button at most, at the person's move now; later stages are grey text, not disabled buttons.
 // Numbered discs on a line, unlike the wizard's numbered boxes above, so the two never read as one list.
 
-function whoLine(stage: Stage, state: StageState, progress: ShareProgress, declined: DeclinedStage | undefined): string {
+/** `stage`: where the phase stands; the last phase has none, it is the goal. */
+function whoLine(stage: Stage | undefined, state: StageState, progress: ShareProgress, declined: DeclinedStage | undefined): string {
+    if (!stage) return 'Andere können den Anwendungsfall finden und nachnutzen'
+    // Between the two reviews nobody is named: „Du“ under „In Prüfung“ would read as a reviewer.
+    const idle = stage.key === 'catalog' ? 'Paket angenommen' : stage.who
     if (state === 'done') return `${stage.who} - erledigt`
     if (state === 'declined') return declined?.who ?? `${stage.who} - nicht angenommen`
-    if (state === 'blocked') return progress.turn === 'you' ? 'Du bist dran' : stage.who
+    if (state === 'blocked') return progress.turn === 'you' ? 'Du bist dran' : idle
     if (state === 'current') return stage.turn === 'you' ? 'Du bist dran' : WAITING_FOR_TEAM
-    if (state === 'waiting') return WAITING_FOR_TEAM
-    return stage.who
+    // The second wait looks like the first: it says what is read now.
+    if (state === 'waiting') return stage.key === 'listing' ? `${WAITING_FOR_TEAM} - es prüft den Katalog-Eintrag` : WAITING_FOR_TEAM
+    return idle
 }
 
 /** As the progress line in „In Arbeit“ draws them; no green, which already means "verified" and "use case" here. */
@@ -64,6 +85,7 @@ function proposalRef(url: string | undefined): string {
 }
 
 export function ShareSteps({
+    person,
     progress,
     pendingIntent,
     busy,
@@ -82,6 +104,8 @@ export function ShareSteps({
     onCheck,
     onCatalog,
 }: {
+    /** The name the proposal carries (`proposerName`). */
+    person?: string
     progress: ShareProgress
     pendingIntent?: 'bundle' | 'status' | 'catalog'
     busy: boolean
@@ -106,7 +130,7 @@ export function ShareSteps({
         if (state === 'current' && stage.key === 'propose' && !proposeBlocker) {
             return (
                 <>
-                    <span className="text-xs text-muted-foreground">Dein Name erscheint im öffentlichen Vorschlag bei GitLab.</span>
+                    <span className="text-xs text-muted-foreground">{proposerLine(person)}</span>
                     <Button variant="primary" icon={GitPullRequest} pending={pendingIntent === 'bundle'} disabled={busy} onClick={onPropose}>
                         Zur Prüfung einreichen
                     </Button>
@@ -131,17 +155,18 @@ export function ShareSteps({
         return undefined
     }
 
-    const link = (stage: Stage, state: StageState) => {
-        const url = stage.key === 'propose' || stage.key === 'review' ? bundleMrUrl : catalogMrUrl
-        // Once per merge request: where it is waited on, else where it was opened; after a "no", not here.
-        const shows =
-            (stage.key === 'propose' && state === 'done' && progress.states.review !== 'waiting' && !declinedAt(STAGES[1], progress.states.review)) ||
-            (stage.key === 'review' && state === 'waiting') ||
-            (stage.key === 'catalog' && state === 'done' && progress.states.listing !== 'waiting' && !declinedAt(STAGES[3], progress.states.listing)) ||
-            (stage.key === 'listing' && state === 'waiting')
-        if (!url || !shows) return undefined
-        return <ExternalAnchor href={url} className="text-xs">In GitLab ansehen</ExternalAnchor>
+    function declinedAt(key: 'review' | 'listing'): (DeclinedStage & { url: string }) | undefined {
+        const decline = progress.states[key] === 'declined' ? declines?.[key] : undefined
+        return decline ? { ...declinedStage(key, decline, version, suggested), url: decline.mrUrl } : undefined
     }
+
+    // Both proposals stand at „In Prüfung“, each by its name; after a "no" its link stands with the reason instead.
+    const proposal = (key: 'review' | 'listing', url: string | undefined) =>
+        url && !declinedAt(key) ? (
+            <ExternalAnchor key={key} href={url} className="text-xs">
+                {[PROPOSAL_AT[key]?.name, mergeRequestRef(url), 'ansehen'].filter(Boolean).join(' ')}
+            </ExternalAnchor>
+        ) : undefined
 
     const blocker = (stage: Stage, state: StageState) => {
         if (state === 'blocked') return progress.blockedBy
@@ -150,10 +175,10 @@ export function ShareSteps({
         return undefined
     }
 
-    function declinedAt(stage: Stage, state: StageState): (DeclinedStage & { url: string }) | undefined {
-        if (state !== 'declined' || (stage.key !== 'review' && stage.key !== 'listing')) return undefined
-        const decline = declines?.[stage.key]
-        return decline ? { ...declinedStage(stage.key, decline, version, suggested), url: decline.mrUrl } : undefined
+    const phases = phasesOf(progress.states)
+    const stageOf = (phase: Phase): Stage | undefined => {
+        const key = phase.key === 'submitted' ? 'propose' : phase.key === 'review' ? reviewStageOf(progress.states) : undefined
+        return STAGES.find((stage) => stage.key === key)
     }
 
     return (
@@ -182,19 +207,20 @@ export function ShareSteps({
                     </div>
                 )
             )}
-            {progress.states.propose !== 'done' && <p className="text-sm text-muted-foreground">Vier Schritte bis in den Katalog - den ersten machst du hier.</p>}
             <ol className="flex flex-col">
-                {STAGES.map((stage, index) => {
-                    const state = progress.states[stage.key]
-                    const next = STAGES[index + 1] ? progress.states[STAGES[index + 1].key] : undefined
-                    const reason = blocker(stage, state)
-                    const declined = declinedAt(stage, state)
-                    const button = action(stage, state)
-                    const mrLink = link(stage, state)
+                {PHASES.map((phase, index) => {
+                    const state = phases[phase.key]
+                    const next = PHASES[index + 1] ? phases[PHASES[index + 1].key] : undefined
+                    const stage = stageOf(phase)
+                    const inReview = phase.key === 'review'
+                    const reason = stage && blocker(stage, state)
+                    const declined = inReview ? (declinedAt('review') ?? declinedAt('listing')) : undefined
+                    const button = stage && action(stage, state)
+                    const mrLinks = inReview ? [proposal('review', bundleMrUrl), proposal('listing', catalogMrUrl)].filter(Boolean) : []
                     const quiet = state === 'later'
                     return (
                         <li
-                            key={stage.key}
+                            key={phase.key}
                             aria-current={state === 'current' || state === 'waiting' || state === 'blocked' || state === 'declined' ? 'step' : undefined}
                             className="flex gap-3"
                         >
@@ -205,8 +231,14 @@ export function ShareSteps({
                             </div>
                             <div className={cn('flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between', next && 'pb-5')}>
                                 <div className="min-w-0 pt-0.5">
-                                    <p className={`text-sm ${quiet ? 'text-muted-foreground' : 'font-medium text-foreground'}`}>{stage.title}</p>
+                                    <p className={`text-sm ${quiet ? 'text-muted-foreground' : 'font-medium text-foreground'}`}>{phaseTitle(phase, state === 'done')}</p>
                                     <p className="text-xs text-muted-foreground">{whoLine(stage, state, progress, declined)}</p>
+                                    {/* The entry is asked for here, so it is said here what it is for. */}
+                                    {stage?.key === 'catalog' && state === 'current' && (
+                                        <p className="mt-1.5 text-sm leading-relaxed text-foreground">
+                                            Das Paket ist angenommen. Damit andere es finden, fehlt noch der Katalog-Eintrag.
+                                        </p>
+                                    )}
                                     {declined && (
                                         <div className="mt-1.5 flex flex-col gap-1.5">
                                             <p className="break-words text-sm leading-relaxed text-foreground">
@@ -217,13 +249,13 @@ export function ShareSteps({
                                     )}
                                     {reason && (
                                         <div className="mt-1.5">
-                                            <InlineNotice tone={progress.finished || (stage.key === 'propose' && proposeWaits) ? 'neutral' : 'warn'}>{reason}</InlineNotice>
+                                            <InlineNotice tone={progress.finished || (stage?.key === 'propose' && proposeWaits) ? 'neutral' : 'warn'}>{reason}</InlineNotice>
                                         </div>
                                     )}
                                 </div>
-                                {(button || mrLink) && (
+                                {(button || mrLinks.length > 0) && (
                                     <div className="flex shrink-0 flex-wrap items-center gap-3">
-                                        {mrLink}
+                                        {mrLinks}
                                         {button}
                                     </div>
                                 )}
