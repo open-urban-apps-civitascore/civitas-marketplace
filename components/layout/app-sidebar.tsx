@@ -3,7 +3,6 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
-    FileQuestion,
     LayoutGrid,
     type LucideIcon,
     PackageCheck,
@@ -55,10 +54,6 @@ const NAV_SECTIONS: NavSection[] = [
             },
             { title: 'Assistent', href: '/assistent', icon: Sparkles },
         ],
-    },
-    {
-        title: 'Hilfe',
-        items: [{ title: 'Dokumentation', href: '/docs', icon: FileQuestion }],
     },
 ]
 

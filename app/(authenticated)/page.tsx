@@ -3,6 +3,7 @@ import { PackagePlus } from 'lucide-react'
 
 import { CatalogFreshness } from '@/components/catalog/catalog-freshness'
 import { CatalogHighlights } from '@/components/catalog/catalog-highlights'
+import { CatalogSearchForm } from '@/components/catalog/catalog-search-form'
 import { buttonClass } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/layout'
 import { NumberedSteps } from '@/components/ui/numbered-steps'
@@ -16,8 +17,8 @@ import { catalogEntryHref } from '@/lib/use-case-catalog/path'
 /**
  * The marketplace's front page, the clickdummy's (app/marketplace/page.tsx,
  * rewritten after the feedback of 2026-10-03, "zu viel Textwand"). It answers
- * four things, in this order: what you can do here (title), why (one
- * sentence), how it works (three steps), and what is in the catalogue.
+ * four things, in this order: what you can do here (title, with the search),
+ * why (one sentence), how it works (three steps), and what is in the catalogue.
  *
  * The steps are editorial type, not boxes (`NumberedSteps`, shared with
  * „So läuft Teilen ab“ on the share pages).
@@ -88,6 +89,8 @@ export default async function MarketplacePage() {
                 title="Lösungen anderer Kommunen nachnutzen"
                 lead="Sie wollen in Ihrer Kommune ein Problem lösen oder eine Idee umsetzen? Gut möglich, dass eine andere Kommune dafür schon eine Lösung auf CIVITAS/CORE gebaut hat. Die übernehmen Sie hier, statt neu zu bauen."
             />
+
+            <CatalogSearchForm />
 
             <section aria-labelledby="ablauf-heading">
                 <h2 id="ablauf-heading" className="text-xl font-semibold text-foreground">

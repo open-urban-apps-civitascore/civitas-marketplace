@@ -1,8 +1,9 @@
 'use client'
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { Check, ChevronDown, Search, X } from 'lucide-react'
+import { Check, ChevronDown, X } from 'lucide-react'
 
+import { SearchInput } from '@/components/catalog/search-input'
 import {
     activeFacetCount,
     baseEntriesForFacet,
@@ -72,16 +73,13 @@ export function CatalogFilters<T>({
 
     return (
         <div className='flex flex-wrap items-center gap-2'>
-            <label className='relative block min-w-0 flex-1 basis-64'>
-                <Search className='pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground' />
-                <input
-                    type='search'
-                    value={value.search}
-                    onChange={(event) => onChange({ ...value, search: event.target.value })}
-                    placeholder={searchPlaceholder}
-                    className='h-10 w-full rounded-lg border bg-card pl-9 pr-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50'
-                />
-            </label>
+            <SearchInput
+                value={value.search}
+                onChange={(event) => onChange({ ...value, search: event.target.value })}
+                placeholder={searchPlaceholder}
+                aria-label={searchPlaceholder}
+                className='flex-1 basis-64'
+            />
 
             {usable.map((facet) => (
                 <FacetDropdown

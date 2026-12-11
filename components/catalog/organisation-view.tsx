@@ -1,7 +1,7 @@
-import Link from 'next/link'
-import { ArrowLeft, Mail } from 'lucide-react'
+import { Mail } from 'lucide-react'
 
 import { AddonListingCard } from '@/components/catalog/addon-listing-card'
+import { BackToUseCases } from '@/components/catalog/back-to-use-cases'
 import { UseCaseCard } from '@/components/catalog/use-case-card'
 import { ExternalAnchor } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/layout'
@@ -42,10 +42,7 @@ export function OrganisationView({
 
     return (
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-8">
-            <Link href="/use-cases" className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
-                <ArrowLeft className="size-4" />
-                Zurück zu den Anwendungsfällen
-            </Link>
+            <BackToUseCases />
 
             <header className="flex items-center gap-4">
                 {/* Neutral: colour marks a kind of thing, and an organisation is none of them (design system §4.2). */}
