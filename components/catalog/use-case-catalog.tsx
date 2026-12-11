@@ -1,47 +1,50 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
+import Link from 'next/link'
+import { Sparkles } from 'lucide-react'
 
 import { CatalogFilters } from '@/components/catalog/catalog-filters'
+import { useCatalogFilters } from '@/components/catalog/use-catalog-filters'
 import { UseCaseCard } from '@/components/catalog/use-case-card'
-import { applyCatalogFilters, type CatalogFilterState, type FacetSelection } from '@/lib/catalog/facets'
+import { Button, buttonClass } from '@/components/ui/button'
+import { EmptyState } from '@/components/ui/layout'
+import { emptyResult, type EmptyResult } from '@/lib/catalog/empty-result'
+import { applyCatalogFilters, type CatalogFilterState } from '@/lib/catalog/facets'
 import { buildSearchIndex } from '@/lib/catalog/search'
 import type { CatalogSummary } from '@/lib/catalog/types'
 import { USE_CASE_FACETS, useCaseSearchText } from '@/lib/use-case-catalog/facets'
 import { catalogEntryHref } from '@/lib/use-case-catalog/path'
 
 const keyOf = (entry: CatalogSummary) => entry.id
+const FACET_IDS = USE_CASE_FACETS.map((facet) => facet.id)
 
 /**
  * The use-case catalogue as the clickdummy shows it: search and filters on
  * one bar, the result count, the cards. Filtering runs in the browser, over
  * the rows the page already has: the whole catalogue is one index file.
  *
- * `initialFacets` comes from the address (`?kategorie=umwelt-klima`), so a
- * link can open the catalogue filtered; filtering does not write it back.
+ * Search and filters live in the address (`?q=baum&kategorie=umwelt-klima`).
  */
 export function UseCaseCatalog({
     entries,
     installedIds,
-    initialSearch = '',
-    initialFacets = {},
+    assistant = false,
 }: {
     entries: CatalogSummary[]
     /** Catalogue ids already installed in this instance. */
     installedIds: string[]
-    initialSearch?: string
-    initialFacets?: FacetSelection
+    /** Whether this instance has the assistant, to offer it when a search finds nothing. */
+    assistant?: boolean
 }) {
-    const [filters, setFilters] = useState<CatalogFilterState>({ search: initialSearch, facets: initialFacets })
+    const [filters, setFilters] = useCatalogFilters(FACET_IDS)
     const installed = useMemo(() => new Set(installedIds), [installedIds])
 
     // Built once per list, not per keystroke: typing then costs one substring
     // check per word per entry instead of a walk over nested objects.
     const index = useMemo(() => buildSearchIndex(entries, keyOf, useCaseSearchText), [entries])
-    const shown = useMemo(
-        () => applyCatalogFilters({ entries, facets: USE_CASE_FACETS, state: filters, index, keyOf }),
-        [entries, filters, index],
-    )
+    const list = useMemo(() => ({ entries, facets: USE_CASE_FACETS, state: filters, index, keyOf }), [entries, filters, index])
+    const shown = useMemo(() => applyCatalogFilters(list), [list])
 
     return (
         <div className="flex flex-col gap-6">
@@ -65,13 +68,32 @@ export function UseCaseCatalog({
                         <UseCaseCard key={entry.id} entry={entry} href={catalogEntryHref(entry.id)} installed={installed.has(entry.id)} />
                     ))}
                 </div>
+            ) : entries.length > 0 ? (
+                <NothingFound result={emptyResult(list)} assistant={assistant && filters.search.trim() !== ''} onReset={setFilters} />
             ) : (
-                <div className="rounded-lg border border-dashed bg-card p-12 text-center text-sm text-muted-foreground">
-                    {entries.length === 0
-                        ? 'Der Katalog enthält noch keine Anwendungsfälle.'
-                        : 'Keine Anwendungsfälle für die aktuelle Suche gefunden.'}
-                </div>
+                <EmptyState>Der Katalog enthält noch keine Anwendungsfälle.</EmptyState>
             )}
         </div>
+    )
+}
+
+function NothingFound({ result, assistant, onReset }: { result: EmptyResult; assistant: boolean; onReset: (next: CatalogFilterState) => void }) {
+    return (
+        <EmptyState
+            action={
+                <div className="flex flex-wrap justify-center gap-2">
+                    <Button onClick={() => onReset(result.reset.state)}>{result.reset.label}</Button>
+                    {assistant && (
+                        <Link href="/assistent" className={buttonClass('secondary')}>
+                            <Sparkles aria-hidden className="size-4" />
+                            Assistent fragen
+                        </Link>
+                    )}
+                </div>
+            }
+        >
+            <span className="mb-1 block break-words text-base font-medium text-foreground">{result.title}</span>
+            {result.hint}
+        </EmptyState>
     )
 }
