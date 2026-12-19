@@ -1,10 +1,17 @@
 {
-  "layerName": "baeume",
   "title": "Kiez-Bäume",
-  "description": "Straßenbäume des Kiezes aus dem Baumkataster.",
   "keywords": ["baum", "stadtgruen"],
-  "sinkRef": "Kiez-Bäume-Tabelle",
-  "attribute": ["baumId", "gattung", "artDeutsch", "pflanzjahr", "kronendurchmesserM", "stammumfangCm", "standort", "position"],
+  "sinkRef": "kiez-baeume-tabelle",
+  "attribute": [
+    "baumId",
+    "gattung",
+    "artDeutsch",
+    "pflanzjahr",
+    "kronendurchmesserM",
+    "stammumfangCm",
+    "standort",
+    "position"
+  ],
   "geometryColumnRef": "position",
   "defaultStyleRef": "baeume-gruen",
   "alternativeStyleRefs": ["baeume-orange"],

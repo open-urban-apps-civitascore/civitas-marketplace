@@ -1,4 +1,5 @@
 {
+  "formatVersion": 4,
   "id": "urn:openurbanapps:usecase:verkehrszaehlung",
   "type": "usecase",
   "displayName": "Verkehrszählung",
@@ -6,60 +7,61 @@
   "version": "1.7.0",
   "maintainer": "Open Urban Apps",
   "license": "EUPL-1.2",
-  "keywords": [
-    "verkehr",
-    "mobilitaet",
-    "zaehlstellen"
+  "keywords": ["verkehr", "mobilitaet", "zaehlstellen"],
+  "domain": "mobility",
+  "dataSets": [
+    {
+      "key": "verkehrszaehlung",
+      "name": "Verkehrszählung",
+      "description": "Zählstellen-Rohformat, normalisiertes Zielformat, MQTT-Quelle, Mapping, Pipeline und PostGIS-Senke."
+    }
   ],
-  "members": {
-    "dataSets": [
-      {
-        "key": "verkehrszaehlung",
-        "name": "Verkehrszählung",
-        "description": "Zählstellen-Rohformat, normalisiertes Zielformat, MQTT-Quelle, Mapping, Pipeline und PostGIS-Senke."
-      }
-    ],
-    "dataStructures": [
-      { "file": "verkehrszaehlung.datastructure.json" },
-      { "file": "verkehrsmessung.datastructure.json" }
-    ],
-    "dataSources": [
-      {
-        "file": "zaehlstellen-feed.datasource.json",
-        "parameters": [
-          {
-            "field": "urls",
-            "label": "MQTT-Broker-URLs",
-            "description": "Broker-Adresse(n) der Ziel-Instanz; Standard ist der Plattform-Broker."
-          }
-        ]
-      }
-    ],
-    "mappings": [
-      { "file": "zaehlung-zu-messung.mapping.json", "dataSet": "verkehrszaehlung" }
-    ],
-    "dataSinks": [
-      {
-        "file": "verkehrsmessung-tabelle.datasink.json",
-        "dataSet": "verkehrszaehlung",
-        "parameters": [
-          {
-            "field": "tableName",
-            "label": "PostGIS-Tabellenname",
-            "description": "Name der Zieltabelle in der PostGIS-Datenbank der Instanz."
-          }
-        ]
-      }
-    ],
-    "pipelines": [
-      { "file": "zaehlung-zu-messung.pipeline.json", "dataSet": "verkehrszaehlung" }
-    ],
-    "simulations": [
-      { "file": "zaehlstellen.simulation.json" }
-    ],
-    "dashboards": [
-      { "file": "verkehrsmessung.dashboard.json", "dataSet": "verkehrszaehlung" }
-    ]
-  },
+  "members": [
+    { "kind": "datastructure", "key": "verkehrszaehlung" },
+    { "kind": "datastructure", "key": "verkehrsmessung" },
+    {
+      "kind": "datasource",
+      "key": "zaehlstellen-feed",
+      "name": "Zählstellen-Feed",
+      "description": "Empfängt die Zählungen der Sensoren über den Plattform-Broker (MQTT).",
+      "parameters": [
+        {
+          "field": "urls",
+          "label": "MQTT-Broker-URLs",
+          "description": "Broker-Adresse(n) der Ziel-Instanz; Standard ist der Plattform-Broker."
+        }
+      ]
+    },
+    {
+      "kind": "mapping",
+      "key": "zaehlung-zu-messung",
+      "name": "Zählung → Verkehrsmessung",
+      "description": "Übersetzt das Geräteformat der Zählstellen in das normalisierte Zielformat: Feldnamen werden sprechend, Zahlen bekommen echte Typen, der ISO-Zeitstempel wird unverändert durchgereicht.",
+      "dataSet": "verkehrszaehlung"
+    },
+    {
+      "kind": "datasink",
+      "key": "verkehrsmessung-tabelle",
+      "name": "Verkehrsmessung-Tabelle",
+      "description": "Schreibt die normalisierten Messungen in eine PostGIS-Tabelle der Instanz.",
+      "dataSet": "verkehrszaehlung",
+      "parameters": [
+        {
+          "field": "tableName",
+          "label": "PostGIS-Tabellenname",
+          "description": "Name der Zieltabelle in der PostGIS-Datenbank der Instanz."
+        }
+      ]
+    },
+    {
+      "kind": "pipeline",
+      "key": "zaehlung-zu-messung",
+      "name": "Zählung zu Messung",
+      "description": "Liest den Zählstellen-Feed, übersetzt ihn mit dem Mapping ins normalisierte Zielformat und schreibt in die PostGIS-Tabelle.",
+      "dataSet": "verkehrszaehlung"
+    },
+    { "kind": "simulation", "key": "zaehlstellen" },
+    { "kind": "dashboard", "key": "verkehrsmessung", "dataSet": "verkehrszaehlung" }
+  ],
   "dependencies": []
 }

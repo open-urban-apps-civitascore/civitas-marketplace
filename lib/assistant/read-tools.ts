@@ -1,5 +1,5 @@
 import { resolveCatalogEntry } from '@/lib/catalog/source'
-import { isDataStructureEntry, type CatalogEntry } from '@/lib/catalog/types'
+import { fedSource, isDataStructureEntry, type CatalogEntry } from '@/lib/catalog/types'
 import { fetchDatasetOverview } from '@/lib/datapool-of-dataset'
 import { fetchDatapools } from '@/lib/datapools'
 import { installedDataSet } from '@/lib/installation-dataset'
@@ -64,39 +64,39 @@ function describeEntry(entry: CatalogEntry): string {
     if (bundle.dataSources.length) {
         lines.push(
             'Datenquellen:',
-            ...bundle.dataSources.map(({ document }) => {
+            ...bundle.dataSources.map(({ name, document }) => {
                 const where = Array.isArray(document.topics)
                     ? `Topics ${document.topics.join(', ')}`
                     : typeof document.table === 'string'
                       ? `Tabelle ${document.table}`
                       : ''
-                return `  - „${String(document.title)}“: ${String(document.connectionType)} ${where}`
+                return `  - „${name}“: ${String(document.connectionType)} ${where}`
             }),
         )
     }
     if (bundle.mappings.length) {
         lines.push(
             'Mappings:',
-            ...bundle.mappings.map((mapping) => `  - „${mapping.name}“: ${compact(isRecord(mapping.document) ? mapping.document.fields : undefined)}`),
+            ...bundle.mappings.map((mapping) => `  - „${mapping.name}“: ${compact(mapping.document.fields)}`),
         )
     }
     if (bundle.dataSinks.length) {
         lines.push(
             'Datensenken:',
-            ...bundle.dataSinks.map(({ document }) => `  - „${String(document.title)}“: ${String(document.connectionType)}${typeof document.tableName === 'string' ? `, Tabelle ${document.tableName}` : ''}`),
+            ...bundle.dataSinks.map(({ name, document }) => `  - „${name}“: ${String(document.connectionType)}${typeof document.tableName === 'string' ? `, Tabelle ${document.tableName}` : ''}`),
         )
     }
     if (bundle.pipelines.length) lines.push(`Pipelines: ${bundle.pipelines.map((pipeline) => `„${pipeline.name}“`).join(', ')}`)
     for (const simulation of bundle.simulations) {
         const streams = 'streams' in simulation && Array.isArray(simulation.streams) ? simulation.streams : []
         lines.push(
-            `Demodaten für „${simulation.sourceRef}“: ${streams.length} Strom/Ströme${'intervalSeconds' in simulation ? `, alle ${String(simulation.intervalSeconds)} s` : ''}`,
+            `Demodaten für „${fedSource(bundle, simulation)?.name ?? simulation.sourceRef}“: ${streams.length} Strom/Ströme${'intervalSeconds' in simulation ? `, alle ${String(simulation.intervalSeconds)} s` : ''}`,
             ...(streams[0] ? [`  Beispiel-Strom „${streams[0].name}“: ${compact(streams[0].fields)}`] : []),
         )
     }
     if (bundle.dashboards?.length) lines.push(`Dashboards: ${bundle.dashboards.length}`)
     if (bundle.apis?.length) lines.push(`APIs: ${bundle.apis.map((api) => String(api.document.slug)).join(', ')}`)
-    if (bundle.layers?.length) lines.push(`Kartenebenen: ${bundle.layers.map((layer) => String(layer.document.layerName)).join(', ')}`)
+    if (bundle.layers?.length) lines.push(`Kartenebenen: ${bundle.layers.map((layer) => layer.name).join(', ')}`)
     return lines.join('\n')
 }
 

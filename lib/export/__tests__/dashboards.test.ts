@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { membersOf } from '@/lib/catalog/package-manifest'
 import {
     checkSharedDashboard,
     collectSharedDashboards,
@@ -233,8 +234,8 @@ describe('the package with a dashboard', () => {
 
     it('carries the dashboard as a member, its database without address, and says what it removed', () => {
         const pkg = transformSnapshot(snapshot, options)
-        expect(pkg.manifest.members.dashboards).toEqual([
-            { file: 'testdashboard-1.dashboard.json', dataSet: 'luftqualitaet' },
+        expect(membersOf(pkg.manifest, 'dashboard')).toEqual([
+            { kind: 'dashboard', key: 'testdashboard-1', dataSet: 'luftqualitaet' },
         ])
         const member = JSON.parse(pkg.files['core-ir/testdashboard-1.dashboard.json']) as SupersetDashboardDocument
         expect(member.files[pathOf(member, 'databases/')].sqlalchemy_uri).toBe('trino://')
@@ -245,7 +246,7 @@ describe('the package with a dashboard', () => {
         })
     })
 
-    it('keeps the manifest list empty without dashboards', () => {
-        expect(transformSnapshot(snapshot, { ...options, dashboards: [] }).manifest.members.dashboards).toEqual([])
+    it('has no such member without dashboards', () => {
+        expect(membersOf(transformSnapshot(snapshot, { ...options, dashboards: [] }).manifest, 'dashboard')).toEqual([])
     })
 })

@@ -1,5 +1,5 @@
 {
-  "sourceRef": "Jungbaumkataster-DB",
+  "sourceRef": "jungbaumkataster-db",
   "transport": "sql",
   "label": "Baumkataster",
   "messageClass": "#/$defs/JungbaumZeile",
@@ -19,64 +19,25 @@
   "cadence": "fillToLimit",
   "maxRows": 25,
   "fields": {
-    "baum_id": {
-      "kind": "sequence",
-      "prefix": "KB-",
-      "padTo": 3
-    },
-    "sensor_id": {
-      "kind": "sequence",
-      "prefix": "BF-",
-      "padTo": 3
-    },
+    "baum_id": { "kind": "sequence", "prefix": "KB-", "padTo": 3 },
+    "sensor_id": { "kind": "sequence", "prefix": "BF-", "padTo": 3 },
     "gattung": {
       "kind": "enum",
-      "values": [
-        "Tilia",
-        "Acer",
-        "Carpinus",
-        "Quercus",
-        "Sorbus"
-      ]
+      "values": ["Tilia", "Acer", "Carpinus", "Quercus", "Sorbus"]
     },
     "art_deutsch": {
       "kind": "enum",
-      "values": [
-        "Winterlinde",
-        "Spitzahorn",
-        "Hainbuche",
-        "Stieleiche",
-        "Eberesche"
-      ]
+      "values": ["Winterlinde", "Spitzahorn", "Hainbuche", "Stieleiche", "Eberesche"]
     },
     "pflanzjahr": {
       "kind": "enum",
-      "values": [
-        2022,
-        2023,
-        2024,
-        2025
-      ]
+      "values": [2022, 2023, 2024, 2025]
     },
     "standort": {
       "kind": "enum",
-      "values": [
-        "Wolbecker Straße",
-        "Hansaring",
-        "Bremer Platz",
-        "Gartenstraße",
-        "Hafenweg"
-      ]
+      "values": ["Wolbecker Straße", "Hansaring", "Bremer Platz", "Gartenstraße", "Hafenweg"]
     },
-    "lon": {
-      "kind": "jitter",
-      "center": 7.6345,
-      "spread": 0.0045
-    },
-    "lat": {
-      "kind": "jitter",
-      "center": 51.9566,
-      "spread": 0.003
-    }
+    "lon": { "kind": "jitter", "center": 7.6345, "spread": 0.0045 },
+    "lat": { "kind": "jitter", "center": 51.9566, "spread": 0.003 }
   }
 }

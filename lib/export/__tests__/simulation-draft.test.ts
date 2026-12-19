@@ -3,6 +3,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { assembleCatalogEntry } from '@/lib/catalog/assemble'
+import { fileOf, membersOf } from '@/lib/catalog/package-manifest'
 import type { GeneratorSpec } from '@/lib/catalog/types'
 import type { InstanceSnapshot } from '@/lib/export/portal-reader'
 import { draftSimulation } from '@/lib/export/simulation-draft'
@@ -68,9 +69,9 @@ function assemble(pkg: ExportedPackage) {
 }
 
 function simulationOf(pkg: ExportedPackage): Record<string, unknown> {
-    const file = pkg.manifest.members.simulations?.[0]?.file
-    if (!file) throw new Error(`no simulation drafted: ${pkg.warnings.join('; ')}`)
-    return JSON.parse(pkg.files[`core-ir/${file}`]) as Record<string, unknown>
+    const [member] = membersOf(pkg.manifest, 'simulation')
+    if (!member) throw new Error(`no simulation drafted: ${pkg.warnings.join('; ')}`)
+    return JSON.parse(pkg.files[`core-ir/${fileOf(member)}`]) as Record<string, unknown>
 }
 
 type Stream = { name: string; label: string; fields: Record<string, GeneratorSpec> }
@@ -81,10 +82,10 @@ describe('a drafted MQTT simulation', () => {
     const streams = simulation.streams as Stream[]
 
     it('feeds the source, its message class and its subscription', () => {
-        expect(simulation.sourceRef).toBe('Zählstellen-Feed')
+        expect(simulation.sourceRef).toBe('zaehlstellen-feed')
         expect(simulation.messageClass).toBe('#/$defs/Messung')
         expect(simulation.topicBase).toBe('openurbanapps/verkehrszaehlung')
-        expect(pkg.manifest.members.simulations).toEqual([{ file: 'zaehlstellen-feed.simulation.json' }])
+        expect(membersOf(pkg.manifest, 'simulation')).toEqual([{ kind: 'simulation', key: 'zaehlstellen-feed' }])
     })
 
     it('runs several stations, each with its own identity', () => {
@@ -207,6 +208,7 @@ describe('a drafted SQL simulation', () => {
 describe('bounds', () => {
     it('keeps declared bounds on every stream', () => {
         const draft = draftSimulation({
+            sourceId: 'src',
             title: 'Parkhaus-Feed',
             transport: 'mqtt',
             subscription: 'parken/+',
@@ -240,7 +242,7 @@ describe('sources no draft fits', () => {
         ],
         ['a structure without fields', { transport: 'mqtt' as const, subscription: 'a/b' }, { type: 'object' }, 'keine Nachricht mit Feldern'],
     ])('says why for %s', (_, source, model, reason) => {
-        const draft = draftSimulation({ title: 'Quelle', ...source, model })
+        const draft = draftSimulation({ sourceId: 'src', title: 'Quelle', ...source, model })
         expect('note' in draft ? draft.note : '').toContain(reason)
     })
 })

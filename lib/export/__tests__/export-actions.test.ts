@@ -43,7 +43,7 @@ describe('export action schema boundary', () => {
             sources: [{ id: 'source', name: 'Kataster', connectorType: 'SQL', configuration: {} }] })
         const result = await exportAction(null, form({}))
         expect(result.status).toBe('invalid')
-        expect(result.preview?.errors).toContain('usecase entry needs at least one dataStructures member')
+        expect(result.preview?.errors).toEqual(['manifest.json: members: a use case needs at least one datastructure member'])
         expect(result.preview?.warnings.some((warning) => warning.includes('die Quelle nennt keine Struktur'))).toBe(true)
     })
     it('returns only artifact names in the selection inventory', async () => {

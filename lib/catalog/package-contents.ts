@@ -1,5 +1,5 @@
 import { resolveCatalogEntry } from '@/lib/catalog/source'
-import { isDataStructureEntry, isSqlSimulation, type CatalogSummary, type UseCaseEntry } from '@/lib/catalog/types'
+import { fedSource, isDataStructureEntry, isSqlSimulation, type CatalogSummary, type UseCaseEntry } from '@/lib/catalog/types'
 import { ARTIFACT_KINDS } from '@/lib/ui/artifact-kinds'
 
 /**
@@ -48,16 +48,17 @@ const text = (value: unknown): string | undefined => (typeof value === 'string' 
 /** The summary of an assembled package. Pure, so it can be tested without a network. */
 export function summarisePackage(entry: UseCaseEntry): PackageContents {
     const { bundle } = entry
+    const namesOf = (members: { name: string }[] | undefined) => (members ?? []).map((member) => member.name)
     const named: { type: PartType; names: string[] }[] = [
-        { type: 'dataset', names: bundle.dataSets.map((dataSet) => dataSet.name) },
-        { type: 'source', names: bundle.dataSources.map((source) => text(source.document.title) ?? 'Datenquelle') },
-        { type: 'mapping', names: bundle.mappings.map((mapping) => mapping.name) },
-        { type: 'structure', names: bundle.dataStructures.map((structure) => structure.name) },
-        { type: 'pipeline', names: bundle.pipelines.map((pipeline) => pipeline.name) },
-        { type: 'sink', names: bundle.dataSinks.map((sink) => text(sink.document.title) ?? 'Datensenke') },
-        { type: 'api', names: (bundle.apis ?? []).map((api) => text(api.document.name) ?? 'API') },
-        { type: 'layer', names: (bundle.layers ?? []).map((layer) => text(layer.document.title) ?? text(layer.document.layerName) ?? 'Kartenebene') },
-        { type: 'style', names: (bundle.styles ?? []).map((style) => text(style.document.name) ?? 'Stil') },
+        { type: 'dataset', names: namesOf(bundle.dataSets) },
+        { type: 'source', names: namesOf(bundle.dataSources) },
+        { type: 'mapping', names: namesOf(bundle.mappings) },
+        { type: 'structure', names: namesOf(bundle.dataStructures) },
+        { type: 'pipeline', names: namesOf(bundle.pipelines) },
+        { type: 'sink', names: namesOf(bundle.dataSinks) },
+        { type: 'api', names: namesOf(bundle.apis) },
+        { type: 'layer', names: (bundle.layers ?? []).map((layer) => text(layer.document.title) ?? layer.name) },
+        { type: 'style', names: namesOf(bundle.styles) },
         { type: 'dashboard', names: (bundle.dashboards ?? []).map((dashboard) => dashboardTitle(dashboard.content)) },
     ]
     const kindOf = (type: PartType) => (type === 'dashboard' ? DASHBOARD : type === 'dataset' ? DATASET : ARTIFACT_KINDS[type])
@@ -72,13 +73,13 @@ export function summarisePackage(entry: UseCaseEntry): PackageContents {
     return {
         parts,
         apis: (bundle.apis ?? []).map((api) => ({
-            name: text(api.document.name) ?? 'API',
+            name: api.name,
             standard: text(api.document.standard) ?? 'CUSTOM',
-            description: text(api.document.description),
+            description: text(api.description),
         })),
         demoStreams: bundle.simulations.flatMap((simulation) =>
             isSqlSimulation(simulation)
-                ? [simulation.label ?? simulation.sourceRef]
+                ? [simulation.label ?? fedSource(bundle, simulation)?.name ?? simulation.sourceRef]
                 : simulation.streams.map((stream) => stream.label ?? stream.name),
         ),
     }

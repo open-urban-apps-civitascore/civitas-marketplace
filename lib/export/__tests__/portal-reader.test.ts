@@ -295,7 +295,8 @@ describe('readUseCase', () => {
         expect(pkg.warnings.filter((w) => w.includes('nicht Teil des Pakets'))).toEqual([])
         const beobachtung = pkg.identities.find((i) => i.from === logicalUrn(structure('bodenfeuchtebeobachtung')))
         const sink = JSON.parse(pkg.files['core-ir/sensordaten-speicher-messwerte.datasink.json']) as Record<string, unknown>
-        expect(sink.element).toBe(beobachtung?.to)
+        const element = JSON.parse(pkg.files[`core-ir/${String(sink.element)}.datastructure.json`]) as Record<string, unknown>
+        expect(element.$id).toBe(beobachtung?.to)
     })
 
     it('turns a 405 on one version read during the search into a warning', async () => {

@@ -1,40 +1,40 @@
 /**
- * The package repositories' validator. Not a verbatim copy of any one repo: it is
- * commune-musterbach-kiez-baumkataster/ci/validate-bundle.py as of 2026-09-08 (plus the `dashboards`
- * member kind), with the $defs and FROST rules of commune-musterbach-jungbaum-bewaesserung/ci/validate-bundle.py
- * as of 2026-10-04 (d2d4381) added, verbatim but for one more comment on the $defs rule, and its
- * simulation label and cadence checks, now that an export can carry demo data. It travels with every exported package so the receiving repository's CI and a
- * contributor's local check apply the same rules the export pre-checked with (lib/export/package-check.ts
- * mirrors the essential ones). Update both when a package repo's validator changes.
+ * The package repositories' validator. It travels with every exported package, so the receiving
+ * repository's CI and a contributor's local check apply the rules the export pre-checked with.
  *
- * Extended 2026-10-11 by the geo members (apis, styles, layers), ahead of the package repos: the
- * package repos receive this version with the next export.
+ * It mirrors three files, and has to change with them: the manifest schema
+ * (lib/catalog/package-manifest), the assembly of an install (lib/catalog/assemble) and what a
+ * platform refuses on top (lib/export/package-check). Python with the standard library only,
+ * because a package repository has nothing else. lib/export/__tests__/validator-roundtrip.test.ts
+ * runs both checks on the same packages.
+ *
+ * No `${` and no backtick in the script: it is a template literal here.
  */
 export const VALIDATE_BUNDLE_SCRIPT = String.raw`#!/usr/bin/env python3
-"""CORE-IR package validator (catalogue format v2).
+"""CORE-IR package validator (catalogue format v4).
 
-The package document is core-ir/manifest.json: catalogue manifest plus the
-member file list (raw URLs cannot list directories, so the manifest is the only
-way a package can say what it consists of). This validator checks that the
-package hangs together:
+The package document is core-ir/manifest.json: what the package is, which
+datasets it declares and which members it consists of. This validator checks
+that the package hangs together, the way an install will read it:
 
-  - manifest.json present, well-formed, all required fields
-  - every listed member file exists; no unlisted JSON strays in core-ir/
-  - per-kind invariants (structure $id/title, connector id/title/connectionType,
-    mapping mappingUrn/document, pipeline name/model)
+  - the manifest: all required fields, known kinds of member, keys that are
+    unique per kind, and for every member that lives in a dataset a declared one
+  - the files: a member's content is core-ir/<key>.<kind>.json. Every member has
+    its file, and no other JSON file lies in core-ir/
+  - the content: no name, description or identity in the file (the manifest says
+    them, or they are derived), except for a data structure, which states its
+    own $id and title
+  - references are keys of members of the same package: element, source and
+    target name a datastructure; sourceRef, mappingRef and sinkRef a sibling. A
+    member of one dataset never names a member of another
   - a structure's $defs members do not refer to each other: the install gives
     every member its own $id, after which such a reference no longer resolves
-  - references resolve WITHIN the package: mapping source/target -> bundled
-    structure $ids; pipeline sourceRef/sinkRef/mappingRef -> member titles/names
-    (or pass through as explicit URNs)
   - FROST sinks name their port; a dataset does not release without one. A
-    FROST sink fed by a mapping names that mapping's target as its element, as
-    the portal's pipeline editor does; the release needs it for the match keys
-  - datastructure entries: exactly one structure member, id == its $id
-  - geo members: api slug/standard rules, style name/sldContent, layer
-    layerName/sinkRef; layer sinkRef -> datasink title, style refs -> style
-    names; a layer needs an OWS api, an OWS api a postgis sink, an STA api a
-    frost sink (the checks a release would fail on)
+    FROST sink fed by a mapping names that mapping's target as its element; the
+    release needs it for the match keys
+  - demo data (simulation) fits the structure and the address of its source
+  - geo members, per dataset: an OWS api needs a postgis sink, an STA api a
+    frost sink, and layers an OWS api (the checks a release would fail on)
 """
 import json
 import os
@@ -42,11 +42,48 @@ import re
 import sys
 
 CORE = "core-ir"
-MEMBER_KINDS = ("dataStructures", "dataSources", "mappings", "dataSinks", "pipelines", "simulations", "dashboards", "apis", "styles", "layers")
-API_SLUG = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$")
+MANIFEST = f"{CORE}/manifest.json"
+FORMAT_VERSION = 4
+SLUG = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?")
+USE_CASE_ID = re.compile(r"urn:[a-z0-9]{2,40}:usecase:[a-z0-9-]+")
+DOMAIN = re.compile(r"[a-z0-9]{1,40}")
+DATASET_KEY_MAX = 32
+MEMBER_KEY_MAX = 64
+LABEL_MAX = 80
+
+# What a member states in the manifest besides its kind and key: required, optional.
+MEMBER_FIELDS = {
+    "datastructure": ((), ()),
+    "datasource": (("name",), ("description", "parameters")),
+    "simulation": ((), ()),
+    "mapping": (("name", "dataSet"), ("description",)),
+    "datasink": (("name", "dataSet"), ("description", "parameters")),
+    "pipeline": (("name", "dataSet"), ("description",)),
+    "api": (("name", "dataSet"), ("description",)),
+    "style": (("name", "dataSet"), ()),
+    "layer": (("name", "dataSet"), ("description",)),
+    "dashboard": (("dataSet",), ()),
+}
+# What a member file must not state, because the manifest does or it is derived.
+FIELDS_OF_THE_MANIFEST = {
+    "datasource": ("id", "title", "description"),
+    "datasink": ("id", "title", "description"),
+    "mapping": ("id", "mappingUrn", "name", "title", "description"),
+    "pipeline": ("id", "name", "title", "description"),
+    "api": ("name", "description"),
+    "style": ("name",),
+    "layer": ("layerName", "name", "description"),
+}
+NODE_REFERENCES = (
+    ("sourceRef", "datasource"),
+    ("lookupSourceRef", "datasource"),
+    ("mappingRef", "mapping"),
+    ("sinkRef", "datasink"),
+)
 RESERVED_API_SLUGS = ("apis", "usable-datasources", "api", "v1", "admin")
 API_STANDARDS = ("OWS", "STA", "CUSTOM")
-LAYER_NAME = re.compile(r"^[A-Za-z_-][A-Za-z0-9_-]*$")
+LAYER_NAME = re.compile(r"[A-Za-z_-][A-Za-z0-9_-]*")
+STYLE_NAME = re.compile(r"[A-Za-z0-9_-]+")
 GENERATOR_KINDS = {
     "constant": (),
     "now": (),
@@ -66,23 +103,207 @@ FROST_PORT_STRUCTURES = {
     "Observations": "urn:core:platform:civitas:datastructure:frost:Observations:4sntm03fzg",
     "ThingTree": "urn:core:platform:civitas:datastructure:frost:ThingTree:r32e0hmgn1",
 }
-# A FROST sink's document: the connector envelope plus the only two settings
-# the platform accepts.
-FROST_SINK_KEYS = {"$schema", "id", "title", "description", "connectionType", "port", "element"}
+# A FROST sink's content: the only two settings the platform accepts, and what
+# says that it is one.
+FROST_SINK_FIELDS = {"$schema", "connectionType", "port", "element"}
+
 errors = []
 
 
-def fail(msg):
-    errors.append(msg)
+def fail(message):
+    errors.append(message)
 
 
-def load_json(path):
+def finish(checked=0):
+    if errors:
+        print("Package validation FAILED:")
+        for error in errors:
+            print("  -", error)
+        sys.exit(1)
+    print(f"Package OK — {MANIFEST} + {checked} member file(s)")
+    sys.exit(0)
+
+
+def is_text(value):
+    return isinstance(value, str) and value.strip() != ""
+
+
+def as_list(value):
+    return value if isinstance(value, list) else []
+
+
+def load_object(path):
+    """The JSON object in a file, or None after reporting why there is none."""
     try:
         with open(path, encoding="utf-8") as handle:
-            return json.load(handle)
-    except json.JSONDecodeError as exc:
-        fail(f"{path}: invalid JSON ({exc})")
+            value = json.load(handle)
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        fail(f"{path}: invalid JSON ({error})")
         return None
+    if not isinstance(value, dict):
+        fail(f"{path}: not a JSON object")
+        return None
+    return value
+
+
+# --- The manifest -----------------------------------------------------------
+
+
+def check_fields(item, required, optional, where):
+    for field in required:
+        if not is_text(item.get(field)):
+            fail(f"{where}.{field}: must be text")
+    for field in optional:
+        if field in item and field != "parameters" and not isinstance(item[field], str):
+            fail(f"{where}.{field}: must be text")
+    for field in sorted(set(item) - set(required) - set(optional)):
+        fail(f"{where}: unknown field '{field}'")
+
+
+def check_key(item, longest, kind, taken, where):
+    key = item.get("key")
+    if not isinstance(key, str) or len(key) > longest or not SLUG.fullmatch(key):
+        fail(f"{where}.key: must be lowercase letters and digits with inner hyphens, at most {longest} characters")
+        return
+    # Two keys that differ in their hyphens only would derive one identity.
+    other = taken.setdefault((kind, key.replace("-", "")), item)
+    if other is not item:
+        same = other["key"] == key
+        fail(f"{where}.key: " + (f"'{key}' is used twice for {kind}" if same else f"'{key}' and '{other['key']}' differ only in hyphens"))
+
+
+def check_parameters(parameters, where):
+    if not isinstance(parameters, list):
+        fail(f"{where}: must be a list")
+    for index, parameter in enumerate(as_list(parameters)):
+        if isinstance(parameter, dict):
+            check_fields(parameter, ("field", "label"), ("description",), f"{where}[{index}]")
+        else:
+            fail(f"{where}[{index}]: must be an object")
+
+
+def check_manifest(manifest):
+    # First and alone: a manifest in another format would fail every other rule as well.
+    if manifest.get("formatVersion") != FORMAT_VERSION:
+        found = f"has formatVersion {json.dumps(manifest['formatVersion'])}" if "formatVersion" in manifest else "has no formatVersion"
+        fail(f"manifest.json: the package {found}, but this validator reads packages of format {FORMAT_VERSION} only")
+        return
+
+    for field in ("id", "displayName", "description", "version", "maintainer", "license"):
+        if not is_text(manifest.get(field)):
+            fail(f"manifest.json: {field}: must be text")
+    for field in ("keywords", "members", "dependencies"):
+        if not isinstance(manifest.get(field), list):
+            fail(f"manifest.json: {field}: must be a list")
+    if not all(isinstance(keyword, str) for keyword in as_list(manifest.get("keywords"))):
+        fail("manifest.json: keywords: must be text")
+
+    entry_type = manifest.get("type")
+    if entry_type not in ("usecase", "datastructure"):
+        fail("manifest.json: type: must be 'usecase' or 'datastructure'")
+    if entry_type == "usecase":
+        if is_text(manifest.get("id")) and not USE_CASE_ID.fullmatch(manifest["id"]):
+            fail("manifest.json: id: must be urn:<publisher>:usecase:<name>")
+        if not isinstance(manifest.get("domain"), str) or not DOMAIN.fullmatch(manifest["domain"]):
+            fail("manifest.json: domain: must be one lower-case word")
+        if not isinstance(manifest.get("dataSets"), list):
+            fail("manifest.json: dataSets: must be a list")
+
+    taken = {}
+    declared = set()
+    for index, data_set in enumerate(as_list(manifest.get("dataSets")) if entry_type == "usecase" else []):
+        where = f"manifest.json: dataSets[{index}]"
+        if not isinstance(data_set, dict):
+            fail(f"{where}: must be an object")
+            continue
+        check_key(data_set, DATASET_KEY_MAX, "dataset", taken, where)
+        check_fields(data_set, ("name",), ("key", "description"), where)
+        if isinstance(data_set.get("key"), str):
+            declared.add(data_set["key"])
+
+    kinds = []
+    for index, member in enumerate(as_list(manifest.get("members"))):
+        where = f"manifest.json: members[{index}]"
+        if not isinstance(member, dict):
+            fail(f"{where}: must be an object")
+            continue
+        kind = member.get("kind")
+        if not isinstance(kind, str) or kind not in MEMBER_FIELDS:
+            fail(f"{where}.kind: must be a known kind of member")
+            continue
+        kinds.append(kind)
+        required, optional = MEMBER_FIELDS[kind]
+        check_key(member, MEMBER_KEY_MAX, kind, taken, where)
+        check_fields(member, required, ("kind", "key") + optional, where)
+        if "parameters" in member and "parameters" in optional:
+            check_parameters(member["parameters"], f"{where}.parameters")
+        # Also when the package has only one dataset: a member that lives in one names it.
+        if "dataSet" in required and is_text(member.get("dataSet")) and member["dataSet"] not in declared:
+            fail(f"{where}.dataSet: '{member['dataSet']}' is not declared in dataSets")
+
+    if entry_type == "usecase" and "datastructure" not in kinds:
+        fail("manifest.json: members: a use case needs at least one datastructure member")
+    if entry_type == "datastructure" and kinds != ["datastructure"]:
+        fail("manifest.json: members: a data structure package has exactly one member, of kind datastructure")
+
+
+if not os.path.exists(MANIFEST):
+    fail(f"{MANIFEST} is missing")
+    finish()
+manifest = load_object(MANIFEST)
+if manifest is None:
+    finish()
+check_manifest(manifest)
+# Without a valid manifest nobody knows which members there are, so its problems stand alone.
+if errors:
+    finish()
+members = manifest["members"]
+
+
+# --- The files --------------------------------------------------------------
+
+
+def file_of(member):
+    return f"{member['key']}.{member['kind']}.json"
+
+
+def at(member):
+    return f"{CORE}/{file_of(member)}"
+
+
+contents = {}  # (kind, key) -> the content of the member's file
+for member in members:
+    if not os.path.exists(at(member)):
+        fail(f"{at(member)} is missing, but the manifest has its member")
+        continue
+    content = load_object(at(member))
+    if content is not None:
+        contents[(member["kind"], member["key"])] = content
+for name in sorted(set(os.listdir(CORE)) - {"manifest.json"} - {file_of(member) for member in members}):
+    if name.endswith(".json"):
+        fail(f"{CORE}/{name} belongs to no member of the manifest")
+
+
+def of_kind(kind):
+    """The members of one kind that have a readable file, each with its content."""
+    return [(member, contents[(kind, member["key"])]) for member in members if (kind, member["key"]) in contents and member["kind"] == kind]
+
+
+# --- The content ------------------------------------------------------------
+
+members_by_key = {(member["kind"], member["key"]): member for member in members}
+
+
+def refer(member, field, ref, kind):
+    """Reports a reference that names no member the platform could bind it to."""
+    if ref in FROST_PORT_STRUCTURES.values():
+        fail(f"{at(member)}: {field} '{ref}' is a platform FROST structure; bundle a copy of it")
+        return
+    target = members_by_key.get((kind, ref)) if isinstance(ref, str) else None
+    if target is None:
+        fail(f"{at(member)}: {field} '{ref}' names no {kind} of the package")
+    elif "dataSet" in target and "dataSet" in member and target["dataSet"] != member["dataSet"]:
+        fail(f"{at(member)}: {field} '{ref}' names a {kind} of another dataset, '{target['dataSet']}'")
 
 
 def local_refs(node):
@@ -98,218 +319,164 @@ def local_refs(node):
             yield from local_refs(value)
 
 
-manifest_path = os.path.join(CORE, "manifest.json")
-if not os.path.exists(manifest_path):
-    print(f"FAIL: {manifest_path} is missing")
-    sys.exit(1)
+def logical_urn(urn):
+    """A CORE URN without its version: urn:core:scope:owner:type:domain:name:disambiguator[:version]."""
+    return ":".join(urn.split(":")[:8])
 
-manifest = load_json(manifest_path)
-if manifest is None:
-    print(f"FAIL: {manifest_path} is not valid JSON")
-    sys.exit(1)
 
-for field in ("id", "type", "version", "displayName", "description", "maintainer", "license", "keywords", "members", "dependencies"):
-    if field not in manifest:
-        fail(f"manifest.json is missing required field '{field}'")
+def is_core_urn(value):
+    parts = value.split(":") if isinstance(value, str) else []
+    return len(parts) in (8, 9) and parts[:2] == ["urn", "core"] and all(parts[:8])
 
-entry_type = manifest.get("type")
-if entry_type not in ("usecase", "datastructure"):
-    fail(f"manifest.json: type must be 'usecase' or 'datastructure', got {entry_type!r}")
 
-members = manifest.get("members") or {}
-listed_files = []
-for kind in MEMBER_KINDS:
-    for index, member in enumerate(members.get(kind) or []):
-        if not isinstance(member, dict) or not isinstance(member.get("file"), str):
-            fail(f"members.{kind}[{index}] needs a 'file' string")
-            continue
-        listed_files.append((kind, member["file"]))
+for (kind, key), content in contents.items():
+    for field in FIELDS_OF_THE_MANIFEST.get(kind, ()):
+        if field in content:
+            fail(f"{CORE}/{key}.{kind}.json states '{field}', which belongs in the manifest or is derived")
 
-# Datasets: a package declares zero, one or several, and every member that
-# lives in a dataset names one of them by key, also when there is only one.
-# Structures, sources and simulations are shared and name none.
-DATASET_OWNED_KINDS = ("mappings", "dataSinks", "pipelines", "apis", "styles", "layers", "dashboards")
-SHARED_KINDS = ("dataStructures", "dataSources", "simulations")
-dataset_keys = set()
-for index, declaration in enumerate(members.get("dataSets") or []):
-    if not isinstance(declaration, dict):
-        fail(f"members.dataSets[{index}] is not an object")
-        continue
-    key = declaration.get("key")
-    if not isinstance(key, str) or len(key) > 32 or not API_SLUG.match(key):
-        fail(f"members.dataSets[{index}] needs a 'key': lowercase letters and digits with inner hyphens, at most 32 characters")
-    elif key in dataset_keys:
-        fail(f"members.dataSets[{index}]: key '{key}' is used twice")
+structure_owners = {}  # logical $id -> the key of the first structure that states it
+for member, model in of_kind("datastructure"):
+    where = at(member)
+    identity = model.get("$id")
+    if not is_core_urn(identity):
+        fail(f"{where}: $id '{identity}' is not a CORE URN")
     else:
-        dataset_keys.add(key)
-    if not isinstance(declaration.get("name"), str) or not declaration.get("name"):
-        fail(f"members.dataSets[{index}] needs a 'name'")
-for kind in DATASET_OWNED_KINDS:
-    for index, member in enumerate(members.get(kind) or []):
-        ref = member.get("dataSet") if isinstance(member, dict) else None
-        if not isinstance(ref, str) or not ref:
-            fail(f"members.{kind}[{index}] must name its dataset in 'dataSet'")
-        elif ref not in dataset_keys:
-            fail(f"members.{kind}[{index}]: dataSet '{ref}' is not declared in members.dataSets")
-for kind in SHARED_KINDS:
-    for index, member in enumerate(members.get(kind) or []):
-        if isinstance(member, dict) and "dataSet" in member:
-            fail(f"members.{kind}[{index}] belongs to no dataset and must not name one")
+        owner = structure_owners.setdefault(logical_urn(identity), member["key"])
+        if owner != member["key"]:
+            fail(f"{where}: datastructure '{owner}' has the same $id '{identity}'")
+    if not is_text(model.get("title")):
+        fail(f"{where}: a structure needs a title, which is its display name")
+    # The install gives every $defs member its own $id, and a '#/...' reference
+    # resolves against the nearest $id: inside a member it then searches only
+    # that member. The portal refuses the import with "Invalid JSON Schema".
+    # Only the root's $ref may point into $defs.
+    # This is a limitation of the install, not of the platform: the portal's own
+    # import accepts such a structure, so a structure exported from an instance
+    # can carry one. It still fails here, because the install would refuse it.
+    defs = model.get("$defs")
+    for name, definition in (defs.items() if isinstance(defs, dict) else ()):
+        for ref in local_refs(definition):
+            fail(f"{where}: $defs member '{name}' refers to '{ref}'; the install gives "
+                 f"every member its own $id, so this no longer resolves. Write the "
+                 f"definition out inside '{name}'")
 
-# Every listed file must exist; every JSON in core-ir/ must be listed (or be
-# the manifest) — an unlisted file would silently not travel.
-on_disk = {name for name in os.listdir(CORE) if name.endswith(".json")}
-for kind, name in listed_files:
-    if name not in on_disk:
-        fail(f"members.{kind} lists '{name}' but {CORE}/{name} does not exist")
-for name in sorted(on_disk - {"manifest.json"} - {name for _, name in listed_files}):
-    fail(f"{CORE}/{name} exists but is not listed in manifest members")
+for member, mapping in of_kind("mapping"):
+    if "fields" not in mapping:
+        fail(f"{at(member)}: field 'fields' is missing")
+    for side in ("source", "target"):
+        refer(member, side, mapping.get(side), "datastructure")
 
-documents = {}
-for kind, name in listed_files:
-    path = os.path.join(CORE, name)
-    if not os.path.exists(path):
+for member, connector in of_kind("datasource") + of_kind("datasink"):
+    where = at(member)
+    if not is_text(connector.get("connectionType")):
+        fail(f"{where}: field 'connectionType' is missing")
+    if "element" in connector:
+        refer(member, "element", connector["element"], "datastructure")
+    if member["kind"] == "datasink" and connector.get("connectionType") == "frost":
+        if connector.get("port") not in tuple(FROST_PORT_STRUCTURES):
+            fail(f"{where}: a FROST sink needs a port, one of {', '.join(FROST_PORT_STRUCTURES)}")
+        # The platform refuses any other setting on a FROST sink at install.
+        extra = sorted(set(connector) - FROST_SINK_FIELDS)
+        if extra:
+            fail(f"{where}: a FROST sink takes only a port and an element, not {', '.join(extra)}")
+
+for member, model in of_kind("pipeline"):
+    if not isinstance(model.get("nodes"), list):
+        fail(f"{at(member)}: field 'nodes' is not a list")
         continue
-    document = load_json(path)
-    if document is not None:
-        documents[(kind, name)] = document
-
-structure_ids, source_titles, sink_titles, mapping_names = set(), set(), set(), set()
-sink_types, api_standards, api_slugs, style_names, layer_names = set(), [], set(), set(), set()
-
-for (kind, name), document in documents.items():
-    where = f"{CORE}/{name}"
-    if kind == "dataStructures":
-        declared = document.get("$id")
-        if not isinstance(declared, str) or not declared.startswith("urn:core:"):
-            fail(f"{where}: structure needs a CORE-URN $id")
-        else:
-            structure_ids.add(declared)
-        if not isinstance(document.get("title"), str) or not document["title"]:
-            fail(f"{where}: structure needs a title (it is the shell's display name)")
-        # The install gives every $defs member its own $id, and a '#/...' reference
-        # resolves against the nearest $id: inside a member it then searches only
-        # that member. The portal refuses the import with "Invalid JSON Schema".
-        # Only the root's $ref may point into $defs.
-        # This is a limitation of the install, not of the platform: the portal's own
-        # import accepts such a structure, so a structure exported from an instance
-        # can carry one. It still fails here, because the install would refuse it.
-        defs = document.get("$defs")
-        for member, definition in (defs.items() if isinstance(defs, dict) else ()):
-            for ref in local_refs(definition):
-                fail(f"{where}: $defs member '{member}' refers to '{ref}'; the install gives "
-                     f"every member its own $id, so this no longer resolves. Write the "
-                     f"definition out inside '{member}'")
-    elif kind in ("dataSources", "dataSinks"):
-        for field in ("$schema", "id", "title", "connectionType"):
-            if not isinstance(document.get(field), str) or not document[field]:
-                fail(f"{where}: connector needs field '{field}'")
-        if isinstance(document.get("title"), str):
-            (source_titles if kind == "dataSources" else sink_titles).add(document["title"])
-        if kind == "dataSinks" and isinstance(document.get("connectionType"), str):
-            sink_types.add(document["connectionType"].lower())
-        if kind == "dataSinks" and document.get("connectionType") == "frost":
-            port = document.get("port")
-            if port not in FROST_PORT_STRUCTURES:
-                fail(f"{where}: a FROST sink needs a port, one of {', '.join(FROST_PORT_STRUCTURES)}")
-            # The platform refuses any other setting on a FROST sink at install.
-            extra = sorted(set(document) - FROST_SINK_KEYS)
-            if extra:
-                fail(f"{where}: a FROST sink takes only a port and an element, not {', '.join(extra)}")
-    elif kind == "mappings":
-        for field in ("mappingUrn", "name"):
-            if not isinstance(document.get(field), str) or not document[field]:
-                fail(f"{where}: mapping needs field '{field}'")
-        inner = document.get("document")
-        if not isinstance(inner, dict):
-            fail(f"{where}: mapping needs an object field 'document'")
-        else:
-            for field in ("source", "target", "fields"):
-                if field not in inner:
-                    fail(f"{where}: mapping document needs field '{field}'")
-        if isinstance(document.get("name"), str):
-            mapping_names.add(document["name"])
-        if isinstance(document.get("mappingUrn"), str):
-            mapping_names.add(document["mappingUrn"])
-    elif kind == "pipelines":
-        if not isinstance(document.get("name"), str) or not document["name"]:
-            fail(f"{where}: pipeline needs field 'name'")
-        model = document.get("model")
-        if not isinstance(model, dict) or not isinstance(model.get("nodes"), list):
-            fail(f"{where}: pipeline needs model.nodes")
-    elif kind == "simulations":
-        required = ("sourceRef", "messageClass")
-        for field in required:
-            if not isinstance(document.get(field), str) or not document[field]:
-                fail(f"{where}: simulation needs field '{field}'")
-        # A label is what a person reads in the simulator; it ends up in a
-        # name of at most 200 characters, together with the dataset's name.
-        labelled = [(where, document.get("label", None))] + [
-            (f"{where}, stream '{stream.get('name')}'", stream.get("label", None))
-            for stream in (document.get("streams") or [])
-            if isinstance(stream, dict)
-        ]
-        for label_where, label in labelled:
-            if label is not None and (not isinstance(label, str) or not label.strip() or len(label) > 80):
-                fail(f"{label_where}: label must be text of 1 to 80 characters")
-        cadence = document.get("cadence", "interval")
-        if cadence not in ("interval", "fillToLimit"):
-            fail(f"{where}: cadence must be 'interval' or 'fillToLimit', got {cadence!r}")
-        elif cadence == "fillToLimit" and document.get("transport") != "sql":
-            fail(f"{where}: cadence 'fillToLimit' is SQL only - a broker keeps no rows to fill")
-        if document.get("transport") == "sql":
-            # A table, not a topic: the generator owns the table's lifetime.
-            if not isinstance(document.get("table"), dict):
-                fail(f"{where}: a SQL scenario needs a 'table' with columns")
-            if not isinstance(document.get("fields"), dict) or not document["fields"]:
-                fail(f"{where}: a SQL scenario needs a non-empty fields object")
-        else:
-            if not isinstance(document.get("topicBase"), str) or not document["topicBase"]:
-                fail(f"{where}: simulation needs field 'topicBase'")
-            if not isinstance(document.get("streams"), list) or not document["streams"]:
-                fail(f"{where}: simulation needs a non-empty streams array")
-    elif kind == "apis":
-        for field in ("name", "slug", "standard"):
-            if not isinstance(document.get(field), str) or not document[field]:
-                fail(f"{where}: api needs field '{field}'")
-        slug = document.get("slug")
-        if isinstance(slug, str) and slug:
-            if len(slug) > 32 or not API_SLUG.match(slug):
-                fail(f"{where}: api slug '{slug}' must be lowercase letters and digits with inner hyphens, at most 32 characters")
-            if slug in RESERVED_API_SLUGS:
-                fail(f"{where}: api slug '{slug}' is reserved by the platform")
-            if slug in api_slugs:
-                fail(f"{where}: api slug '{slug}' is used twice")
-            api_slugs.add(slug)
-        standard = document.get("standard")
-        if isinstance(standard, str) and standard:
-            if standard.upper() not in API_STANDARDS:
-                fail(f"{where}: api standard must be one of OWS, STA, CUSTOM")
-            api_standards.append(standard.upper())
-    elif kind == "styles":
-        for field in ("name", "sldContent"):
-            if not isinstance(document.get(field), str) or not document[field]:
-                fail(f"{where}: style needs field '{field}'")
-        style_name = document.get("name")
-        if isinstance(style_name, str) and style_name:
-            if style_name in style_names:
-                fail(f"{where}: style name '{style_name}' is used twice")
-            style_names.add(style_name)
-    elif kind == "layers":
-        for field in ("layerName", "sinkRef"):
-            if not isinstance(document.get(field), str) or not document[field]:
-                fail(f"{where}: layer needs field '{field}'")
-        layer_name = document.get("layerName")
-        if isinstance(layer_name, str) and layer_name:
-            if not LAYER_NAME.match(layer_name):
-                fail(f"{where}: layerName '{layer_name}' may contain only letters, digits, underscores and hyphens and must not start with a digit")
-            if layer_name in layer_names:
-                fail(f"{where}: layerName '{layer_name}' is used twice")
-            layer_names.add(layer_name)
+    nodes = [node for node in model["nodes"] if isinstance(node, dict)]
+    for node in nodes:
+        for field, kind in NODE_REFERENCES:
+            if node.get(field):
+                refer(member, field, node[field], kind)
+    # A mapped FROST flow takes its match keys from the sink's element, so it
+    # must be the structure the last mapping writes (pipelines are linear).
+    sink_ref = next((node.get("sinkRef") for node in nodes if node.get("kind") == "sink"), None)
+    mapping_refs = [node.get("mappingRef") for node in nodes if node.get("kind") == "mapping"]
+    sink = contents.get(("datasink", sink_ref)) if isinstance(sink_ref, str) else None
+    last = mapping_refs[-1] if mapping_refs else None
+    target = contents.get(("mapping", last), {}).get("target") if isinstance(last, str) else None
+    if sink is not None and sink.get("connectionType") == "frost" and target and sink.get("element") != target:
+        fail(f"{at(member)}: FROST sink '{sink_ref}' must name the last mapping's target "
+             f"'{target}' as its element, or the release cannot find the match keys")
 
 
-def _deref(node, root, where):
+# --- Geo members, per dataset, the way a release checks them ------------------
+
+
+def check_unique_name(member, pattern, taken, rule):
+    name = member["name"]
+    if not pattern.fullmatch(name):
+        fail(f"{at(member)}: name '{name}' {rule}")
+    if (member["dataSet"], name) in taken:
+        fail(f"{at(member)}: name '{name}' is used twice")
+    taken.add((member["dataSet"], name))
+
+
+standards, slugs, names = {}, set(), set()
+for member, api in of_kind("api"):
+    where = at(member)
+    slug, standard = api.get("slug"), api.get("standard")
+    if not isinstance(slug, str) or len(slug) > 32 or not SLUG.fullmatch(slug):
+        fail(f"{where}: slug must be lowercase letters and digits with inner hyphens, at most 32 characters")
+    elif slug in RESERVED_API_SLUGS:
+        fail(f"{where}: slug '{slug}' is reserved by the platform")
+    elif (member["dataSet"], slug) in slugs:
+        fail(f"{where}: slug '{slug}' is used twice")
+    else:
+        slugs.add((member["dataSet"], slug))
+    if not isinstance(standard, str) or standard.upper() not in API_STANDARDS:
+        fail(f"{where}: standard must be one of {', '.join(API_STANDARDS)}")
+    else:
+        standards.setdefault(member["dataSet"], []).append(standard.upper())
+    if len(member.get("description", "")) > 150:
+        fail(f"{where}: description must be text of at most 150 characters")
+    if "version" in api and (not isinstance(api["version"], str) or len(api["version"]) > 32):
+        fail(f"{where}: version must be text of at most 32 characters")
+
+for member, style in of_kind("style"):
+    check_unique_name(member, STYLE_NAME, names, "may contain only letters, digits, underscores and hyphens")
+    if not is_text(style.get("sldContent")):
+        fail(f"{at(member)}: field 'sldContent' is missing")
+
+names = set()
+for member, layer in of_kind("layer"):
+    where = at(member)
+    check_unique_name(member, LAYER_NAME, names, "may contain only letters, digits, underscores and hyphens and must not start with a digit")
+    refer(member, "sinkRef", layer.get("sinkRef"), "datasink")
+    if "defaultStyleRef" in layer:
+        refer(member, "defaultStyleRef", layer["defaultStyleRef"], "style")
+    for field in ("alternativeStyleRefs", "attribute", "keywords"):
+        values = layer.get(field, [])
+        if not isinstance(values, list) or not all(isinstance(value, str) for value in values):
+            fail(f"{where}: {field} must be a list of strings")
+        elif field == "alternativeStyleRefs":
+            for value in values:
+                refer(member, field, value, "style")
+    if ("nativeBoundingBox" in layer) != ("latLonBoundingBox" in layer):
+        fail(f"{where}: nativeBoundingBox and latLonBoundingBox must be set together or both be left out")
+
+for data_set in manifest.get("dataSets") or []:
+    key = data_set["key"]
+    served = standards.get(key, [])
+    sink_types = {str(sink.get("connectionType")).lower() for member, sink in of_kind("datasink") if member["dataSet"] == key}
+    if served.count("OWS") > 1:
+        fail(f"dataset '{key}': a dataset serves at most one OWS api")
+    if "OWS" in served and "postgis" not in sink_types:
+        fail(f"dataset '{key}': an OWS api needs a bundled PostGIS data sink to serve")
+    if "STA" in served and "frost" not in sink_types:
+        fail(f"dataset '{key}': an STA api needs a bundled FROST data sink to serve")
+    if "OWS" not in served and any(member["dataSet"] == key for member, _ in of_kind("layer")):
+        fail(f"dataset '{key}': layers need an OWS api that serves them")
+
+
+# --- Demo data --------------------------------------------------------------
+
+
+def deref(node, root, where):
     """Follow a bundle-internal '#/...' $ref; returns the node itself otherwise."""
+    if not isinstance(node, dict):
+        return {}
     ref = node.get("$ref")
     if not isinstance(ref, str):
         return node
@@ -325,63 +492,106 @@ def _deref(node, root, where):
     return target if isinstance(target, dict) else {}
 
 
-def validate_simulation(document, where):
-    """Field paths must exist in the message class (subset), and every required
-    property — top-level and of every object a path steps into — must be
-    produced (coverage). Mirrors lib/catalog/assemble.ts in the marketplace."""
-    source = next(
-        (d for (k, n), d in documents.items() if k == "dataSources" and d.get("title") == document["sourceRef"]),
-        None,
-    )
-    if source is None:
-        fail(f"{where}: sourceRef '{document['sourceRef']}' matches no bundled datasource title")
-        return
-    structure = next(
-        (d for (k, n), d in documents.items() if k == "dataStructures" and d.get("$id") == source.get("element")),
-        None,
-    )
-    if structure is None:
-        fail(f"{where}: datasource '{document['sourceRef']}' names structure '{source.get('element')}', which is not bundled")
-        return
+def check_label(label, where):
+    """A label ends up in a name of at most 200 characters, together with the dataset's name."""
+    if not is_text(label) or len(label) > LABEL_MAX:
+        fail(f"{where}: label must be text of 1 to {LABEL_MAX} characters")
 
-    pointer = document["messageClass"]
-    message_class = structure if pointer == "#" else _deref({"$ref": pointer}, structure, where)
+
+def check_table(simulation, source, where):
+    """A SQL scenario has no streams: a table is one shape. The generator owns its lifetime."""
+    if source.get("connectionType") != "sql":
+        fail(f"{where}: a SQL scenario needs a SQL datasource, but '{simulation['sourceRef']}' is '{source.get('connectionType')}'")
+    elif not is_text(source.get("table")):
+        fail(f"{where}: datasource '{simulation['sourceRef']}' names no table to fill")
+    table = simulation.get("table")
+    columns = table.get("columns") if isinstance(table, dict) else None
+    if not isinstance(columns, dict) or not columns:
+        fail(f"{where}: a SQL scenario must declare its table columns")
+        return []
+    if table.get("primaryKey") and table["primaryKey"] not in columns:
+        fail(f"{where}: primaryKey '{table['primaryKey']}' is not among the declared columns")
+    if not isinstance(simulation.get("maxRows"), (int, float)):
+        fail(f"{where}: needs maxRows - every pipeline run re-reads the whole table")
+    if "label" in simulation:
+        check_label(simulation["label"], where)
+    fields = simulation.get("fields")
+    if not isinstance(fields, dict) or not fields:
+        fail(f"{where}: needs a non-empty fields object")
+        return []
+    # A name that is not a column fills nothing.
+    for name in fields:
+        if name not in columns:
+            fail(f"{where}: field '{name}' is not a declared column of the table")
+    return [{"name": "Tabelle", "fields": fields}]
+
+
+def check_topic(simulation, source, where):
+    """The streams publish where the source listens: on its topic, or one level below a wildcard."""
+    topics = source.get("topics")
+    subscription = topics[0] if isinstance(topics, list) and topics and isinstance(topics[0], str) else None
+    base = simulation.get("topicBase")
+    if not is_text(base):
+        fail(f"{where}: field 'topicBase' is missing")
+    elif subscription is None:
+        fail(f"{where}: datasource '{simulation['sourceRef']}' declares no MQTT topics to publish into")
+    elif subscription not in (base, f"{base}/+", f"{base}/#"):
+        fail(f"{where}: topicBase '{base}' does not match the datasource subscription '{subscription}'")
+    streams = [stream for stream in as_list(simulation.get("streams")) if isinstance(stream, dict)]
+    if not streams:
+        fail(f"{where}: needs a non-empty streams array")
+    for stream in streams:
+        if "label" in stream:
+            check_label(stream["label"], f"{where}, stream '{stream.get('name')}'")
+    return streams
+
+
+def check_simulation(member, simulation):
+    """Field paths must exist in the message class, and every required property,
+    top-level and of every object a path steps into, must be produced."""
+    where = at(member)
+    for field in ("sourceRef", "messageClass"):
+        if not is_text(simulation.get(field)):
+            fail(f"{where}: field '{field}' is missing")
+            return
+    source = contents.get(("datasource", simulation["sourceRef"]))
+    if source is None:
+        fail(f"{where}: sourceRef '{simulation['sourceRef']}' names no datasource of the package")
+        return
+    element = source.get("element")
+    structure = contents.get(("datastructure", element)) if isinstance(element, str) else None
+    if structure is None:
+        fail(f"{where}: datasource '{simulation['sourceRef']}' names no structure as its element")
+        return
+    cadence = simulation.get("cadence", "interval")
+    is_sql = simulation.get("transport") == "sql"
+    if cadence not in ("interval", "fillToLimit"):
+        fail(f"{where}: cadence must be 'interval' or 'fillToLimit', got {cadence!r}")
+    elif cadence == "fillToLimit" and not is_sql:
+        fail(f"{where}: cadence 'fillToLimit' is SQL only - a broker keeps no rows to fill")
+    units = check_table(simulation, source, where) if is_sql else check_topic(simulation, source, where)
+
+    pointer = simulation["messageClass"]
+    if pointer != "#" and not pointer.startswith("#/"):
+        fail(f"{where}: messageClass must be '#' or a '#/...' JSON pointer")
+        return
+    message_class = deref(structure if pointer == "#" else {"$ref": pointer}, structure, where)
+    message_class = deref(message_class, structure, where)
     if not message_class:
         return
 
-    # A SQL scenario has no streams: a table is one shape, not many. Its fields
-    # are checked against the declared columns as well as against the structure,
-    # because a name that is not a column fills nothing (D14).
-    if document.get("transport") == "sql":
-        table = document.get("table") or {}
-        columns = list((table.get("columns") or {}).keys())
-        if not columns:
-            fail(f"{where}: a SQL scenario must declare its table columns")
-            return
-        key = table.get("primaryKey")
-        if key and key not in columns:
-            fail(f"{where}: primaryKey '{key}' is not among the declared columns")
-        if document.get("maxRows") is None:
-            fail(f"{where}: maxRows is required for SQL - every pipeline run re-reads the whole table")
-        for name in (document.get("fields") or {}):
-            if name not in columns:
-                fail(f"{where}: field '{name}' is not a declared column of the table")
-        units = [{"name": "Tabelle", "fields": document.get("fields") or {}}]
-    else:
-        units = document["streams"]
-
-    for stream in units:
-        stream_name = stream.get("name", "?")
+    for unit in units:
+        unit_name = unit.get("name", "?")
         covered = set()
-        for path, spec in (stream.get("fields") or {}).items():
-            kind_name = spec.get("kind") if isinstance(spec, dict) else None
-            if kind_name not in GENERATOR_KINDS:
-                fail(f"{where}: stream '{stream_name}' field '{path}' has unknown generator kind '{kind_name}'")
+        for path, spec in (unit.get("fields") or {}).items():
+            generator = spec.get("kind") if isinstance(spec, dict) else None
+            if generator not in GENERATOR_KINDS:
+                fail(f"{where}: stream '{unit_name}' field '{path}' has unknown generator kind '{generator}'")
                 continue
-            for operand in GENERATOR_KINDS[kind_name]:
+            for operand in GENERATOR_KINDS[generator]:
                 if operand not in spec:
-                    fail(f"{where}: stream '{stream_name}' field '{path}' ({kind_name}) is missing '{operand}'")
-            node = _deref(message_class, structure, where)
+                    fail(f"{where}: stream '{unit_name}' field '{path}' ({generator}) is missing '{operand}'")
+            node = message_class
             walked = ""
             for segment in path.split("."):
                 walked = f"{walked}.{segment}" if walked else segment
@@ -390,120 +600,31 @@ def validate_simulation(document, where):
                     fail(f"{where}: field '{path}' — '{walked}' is not a property of {pointer}")
                     break
                 covered.add(walked)
-                node = _deref(properties[segment], structure, f"{where}: {walked}")
+                node = deref(properties[segment], structure, f"{where}: {walked}")
 
         def require_covered(node, prefix):
-            for required_name in node.get("required") or []:
-                full = f"{prefix}.{required_name}" if prefix else str(required_name)
-                if not any(c == full or c.startswith(full + ".") for c in covered):
-                    fail(f"{where}: stream '{stream_name}' does not produce required field '{full}' of {pointer}")
+            for required in as_list(node.get("required")):
+                full = f"{prefix}.{required}" if prefix else str(required)
+                if not any(path == full or path.startswith(full + ".") for path in covered):
+                    fail(f"{where}: stream '{unit_name}' does not produce required field '{full}' of {pointer}")
 
-        resolved_class = _deref(message_class, structure, where)
-        require_covered(resolved_class, "")
-        for parent in {c for c in covered if "." not in c}:
-            properties = resolved_class.get("properties") or {}
-            if parent in properties and any(c.startswith(parent + ".") for c in covered):
-                require_covered(_deref(properties[parent], structure, where), parent)
+        require_covered(message_class, "")
+        properties = message_class.get("properties")
+        for parent in sorted(path for path in covered if "." not in path):
+            if any(path.startswith(parent + ".") for path in covered):
+                require_covered(deref(properties[parent], structure, where), parent)
 
 
-for (kind, name), document in documents.items():
-    if kind == "simulations":
-        validate_simulation(document, f"{CORE}/{name}")
+for member, simulation in of_kind("simulation"):
+    check_simulation(member, simulation)
 
-# Pipelines name their sink by title or id, their mapping by name or URN.
-sinks_by_ref, mappings_by_ref = {}, {}
-for (kind, name), document in documents.items():
-    keys = ("title", "id") if kind == "dataSinks" else ("name", "mappingUrn") if kind == "mappings" else ()
-    for key in keys:
-        if isinstance(document.get(key), str):
-            (sinks_by_ref if kind == "dataSinks" else mappings_by_ref)[document[key]] = document
 
-# Cross-references must resolve within the package (URNs pass through: they
-# reference something already installed on the target instance).
-for (kind, name), document in documents.items():
-    where = f"{CORE}/{name}"
-    if kind == "mappings" and isinstance(document.get("document"), dict):
-        for side in ("source", "target"):
-            ref = document["document"].get(side)
-            if ref in FROST_PORT_STRUCTURES.values():
-                fail(f"{where}: mapping {side} '{ref}' is a platform FROST structure; bundle a copy of it (see FROST_PORT_STRUCTURES)")
-            elif isinstance(ref, str) and ref not in structure_ids:
-                fail(f"{where}: mapping {side} '{ref}' is not a bundled structure $id")
-    if kind == "dataSinks" and document.get("connectionType") == "frost":
-        element = document.get("element")
-        if element in FROST_PORT_STRUCTURES.values():
-            fail(f"{where}: element '{element}' is a platform FROST structure; the portal refuses it, bundle a copy")
-        elif element is not None and element not in structure_ids:
-            fail(f"{where}: element '{element}' is not a bundled structure $id")
-    if kind == "pipelines" and isinstance(document.get("model"), dict):
-        for node in document["model"].get("nodes") or []:
-            if not isinstance(node, dict):
-                continue
-            for ref_field, known, label in (
-                ("sourceRef", source_titles, "datasource title"),
-                ("sinkRef", sink_titles, "datasink title"),
-                ("mappingRef", mapping_names, "mapping name/urn"),
-            ):
-                ref = node.get(ref_field)
-                if isinstance(ref, str) and not ref.startswith("urn:") and ref not in known:
-                    fail(f"{where}: node '{node.get('id')}' {ref_field} '{ref}' matches no bundled {label}")
-        # A mapped FROST flow takes its match keys from the sink's element, so it
-        # must be the structure the last mapping writes (pipelines are linear).
-        nodes = [node for node in document["model"].get("nodes") or [] if isinstance(node, dict)]
-        sink = next((sinks_by_ref.get(node.get("sinkRef")) for node in nodes if node.get("kind") == "sink"), None)
-        mapping_refs = [node.get("mappingRef") for node in nodes if node.get("kind") == "mapping"]
-        if sink is not None and sink.get("connectionType") == "frost" and mapping_refs:
-            mapping = mappings_by_ref.get(mapping_refs[-1])
-            target = (mapping or {}).get("document", {}).get("target")
-            if target and sink.get("element") != target:
-                fail(
-                    f"{where}: FROST sink '{sink.get('title')}' must name the last mapping's target "
-                    f"'{target}' as its element, or the release cannot find the match keys"
-                )
-    if kind == "layers":
-        ref = document.get("sinkRef")
-        if isinstance(ref, str) and not ref.startswith("urn:") and ref not in sink_titles:
-            fail(f"{where}: layer sinkRef '{ref}' matches no bundled datasink title")
-        alternatives = document.get("alternativeStyleRefs") or []
-        if not isinstance(alternatives, list):
-            fail(f"{where}: layer alternativeStyleRefs must be a list")
-            alternatives = []
-        for ref in [document.get("defaultStyleRef")] + alternatives:
-            if isinstance(ref, str) and not ref.startswith("urn:") and ref not in style_names:
-                fail(f"{where}: layer style '{ref}' matches no bundled style name")
+# --- A data structure on its own ----------------------------------------------
 
-# Geo members together, the way a release checks a dataset: a layer is served
-# only through an OWS api, which needs a postgis sink; an STA api needs a frost sink.
-if api_standards.count("OWS") > 1:
-    fail("a dataset serves at most one OWS api")
-if "OWS" in api_standards and "postgis" not in sink_types:
-    fail("an OWS api needs a bundled postgis data sink to serve")
-if "STA" in api_standards and "frost" not in sink_types:
-    fail("an STA api needs a bundled frost data sink to serve")
-if layer_names and "OWS" not in api_standards:
-    fail("layers need an OWS api that serves them")
+if manifest["type"] == "datastructure":
+    for member, model in of_kind("datastructure"):
+        if model.get("$id") != manifest["id"]:
+            fail(f"{at(member)}: $id '{model.get('$id')}' does not match the entry id '{manifest['id']}'")
 
-# Entry-type invariants.
-structure_members = members.get("dataStructures") or []
-if entry_type == "datastructure":
-    if len(structure_members) != 1:
-        fail(f"datastructure entry must have exactly one dataStructures member, found {len(structure_members)}")
-    other = [kind for kind in MEMBER_KINDS[1:] if members.get(kind)]
-    if other:
-        fail(f"datastructure entry must not have members of kind: {', '.join(other)}")
-    if structure_members and documents.get(("dataStructures", structure_members[0].get("file"))):
-        declared = documents[("dataStructures", structure_members[0]["file"])].get("$id")
-        if declared != manifest.get("id"):
-            fail(f"datastructure entry id '{manifest.get('id')}' does not match the artifact $id '{declared}'")
-elif entry_type == "usecase":
-    if not structure_members:
-        fail("usecase entry needs at least one dataStructures member")
-
-if errors:
-    print("Package validation FAILED:")
-    for err in errors:
-        print("  -", err)
-    sys.exit(1)
-
-print(f"Package OK — {manifest_path} + {len(listed_files)} member file(s)")
+finish(len(members))
 `

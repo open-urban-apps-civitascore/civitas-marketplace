@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { fileOf, membersOf } from '@/lib/catalog/package-manifest'
 import { readmeSourceOf } from '@/lib/export/merge-request-text'
 import { checkPackage } from '@/lib/export/package-check'
 import type { InstanceSnapshot } from '@/lib/export/portal-reader'
@@ -145,7 +146,7 @@ describe('transformSnapshot', () => {
             'core-ir/manifest.json',
         ])
         expect(pkg.manifest.id).toBe('urn:openurbanapps:usecase:kiez-baumkataster')
-        expect(pkg.manifest.members.dataStructures.map((m) => m.file)).toEqual([
+        expect(membersOf(pkg.manifest, 'datastructure').map(fileOf)).toEqual([
             'baumkataster-zeile.datastructure.json',
             'kiez-baum.datastructure.json',
         ])
@@ -169,7 +170,7 @@ describe('transformSnapshot', () => {
         frost.sinks[0] = { ...frost.sinks[0], dataSinkType: 'FROST', configuration: { type: 'FROST', port: 'Things', element: `${KIEZBAUM_CATALOG}:1.0.0` } }
         const files = transformSnapshot(frost, options).files
         expect(Object.keys(JSON.parse(files['core-ir/kiez-baeume-tabelle.datasink.json'])).sort())
-            .toEqual(['$schema', 'connectionType', 'element', 'id', 'port', 'title'])
+            .toEqual(['connectionType', 'element', 'port'])
         expect(checkPackage(files)).toEqual([])
     })
 
@@ -186,15 +187,16 @@ describe('transformSnapshot', () => {
         expect(pkg.identities.find((i) => i.title === 'Baumkataster-Zeile')?.kept).toBe(false)
     })
 
-    it('binds mapping references to the package identities and drops editor state', () => {
-        const mapping = parse(pkg.files, 'core-ir/kataster-import.mapping.json')
-        const document = mapping.document as Record<string, unknown>
-        expect(mapping.mappingUrn).toBe('urn:core:standard:openurbanapps:mapping:environment:katasterimport:' + (mapping.mappingUrn as string).split(':').pop())
-        expect(document.source).toBe('urn:core:standard:openurbanapps:datastructure:environment:baumkatasterzeile:ny4qd9zowt')
-        expect(document.target).toBe(KIEZBAUM_CATALOG)
-        expect(document).not.toHaveProperty('positions')
-        expect(document).not.toHaveProperty('id')
-        expect(document).not.toHaveProperty('$schema')
+    it('names the structures of a mapping by key and keeps only its rules', () => {
+        // No identity, no title and no editor state: the manifest has the name, the rest is the instance's.
+        expect(parse(pkg.files, 'core-ir/kataster-import.mapping.json')).toEqual({
+            source: 'baumkataster-zeile',
+            target: 'kiez-baum',
+            fields: { '$.baumId': '$.baum_id', '$.position': { op: 'geoPoint', lon: '$.lon', lat: '$.lat' } },
+        })
+        expect(membersOf(pkg.manifest, 'mapping')).toEqual([
+            { kind: 'mapping', key: 'kataster-import', name: 'Kataster-Import', dataSet: 'kiez-baumkataster' },
+        ])
     })
 
     it('strips credentials and declares them as install parameters', () => {
@@ -204,24 +206,28 @@ describe('transformSnapshot', () => {
         // The instance's host gives way to the neutral default; the database name stays.
         expect(source.dsn).toBe('postgres://localhost:5432/fachverfahren')
         expect(source.connectionType).toBe('sql')
-        expect(source.element).toBe('urn:core:standard:openurbanapps:datastructure:environment:baumkatasterzeile:ny4qd9zowt')
+        expect(source.element).toBe('baumkataster-zeile')
         expect(JSON.stringify(pkg.files)).not.toContain('geheim')
-        const member = pkg.manifest.members.dataSources?.[0]
-        expect(member?.parameters?.map((p) => p.field).sort()).toEqual(['dsn', 'password', 'user', 'zugang'])
+        const [member] = membersOf(pkg.manifest, 'datasource')
+        expect(member.parameters?.map((p) => p.field).sort()).toEqual(['dsn', 'password', 'user', 'zugang'])
         // The field name decides first (password → secret), the masked value second (zugang → masked).
         expect(pkg.stripped.map((s) => s.reason).sort()).toEqual(['credential-in-url', 'masked', 'secret'])
     })
 
-    it('rewrites the pipeline graph to bundle-local titles and package URNs', () => {
-        const pipeline = parse(pkg.files, 'core-ir/kataster-import.pipeline.json')
-        const nodes = (pipeline.model as { nodes: Record<string, unknown>[] }).nodes
-        expect(nodes[0].sourceRef).toBe('Baumkataster-DB')
-        expect(nodes[0]['x-ui-position']).toEqual({ x: 0, y: 120 })
-        expect(nodes[1].mappingRef).toBe(parse(pkg.files, 'core-ir/kataster-import.mapping.json').mappingUrn)
-        expect(nodes[2].sinkRef).toBe('Kiez-Bäume-Tabelle')
-        const sink = parse(pkg.files, 'core-ir/kiez-baeume-tabelle.datasink.json')
-        expect(sink.element).toBe(KIEZBAUM_CATALOG)
-        expect(sink).not.toHaveProperty('dataStructureVersion')
+    it('rewrites the pipeline graph to the keys of its siblings, and keeps the layout', () => {
+        expect(parse(pkg.files, 'core-ir/kataster-import.pipeline.json')).toEqual({
+            nodes: [
+                { id: 'n-source', kind: 'source', sourceRef: 'baumkataster-db', 'x-ui-position': { x: 0, y: 120 } },
+                { id: 'n-mapping', kind: 'mapping', mappingRef: 'kataster-import' },
+                { id: 'n-sink', kind: 'sink', sinkRef: 'kiez-baeume-tabelle' },
+            ],
+            edges: [],
+        })
+        expect(parse(pkg.files, 'core-ir/kiez-baeume-tabelle.datasink.json')).toEqual({
+            connectionType: 'postgis',
+            tableName: 'kiez_baeume',
+            element: 'kiez-baum',
+        })
     })
 
     it('resolves the platform form of a reference, by the id of the source or sink', () => {
@@ -229,12 +235,17 @@ describe('transformSnapshot', () => {
         byId.pipelines[0].model = {
             nodes: [
                 { id: 'n-source', kind: 'source', sourceRef: 'urn:core:platform:civitas:datasource:common:src-1:latest' },
+                { id: 'n-lookup', kind: 'lookup', lookupSourceRef: 'urn:core:platform:civitas:datasource:common:src-1:latest' },
                 { id: 'n-sink', kind: 'sink', sinkRef: 'urn:core:platform:civitas:datasink:common:sink-1:latest' },
             ],
         }
         const out = transformSnapshot(byId, options)
-        const nodes = (parse(out.files, 'core-ir/kataster-import.pipeline.json').model as { nodes: Record<string, unknown>[] }).nodes
-        expect(nodes.map((node) => node.sourceRef ?? node.sinkRef)).toEqual(['Baumkataster-DB', 'Kiez-Bäume-Tabelle'])
+        const nodes = parse(out.files, 'core-ir/kataster-import.pipeline.json').nodes as Record<string, unknown>[]
+        expect(nodes.map((node) => node.sourceRef ?? node.lookupSourceRef ?? node.sinkRef)).toEqual([
+            'baumkataster-db',
+            'baumkataster-db',
+            'kiez-baeume-tabelle',
+        ])
         expect(out.warnings.filter((w) => w.includes('Ref '))).toEqual([])
     })
 

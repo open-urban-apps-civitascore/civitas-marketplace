@@ -95,17 +95,25 @@ plus `README.md` and `ci/validate-bundle.py`).
 Three things change on the way out, all shown in the preview before anything
 leaves the instance:
 
-1. **Identity.** Artifacts that came from a catalogue package (URN scope
-   `standard`) keep their identity. Everything the instance minted itself is
-   re-identified as `urn:core:standard:<publisher>:<type>:<domain>:<name>:<derived>`,
+1. **Identity.** A data structure states its own identity. One that came from
+   a catalogue package (URN scope `standard`) keeps it, one the instance minted
+   itself becomes
+   `urn:core:standard:<publisher>:datastructure:<domain>:<name>:<derived>`,
    with the disambiguator derived exactly as Model Forge does (SHA-256 over
-   `<publisher>#<name>`) — so every instance computes the same identity, and a
-   later install elsewhere reuses instead of duplicating.
-2. **References.** Versioned URNs become logical ones; pipeline source/sink
-   references become the bundle-local titles the package format demands.
+   `<publisher>#<name>`). No other member states an identity: it follows from
+   the package id, the kind and the key, so every instance computes the same one.
+2. **References.** Every member gets a key that is unique for its kind, and the
+   ids and URNs the instance refers by become the key of the member they mean.
+   Names are for people and may repeat.
 3. **Credentials never travel.** Fields whose name says secret, values the
    platform masked on read, and passwords inside URL-shaped values are
    stripped and declared as install parameters instead.
+
+The package format (`formatVersion: 4`) is defined in one place,
+`lib/catalog/package-manifest.ts`. The install, the export and its check read
+that schema; `ci/validate-bundle.py` mirrors it for the package repositories,
+which have no Node. A package in the format before it is refused, and
+`pnpm package:convert <package dir>` converts it in place.
 
 Proposing is a **two-step** flow by construction: the bundle goes as a merge
 request into a configured target repository (`EXPORT_TARGET_REPOS` — the

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { boundingBoxOf, buildUseCaseMap, type MapField } from '@/lib/assistant/map'
 import { assembleStoredPackage } from '@/lib/assistant/store'
 import { buildUseCasePackage, type UseCaseProposal } from '@/lib/assistant/usecase'
+import { membersOf } from '@/lib/catalog/package-manifest'
 import { buildInstallationRequest } from '@/lib/install-payload'
 
 const FIELDS: MapField[] = [
@@ -21,11 +22,11 @@ const STATIONS = [
 describe('buildUseCaseMap', () => {
     it('builds nothing without coordinates', () => {
         const withoutCoordinates = FIELDS.filter((field) => !field.generator.kind.startsWith('station') || field.key === 'stationId')
-        expect(buildUseCaseMap({ title: 'Regen', sinkTitle: 'Regen-Tabelle', fields: withoutCoordinates, stations: STATIONS })).toBeUndefined()
+        expect(buildUseCaseMap({ title: 'Regen', sinkKey: 'regen-tabelle', fields: withoutCoordinates, stations: STATIONS })).toBeUndefined()
     })
 
     it('builds the point from the coordinate fields', () => {
-        const map = buildUseCaseMap({ title: 'Regen', sinkTitle: 'Regen-Tabelle', fields: FIELDS, stations: STATIONS })
+        const map = buildUseCaseMap({ title: 'Regen', sinkKey: 'regen-tabelle', fields: FIELDS, stations: STATIONS })
         expect(map?.positionMapping).toEqual({ op: 'geoPoint', lon: '$.laengengrad', lat: '$.breitengrad' })
         expect(map?.positionProperty.$ref).toBe('https://geojson.org/schema/Point.json')
     })
@@ -44,11 +45,11 @@ describe('buildUseCaseMap', () => {
         expect(box.maxY - box.minY).toBeGreaterThan(0)
     })
 
-    it('names its sink by title and its style by name, and lists the geometry among the attributes', () => {
-        const map = buildUseCaseMap({ title: 'Regen', sinkTitle: 'Regen-Tabelle', fields: FIELDS, stations: STATIONS })!
+    it('names its sink and its style by key, and lists the geometry among the attributes', () => {
+        const map = buildUseCaseMap({ title: 'Regen', sinkKey: 'regen-tabelle', fields: FIELDS, stations: STATIONS })!
         const layer = map.files['stationen.layer.json']
-        expect(layer.sinkRef).toBe('Regen-Tabelle')
-        expect(layer.defaultStyleRef).toBe(map.files['stationen.style.json'].name)
+        expect(layer.sinkRef).toBe('regen-tabelle')
+        expect(layer.defaultStyleRef).toBe(map.members.find((member) => member.kind === 'style')?.key)
         expect(layer.attribute).toContain(layer.geometryColumnRef)
     })
 })
@@ -88,10 +89,7 @@ describe('buildUseCasePackage with a map', () => {
     })
 
     it('carries API, style and layer as members and a map step in the plan', () => {
-        const members = pkg.manifest.members as Record<string, unknown[]>
-        expect(members.apis).toHaveLength(1)
-        expect(members.styles).toHaveLength(1)
-        expect(members.layers).toHaveLength(1)
+        for (const kind of ['api', 'style', 'layer'] as const) expect(membersOf(pkg.manifest, kind), kind).toHaveLength(1)
         expect(pkg.steps.some((step) => step.kind === 'Karte')).toBe(true)
     })
 

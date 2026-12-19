@@ -10,6 +10,7 @@
     "generate-schema": "tsx scripts/generate-schema.ts",
     "superset:member": "tsx scripts/superset-export-to-member.ts",
     "geo:apply": "tsx scripts/apply-geo-members.ts",
+    "package:convert": "tsx scripts/convert-package.ts",
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run"

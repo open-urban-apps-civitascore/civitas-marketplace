@@ -51,18 +51,18 @@ import wateringReadingSimulation from './jungbaum-bewaesserung/bodenfeuchte.simu
 import airAndTrafficManifest from './luft-und-verkehr/manifest.json'
 
 /**
- * Local catalogue fixtures: verbatim copies of the artifact-repo content
- * (gitlab.com/civitascore-openurbanapps/commune-*) — manifest.json plus the
- * member files it lists, under the same file names. They serve two purposes:
+ * Local catalogue fixtures in the format of the artifact repos
+ * (gitlab.com/civitascore-openurbanapps/commune-*): manifest.json plus one file
+ * per member, under the same file names. They serve two purposes:
  * offline/demo catalogue when no REPO_LIST_URL is configured, and test
- * fixtures for the assembly path. Because both sources run through
- * assembleCatalogEntry, keeping these byte-equal to the repo content means
- * mock installs and remote installs are provably the same request.
+ * fixtures for the assembly path. Both sources run through
+ * assembleCatalogEntry, so a fixture that equals its repo installs with the
+ * same request. The packages marked below exist only here.
  */
 
 export interface MockPackage {
     manifest: PackageManifest
-    /** Member file contents, keyed by the file name the manifest lists. */
+    /** Member file contents, keyed by file name (`fileOf` in lib/catalog/package-manifest). */
     files: Record<string, Record<string, unknown>>
 }
 

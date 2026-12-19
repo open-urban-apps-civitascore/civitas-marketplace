@@ -72,7 +72,7 @@ describe('a package that bundles both a SQL and an MQTT scenario', () => {
             assembleCatalogEntry(manifest, (file) => {
                 const doc = read(file)
                 if (file === 'jungbaumkataster.simulation.json') {
-                    return { ...doc, sourceRef: 'Bodenfeuchte-Feed' }
+                    return { ...doc, sourceRef: 'bodenfeuchte-feed' }
                 }
                 return doc
             }),

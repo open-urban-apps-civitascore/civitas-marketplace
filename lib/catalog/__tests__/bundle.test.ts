@@ -78,17 +78,11 @@ describe('fetchCatalogEntry', () => {
         expect(fetchMock).not.toHaveBeenCalled()
     })
 
-    it('refuses a manifest whose member file name would escape the pinned URL segment', async () => {
+    it('refuses a manifest with a member key that would escape the pinned URL segment', async () => {
         stubRepo({
-            manifest: {
-                ...traffic.manifest,
-                members: {
-                    ...traffic.manifest.members,
-                    dataStructures: [{ file: '../../main/core-ir/evil.json' }],
-                },
-            },
+            manifest: { ...traffic.manifest, members: [{ kind: 'datastructure', key: '../../main/core-ir/evil' }] },
         })
-        await expect(fetchCatalogEntry(SUMMARY)).rejects.toThrow(/not a plain file name/)
+        await expect(fetchCatalogEntry(SUMMARY)).rejects.toThrow(/lowercase letters and digits/)
     })
 
     it('fetches package content under the pinned path for monorepo rows', async () => {

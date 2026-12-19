@@ -1,16 +1,17 @@
-import type {
-    BundledMapping,
-    BundledPipeline,
-    BundledSimulation,
-    CatalogEntry,
-    DataSetDeclaration,
-    DataStructureEntry,
-    GeneratorSpec,
-    PackageManifest,
-    PackageMember,
-    UseCaseEntry,
-} from '@/lib/catalog/types'
+import {
+    FIELDS_OF_THE_MANIFEST,
+    fileOf,
+    membersOf,
+    NODE_REFERENCES,
+    readPackageManifest,
+    type MemberKind,
+    type PackageManifest,
+    type PackageMember,
+    type UseCaseManifest,
+} from '@/lib/catalog/package-manifest'
+import type { BundledMember, BundledSimulation, CatalogEntry, GeneratorSpec, UseCaseEntry } from '@/lib/catalog/types'
 import { isSqlSimulation } from '@/lib/catalog/types'
+import { isCoreUrn, logicalUrn, memberUrn } from '@/lib/export/urn'
 
 /**
  * Turns a package document plus its member files into a CatalogEntry — the ONE
@@ -18,8 +19,12 @@ import { isSqlSimulation } from '@/lib/catalog/types'
  * JSON modules, the GitLab source hands in raw-URL fetches. Same code, same
  * checks, so the two sources cannot drift apart in install behaviour.
  *
+ * A package names its members by key. This is the one place where a key becomes
+ * a member: every reference is resolved to the identity (URN) of the member it
+ * names, so nothing behind the assembly looks a member up by a name.
+ *
  * Integrity failures throw {@link CatalogIntegrityError}: a package that does
- * not hang together (missing member file, identity mismatch) must never reach
+ * not hang together (missing member file, unknown reference) must never reach
  * the install path half-assembled.
  */
 
@@ -52,135 +57,11 @@ function requireOptionalLabel(value: unknown, where: string): void {
     }
 }
 
-function parseMembers(value: unknown, where: string): PackageMember[] {
-    if (value === undefined) return []
-    if (!Array.isArray(value)) {
-        throw new CatalogIntegrityError(`${where} is not an array`)
-    }
-    return value.map((member, index) => {
-        if (!isRecord(member)) {
-            throw new CatalogIntegrityError(`${where}[${index}] is not an object`)
-        }
-        const file = requireString(member, 'file', `${where}[${index}]`)
-        // Member files live flat inside core-ir/ and are embedded verbatim in
-        // raw fetch URLs. URL parsers normalise dot segments (plain AND
-        // percent-encoded), so a hostile name ('../…') would consume the
-        // pinned-SHA URL segment and re-target the fetch at a mutable ref —
-        // an allowlist is the only reliable guard.
-        if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(file)) {
-            throw new CatalogIntegrityError(
-                `${where}[${index}].file '${file}' is not a plain file name`,
-            )
-        }
-        const parameters = member.parameters
-        if (parameters !== undefined && !Array.isArray(parameters)) {
-            throw new CatalogIntegrityError(`${where}[${index}].parameters is not an array`)
-        }
-        return member as unknown as PackageMember
-    })
-}
-
-/** A dataset key: a slug, as the platform's named API slugs are. */
-const DATASET_KEY = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/
-const DATASET_KEY_MAX = 32
-
-/** The member lists whose members live in a dataset and name it; the others name none. */
-const DATASET_OWNED_LISTS = ['mappings', 'dataSinks', 'pipelines', 'apis', 'styles', 'layers', 'dashboards'] as const
-const SHARED_LISTS = ['dataStructures', 'dataSources', 'simulations'] as const
-
-/** The declared datasets of a package: each with a slug `key`, unique in the package, and a name. */
-function parseDataSets(value: unknown, where: string): DataSetDeclaration[] {
-    if (value === undefined) return []
-    if (!Array.isArray(value)) {
-        throw new CatalogIntegrityError(`${where}: members.dataSets is not an array`)
-    }
-    const keys = new Set<string>()
-    return value.map((dataSet, index) => {
-        const at = `${where}: members.dataSets[${index}]`
-        if (!isRecord(dataSet)) throw new CatalogIntegrityError(`${at} is not an object`)
-        const key = requireString(dataSet, 'key', at)
-        if (key.length > DATASET_KEY_MAX || !DATASET_KEY.test(key)) {
-            throw new CatalogIntegrityError(
-                `${at}: key '${key}' must be lowercase letters and digits with inner hyphens, at most ${DATASET_KEY_MAX} characters`,
-            )
-        }
-        if (keys.has(key)) throw new CatalogIntegrityError(`${at}: key '${key}' is used twice`)
-        keys.add(key)
-        requireString(dataSet, 'name', at)
-        if (dataSet.description !== undefined && typeof dataSet.description !== 'string') {
-            throw new CatalogIntegrityError(`${at}: description must be text`)
-        }
-        return dataSet as unknown as DataSetDeclaration
-    })
-}
-
-/**
- * Every member that lives in a dataset names one of the declared datasets, also when the package
- * has only one; the shared members name none. There is no implicit default dataset.
- */
-function checkDataSetReferences(members: Record<string, unknown>, keys: Set<string>, where: string): void {
-    for (const list of DATASET_OWNED_LISTS) {
-        const entries = members[list]
-        if (!Array.isArray(entries)) continue
-        entries.forEach((member, index) => {
-            const at = `${where}: members.${list}[${index}]`
-            const dataSet = isRecord(member) ? member.dataSet : undefined
-            if (typeof dataSet !== 'string' || !dataSet) {
-                throw new CatalogIntegrityError(`${at} must name its dataset in 'dataSet'`)
-            }
-            if (!keys.has(dataSet)) {
-                throw new CatalogIntegrityError(`${at}: dataSet '${dataSet}' is not declared in members.dataSets`)
-            }
-        })
-    }
-    for (const list of SHARED_LISTS) {
-        const entries = members[list]
-        if (!Array.isArray(entries)) continue
-        entries.forEach((member, index) => {
-            if (isRecord(member) && member.dataSet !== undefined) {
-                throw new CatalogIntegrityError(
-                    `${where}: members.${list}[${index}] belongs to no dataset and must not name one`,
-                )
-            }
-        })
-    }
-}
-
-/**
- * Validates an untyped JSON value as a package document. Deliberately
- * structural (presence + primitive types), not schema-based — the follow-up
- * that introduces Zod as the normative schema source replaces this.
- */
+/** Reads an untyped JSON value as a package document; the rules are in lib/catalog/package-manifest. */
 export function parsePackageManifest(value: unknown, where: string): PackageManifest {
-    if (!isRecord(value)) {
-        throw new CatalogIntegrityError(`${where}: manifest is not an object`)
-    }
-    for (const field of ['id', 'displayName', 'description', 'version', 'maintainer', 'license']) {
-        requireString(value, field, where)
-    }
-    if (value.type !== 'usecase' && value.type !== 'datastructure') {
-        throw new CatalogIntegrityError(`${where}: type must be 'usecase' or 'datastructure'`)
-    }
-    if (!Array.isArray(value.keywords)) {
-        throw new CatalogIntegrityError(`${where}: keywords is not an array`)
-    }
-    if (!isRecord(value.members)) {
-        throw new CatalogIntegrityError(`${where}: members is missing`)
-    }
-    const members = value.members
-    parseMembers(members.dataStructures, `${where}: members.dataStructures`)
-    parseMembers(members.dataSources, `${where}: members.dataSources`)
-    parseMembers(members.mappings, `${where}: members.mappings`)
-    parseMembers(members.dataSinks, `${where}: members.dataSinks`)
-    parseMembers(members.pipelines, `${where}: members.pipelines`)
-    parseMembers(members.simulations, `${where}: members.simulations`)
-    parseMembers(members.dashboards, `${where}: members.dashboards`)
-    parseMembers(members.apis, `${where}: members.apis`)
-    parseMembers(members.styles, `${where}: members.styles`)
-    parseMembers(members.layers, `${where}: members.layers`)
-    const dataSets = parseDataSets(members.dataSets, where)
-    checkDataSetReferences(members, new Set(dataSets.map((dataSet) => dataSet.key)), where)
-    return value as unknown as PackageManifest
+    const read = readPackageManifest(value)
+    if ('problems' in read) throw new CatalogIntegrityError(`${where}: ${read.problems.join('; ')}`)
+    return read.manifest
 }
 
 /** Generator kinds and their required numeric/array operands, mirroring the simulator's zod schema. */
@@ -370,12 +251,11 @@ function optionalStrings(document: Record<string, unknown>, field: string, where
  * Checks the geo members of a use case the way the platform will: each one by the rules of its
  * endpoint, and all of them together the way a release checks a dataset. A layer is served only
  * through an OWS API, an OWS API needs a PostGIS sink, an STA API a FROST sink — a package whose
- * release is certain to fail must not reach the install button. Layers reference sinks by title
- * and styles by name, like pipeline nodes reference their siblings.
+ * release is certain to fail must not reach the install button.
  */
 function validateGeoMembers(bundle: UseCaseEntry['bundle'], id: string): void {
     // A dataset serves its own APIs, styles and layers from its own sinks, so each dataset is
-    // checked on its own, and a layer finds sinks and styles only in its own dataset.
+    // checked on its own.
     for (const { key } of bundle.dataSets) {
         const own = <T extends { dataSet: string }>(members: T[] | undefined) =>
             (members ?? []).filter((member) => member.dataSet === key)
@@ -400,18 +280,10 @@ function validateGeoMembersOfDataSet(
     const layers = bundle.layers ?? []
     if (!apis.length && !styles.length && !layers.length) return
 
-    const sinkTypes = new Map<string, string>()
-    for (const sink of bundle.dataSinks) {
-        if (typeof sink.document.title === 'string') {
-            sinkTypes.set(sink.document.title, String(sink.document.connectionType ?? '').toLowerCase())
-        }
-    }
-
     const standards: string[] = []
     const slugs = new Set<string>()
     for (const api of apis) {
-        const where = `${id}: api '${String(api.document.slug ?? api.document.name ?? '?')}'`
-        requireString(api.document, 'name', where)
+        const where = `${id}: api '${api.key}'`
         const slug = requireString(api.document, 'slug', where)
         if (slug.length > 32 || !API_SLUG.test(slug)) {
             throw new CatalogIntegrityError(
@@ -436,7 +308,7 @@ function validateGeoMembersOfDataSet(
     if (standards.filter((standard) => standard === 'OWS').length > 1) {
         throw new CatalogIntegrityError(`${id}: a dataset serves at most one OWS api`)
     }
-    const sinkKinds = [...sinkTypes.values()]
+    const sinkKinds = bundle.dataSinks.map((sink) => String(sink.document.connectionType).toLowerCase())
     if (standards.includes('OWS') && !sinkKinds.includes('postgis')) {
         throw new CatalogIntegrityError(`${id}: an OWS api needs a bundled PostGIS data sink to serve`)
     }
@@ -446,8 +318,8 @@ function validateGeoMembersOfDataSet(
 
     const styleNames = new Set<string>()
     for (const style of styles) {
-        const where = `${id}: style '${String(style.document.name ?? '?')}'`
-        const name = requireString(style.document, 'name', where)
+        const where = `${id}: style '${style.key}'`
+        const { name } = style
         if (!STYLE_NAME.test(name)) {
             throw new CatalogIntegrityError(`${where}: name may contain only letters, digits, underscores and hyphens`)
         }
@@ -463,34 +335,17 @@ function validateGeoMembersOfDataSet(
     }
     const layerNames = new Set<string>()
     for (const layer of layers) {
-        const where = `${id}: layer '${String(layer.document.layerName ?? '?')}'`
-        const name = requireString(layer.document, 'layerName', where)
+        const where = `${id}: layer '${layer.key}'`
+        const { name } = layer
         if (!LAYER_NAME.test(name)) {
             throw new CatalogIntegrityError(
-                `${where}: layerName may contain only letters, digits, underscores and hyphens and must not start with a digit`,
+                `${where}: name may contain only letters, digits, underscores and hyphens and must not start with a digit`,
             )
         }
         if (layerNames.has(name)) {
-            throw new CatalogIntegrityError(`${where}: layerName '${name}' is used twice`)
+            throw new CatalogIntegrityError(`${where}: name '${name}' is used twice`)
         }
         layerNames.add(name)
-        const sinkRef = requireString(layer.document, 'sinkRef', where)
-        if (!sinkRef.startsWith('urn:') && !sinkTypes.has(sinkRef)) {
-            throw new CatalogIntegrityError(`${where}: sinkRef '${sinkRef}' matches no bundled datasink title`)
-        }
-        const defaultStyle = layer.document.defaultStyleRef
-        if (defaultStyle !== undefined && typeof defaultStyle !== 'string') {
-            throw new CatalogIntegrityError(`${where}: defaultStyleRef must be a style name`)
-        }
-        const styleRefs = [
-            ...(typeof defaultStyle === 'string' ? [defaultStyle] : []),
-            ...optionalStrings(layer.document, 'alternativeStyleRefs', where),
-        ]
-        for (const ref of styleRefs) {
-            if (!ref.startsWith('urn:') && !styleNames.has(ref)) {
-                throw new CatalogIntegrityError(`${where}: style '${ref}' matches no bundled style name`)
-            }
-        }
         optionalStrings(layer.document, 'attribute', where)
         optionalStrings(layer.document, 'keywords', where)
         if ((layer.document.nativeBoundingBox === undefined) !== (layer.document.latLonBoundingBox === undefined)) {
@@ -504,11 +359,12 @@ function validateGeoMembersOfDataSet(
 /**
  * The same check for a scenario that is not bundled yet: why the install would
  * refuse it against this structure, or undefined when it would not. The export
- * uses it to pick the message class and to refuse what no install accepts.
+ * uses it to pick the message class and to refuse what no install accepts. The
+ * caller knows which source the scenario feeds, and names it.
  */
 export function simulationProblem(simulation: BundledSimulation, structureModel: Record<string, unknown>): string | undefined {
     try {
-        validateSimulation(simulation, structureModel, `Demo-Daten für '${simulation.sourceRef}'`)
+        validateSimulation(simulation, structureModel, 'Demo-Daten')
         return undefined
     } catch (error) {
         if (error instanceof CatalogIntegrityError) return error.message
@@ -519,26 +375,26 @@ export function simulationProblem(simulation: BundledSimulation, structureModel:
 /** Reader for one member file; the two sources differ only in this function. */
 export type MemberReader = (file: string) => Record<string, unknown>
 
-export function assembleCatalogEntry(
-    manifest: PackageManifest,
-    readMember: MemberReader,
-): CatalogEntry {
+export function assembleCatalogEntry(value: unknown, readMember: MemberReader): CatalogEntry {
+    const manifest = parsePackageManifest(value, isRecord(value) && typeof value.id === 'string' ? value.id : 'package')
     const read = (member: PackageMember): Record<string, unknown> => {
-        const document = readMember(member.file)
+        const file = fileOf(member)
+        const document = readMember(file)
         if (!isRecord(document)) {
-            throw new CatalogIntegrityError(`${manifest.id}: member '${member.file}' is not a JSON object`)
+            throw new CatalogIntegrityError(`${manifest.id}: member '${file}' is not a JSON object`)
+        }
+        for (const field of FIELDS_OF_THE_MANIFEST[member.kind] ?? []) {
+            if (field in document) {
+                throw new CatalogIntegrityError(
+                    `${manifest.id}: ${member.kind} '${member.key}' states '${field}' in its file, which belongs in the manifest or is derived`,
+                )
+            }
         }
         return document
     }
 
     if (manifest.type === 'datastructure') {
-        const structureMembers = manifest.members.dataStructures
-        if (structureMembers.length !== 1) {
-            throw new CatalogIntegrityError(
-                `${manifest.id}: a datastructure entry has exactly one dataStructures member, found ${structureMembers.length}`,
-            )
-        }
-        const artifact = read(structureMembers[0])
+        const artifact = read(manifest.members[0])
         // Identity crosscheck: for a datastructure entry the catalogue id IS
         // the artifact's CORE URN — a file whose $id says otherwise is the
         // wrong file, however it got there.
@@ -547,171 +403,230 @@ export function assembleCatalogEntry(
                 `${manifest.id}: artifact $id '${String(artifact.$id)}' does not match the entry id`,
             )
         }
-        return {
-            manifest: manifest as DataStructureEntry['manifest'],
-            artifact,
-        }
+        return { manifest, artifact }
     }
+    return { manifest, bundle: assembleBundle(manifest, read) }
+}
 
-    // The same check as parsePackageManifest, because the mock fixtures come here without it.
-    const declared = parseDataSets(manifest.members.dataSets, manifest.id)
-    checkDataSetReferences(
-        manifest.members as unknown as Record<string, unknown>,
-        new Set(declared.map((dataSet) => dataSet.key)),
-        manifest.id,
-    )
-    const dataSetOf = (member: PackageMember): string => member.dataSet as string
+function assembleBundle(
+    manifest: UseCaseManifest,
+    read: (member: PackageMember) => Record<string, unknown>,
+): UseCaseEntry['bundle'] {
+    const at = (member: PackageMember) => `${manifest.id}: ${member.kind} '${member.key}'`
+
+    // A structure's name, description and identity live in the schema itself:
+    // structures refer to each other by $id, so the file has to state it.
+    const structureUrns = new Map<string, string>() // key → $id
+    const dataStructures = membersOf(manifest, 'datastructure').map((member) => {
+        const model = read(member)
+        const urn = requireString(model, '$id', at(member))
+        if (!isCoreUrn(urn)) {
+            throw new CatalogIntegrityError(`${at(member)}: $id '${urn}' is not a CORE URN`)
+        }
+        for (const [key, other] of structureUrns) {
+            if (logicalUrn(other) === logicalUrn(urn)) {
+                throw new CatalogIntegrityError(`${at(member)}: datastructure '${key}' has the same $id '${urn}'`)
+            }
+        }
+        structureUrns.set(member.key, urn)
+        return {
+            key: member.key,
+            urn,
+            name: requireString(model, 'title', at(member)),
+            description: typeof model.description === 'string' ? model.description : undefined,
+            model,
+        }
+    })
+
+    /**
+     * The identity of the member a reference names. A source or a structure serves every dataset
+     * of the package; what lives in a dataset is only known inside it.
+     */
+    const refer = (from: PackageMember, field: string, key: unknown, kind: MemberKind): string => {
+        const target = manifest.members.find((member) => member.kind === kind && member.key === key)
+        if (!target) {
+            throw new CatalogIntegrityError(`${at(from)}: ${field} '${String(key)}' names no ${kind} of the package`)
+        }
+        if ('dataSet' in target && 'dataSet' in from && target.dataSet !== from.dataSet) {
+            throw new CatalogIntegrityError(
+                `${at(from)}: ${field} '${target.key}' names a ${kind} of another dataset, '${target.dataSet}'`,
+            )
+        }
+        if (kind === 'datastructure') return structureUrns.get(target.key) as string
+        return memberUrn(manifest, kind, target.key)
+    }
+    const header = (member: { kind: MemberKind; key: string; name: string; description?: string }): BundledMember => ({
+        key: member.key,
+        urn: memberUrn(manifest, member.kind, member.key),
+        name: member.name,
+        ...(member.description !== undefined ? { description: member.description } : {}),
+    })
+    const connector = (member: PackageMember): Record<string, unknown> => {
+        const document = read(member)
+        requireString(document, 'connectionType', at(member))
+        if (document.element === undefined) return document
+        return { ...document, element: refer(member, 'element', document.element, 'datastructure') }
+    }
+    /** The platform reads the description of an API and a layer from their content only. */
+    const describedContent = (member: PackageMember & { description?: string }): Record<string, unknown> => ({
+        ...read(member),
+        ...(member.description !== undefined ? { description: member.description } : {}),
+    })
+
     const bundle: UseCaseEntry['bundle'] = {
-        dataSets: declared,
-        // A structure's display name and description live in the schema itself
-        // (title/description) — the package lists only the file, so there is
-        // exactly one place where the name can be edited.
-        dataStructures: manifest.members.dataStructures.map((member) => {
-            const model = read(member)
-            const title = model.title
-            if (typeof title !== 'string' || title.length === 0) {
-                throw new CatalogIntegrityError(
-                    `${manifest.id}: structure '${member.file}' has no title`,
-                )
-            }
+        dataSets: manifest.dataSets.map((dataSet) => ({ ...dataSet, urn: memberUrn(manifest, 'dataset', dataSet.key) })),
+        dataStructures,
+        dataSources: membersOf(manifest, 'datasource').map((member) => ({
+            ...header(member),
+            document: connector(member),
+            parameters: member.parameters,
+        })),
+        mappings: membersOf(manifest, 'mapping').map((member) => {
+            const document = read(member)
+            if (document.fields === undefined) throw new CatalogIntegrityError(`${at(member)}: field 'fields' is missing`)
             return {
-                name: title,
-                description: typeof model.description === 'string' ? model.description : undefined,
-                model,
+                ...header(member),
+                dataSet: member.dataSet,
+                document: {
+                    ...document,
+                    source: refer(member, 'source', document.source, 'datastructure'),
+                    target: refer(member, 'target', document.target, 'datastructure'),
+                },
             }
         }),
-        dataSources: (manifest.members.dataSources ?? []).map((member) => ({
-            document: read(member),
+        dataSinks: membersOf(manifest, 'datasink').map((member) => ({
+            ...header(member),
+            dataSet: member.dataSet,
+            document: connector(member),
             parameters: member.parameters,
         })),
-        mappings: (manifest.members.mappings ?? []).map((member) => {
-            const mapping = read(member)
-            requireString(mapping, 'mappingUrn', `${manifest.id}: mapping '${member.file}'`)
-            requireString(mapping, 'name', `${manifest.id}: mapping '${member.file}'`)
-            if (!isRecord(mapping.document)) {
-                throw new CatalogIntegrityError(
-                    `${manifest.id}: mapping '${member.file}' has no document`,
-                )
-            }
-            return { ...(mapping as unknown as BundledMapping), dataSet: dataSetOf(member) }
-        }),
-        dataSinks: (manifest.members.dataSinks ?? []).map((member) => ({
-            document: read(member),
-            parameters: member.parameters,
-            dataSet: dataSetOf(member),
-        })),
-        pipelines: (manifest.members.pipelines ?? []).map((member) => {
-            const pipeline = read(member)
-            requireString(pipeline, 'name', `${manifest.id}: pipeline '${member.file}'`)
-            if (!isRecord(pipeline.model)) {
-                throw new CatalogIntegrityError(
-                    `${manifest.id}: pipeline '${member.file}' has no model`,
-                )
-            }
-            return { ...(pipeline as unknown as BundledPipeline), dataSet: dataSetOf(member) }
+        pipelines: membersOf(manifest, 'pipeline').map((member) => {
+            const model = read(member)
+            if (!Array.isArray(model.nodes)) throw new CatalogIntegrityError(`${at(member)}: field 'nodes' is not a list`)
+            const nodes = model.nodes.map((node: unknown) => {
+                if (!isRecord(node)) return node
+                const resolved = { ...node }
+                for (const [field, kind] of NODE_REFERENCES) {
+                    if (node[field]) resolved[field] = refer(member, field, node[field], kind)
+                }
+                return resolved
+            })
+            return { ...header(member), dataSet: member.dataSet, model: { ...model, nodes } }
         }),
         simulations: [],
-        dashboards: (manifest.members.dashboards ?? []).map((member) => ({
-            file: member.file,
+        dashboards: membersOf(manifest, 'dashboard').map((member) => ({
+            key: member.key,
+            dataSet: member.dataSet,
             content: read(member),
-            dataSet: dataSetOf(member),
         })),
-        apis: (manifest.members.apis ?? []).map((member) => ({ document: read(member), dataSet: dataSetOf(member) })),
-        styles: (manifest.members.styles ?? []).map((member) => ({ document: read(member), dataSet: dataSetOf(member) })),
-        layers: (manifest.members.layers ?? []).map((member) => ({ document: read(member), dataSet: dataSetOf(member) })),
+        apis: membersOf(manifest, 'api').map((member) => ({
+            ...header(member),
+            dataSet: member.dataSet,
+            document: describedContent(member),
+        })),
+        styles: membersOf(manifest, 'style').map((member) => ({
+            ...header(member),
+            dataSet: member.dataSet,
+            document: read(member),
+        })),
+        layers: membersOf(manifest, 'layer').map((member) => {
+            const document = describedContent(member)
+            const styles = optionalStrings(document, 'alternativeStyleRefs', at(member))
+            return {
+                ...header(member),
+                dataSet: member.dataSet,
+                document: {
+                    ...document,
+                    sinkRef: refer(member, 'sinkRef', document.sinkRef, 'datasink'),
+                    ...(document.defaultStyleRef !== undefined
+                        ? { defaultStyleRef: refer(member, 'defaultStyleRef', document.defaultStyleRef, 'style') }
+                        : {}),
+                    ...(styles.length
+                        ? { alternativeStyleRefs: styles.map((key) => refer(member, 'alternativeStyleRefs', key, 'style')) }
+                        : {}),
+                },
+            }
+        }),
     }
     validateGeoMembers(bundle, manifest.id)
 
     // Simulations resolve against the datasources and structures above, so they
     // are assembled after the rest of the bundle exists.
-    bundle.simulations = (manifest.members.simulations ?? []).map((member) => {
-            const where = `${manifest.id}: simulation '${member.file}'`
-            const document = read(member)
-            requireString(document, 'sourceRef', where)
-            requireString(document, 'messageClass', where)
-            if (document.transport === 'sql') {
-                // A SQL scenario describes a table, not a topic and streams.
-                if (!isRecord(document.table)) {
-                    throw new CatalogIntegrityError(`${where} needs a 'table' with columns`)
-                }
-                if (!isRecord(document.fields) || Object.keys(document.fields).length === 0) {
-                    throw new CatalogIntegrityError(`${where} needs a non-empty fields object`)
-                }
-                if (typeof document.maxRows !== 'number') {
-                    throw new CatalogIntegrityError(
-                        `${where} needs maxRows — every pipeline run re-reads the whole table`,
-                    )
-                }
-                requireOptionalLabel(document.label, where)
-            } else {
-                requireString(document, 'topicBase', where)
-                if (!Array.isArray(document.streams) || document.streams.length === 0) {
-                    throw new CatalogIntegrityError(`${where} needs a non-empty streams array`)
-                }
-                for (const stream of document.streams) {
-                    if (isRecord(stream)) requireOptionalLabel(stream.label, `${where}, stream '${String(stream.name)}'`)
-                }
+    bundle.simulations = membersOf(manifest, 'simulation').map((member) => {
+        const where = at(member)
+        const document = read(member)
+        requireString(document, 'sourceRef', where)
+        requireString(document, 'messageClass', where)
+        if (document.transport === 'sql') {
+            // A SQL scenario describes a table, not a topic and streams.
+            if (!isRecord(document.table)) {
+                throw new CatalogIntegrityError(`${where} needs a 'table' with columns`)
             }
-            const simulation = document as unknown as BundledSimulation
-
-            // The scenario feeds a bundled datasource; resolve it by its title
-            // (the bundle-local handle), then the SOURCE structure by the URN
-            // the datasource's `element` names — the same resolution the
-            // platform performs at install time.
-            const source = bundle.dataSources.find(
-                (candidate) => candidate.document.title === simulation.sourceRef,
-            )
-            if (!source) {
+            if (!isRecord(document.fields) || Object.keys(document.fields).length === 0) {
+                throw new CatalogIntegrityError(`${where} needs a non-empty fields object`)
+            }
+            if (typeof document.maxRows !== 'number') {
                 throw new CatalogIntegrityError(
-                    `${where}: sourceRef '${simulation.sourceRef}' matches no bundled datasource title`,
+                    `${where} needs maxRows — every pipeline run re-reads the whole table`,
                 )
             }
-            const structure = bundle.dataStructures.find(
-                (candidate) => candidate.model.$id === source.document.element,
-            )
-            if (!structure) {
+            requireOptionalLabel(document.label, where)
+        } else {
+            requireString(document, 'topicBase', where)
+            if (!Array.isArray(document.streams) || document.streams.length === 0) {
+                throw new CatalogIntegrityError(`${where} needs a non-empty streams array`)
+            }
+            for (const stream of document.streams) {
+                if (isRecord(stream)) requireOptionalLabel(stream.label, `${where}, stream '${String(stream.name)}'`)
+            }
+        }
+        const simulation = document as unknown as BundledSimulation
+
+        // The scenario feeds a bundled datasource, and its messages instantiate
+        // the structure that datasource names as its element.
+        const source = bundle.dataSources.find((candidate) => candidate.key === simulation.sourceRef)
+        if (!source) {
+            throw new CatalogIntegrityError(`${where}: sourceRef '${simulation.sourceRef}' names no datasource of the package`)
+        }
+        const structure = dataStructures.find((candidate) => candidate.urn === source.document.element)
+        if (!structure) {
+            throw new CatalogIntegrityError(`${where}: datasource '${source.key}' names no structure as its element`)
+        }
+        // topicBase must agree with the datasource's subscription — exactly,
+        // or as its one-level-wildcard prefix. Field paths were validated from
+        // day one while the topic was not, and the gap shipped a scenario that
+        // published one level below an exact subscription: running streams,
+        // zero rows, no error anywhere.
+        if (isSqlSimulation(simulation)) {
+            if (source.document.connectionType !== 'sql') {
                 throw new CatalogIntegrityError(
-                    `${where}: datasource '${simulation.sourceRef}' names structure '${String(source.document.element)}', which is not bundled`,
+                    `${where}: a SQL scenario needs a SQL datasource, but '${source.key}' is '${String(source.document.connectionType)}'`,
                 )
             }
-            // topicBase must agree with the datasource's subscription — exactly,
-            // or as its one-level-wildcard prefix. Field paths were validated from
-            // day one while the topic was not, and the gap shipped a scenario that
-            // published one level below an exact subscription: running streams,
-            // zero rows, no error anywhere.
-            if (isSqlSimulation(simulation)) {
-                if (source.document.connectionType !== 'sql') {
-                    throw new CatalogIntegrityError(
-                        `${where}: a SQL scenario needs a SQL datasource, but '${simulation.sourceRef}' is '${String(source.document.connectionType)}'`,
-                    )
-                }
-                if (typeof source.document.table !== 'string' || !source.document.table) {
-                    throw new CatalogIntegrityError(
-                        `${where}: datasource '${simulation.sourceRef}' names no table to fill`,
-                    )
-                }
-            } else {
-                const topics = source.document.topics
-                const subscription =
-                    Array.isArray(topics) && typeof topics[0] === 'string' ? topics[0] : undefined
-                if (!subscription) {
-                    throw new CatalogIntegrityError(
-                        `${where}: datasource '${simulation.sourceRef}' declares no MQTT topics to publish into`,
-                    )
-                }
-                if (
-                    subscription !== simulation.topicBase &&
-                    subscription !== `${simulation.topicBase}/+` &&
-                    subscription !== `${simulation.topicBase}/#`
-                ) {
-                    throw new CatalogIntegrityError(
-                        `${where}: topicBase '${simulation.topicBase}' does not match the datasource subscription '${subscription}'`,
-                    )
-                }
+            if (typeof source.document.table !== 'string' || !source.document.table) {
+                throw new CatalogIntegrityError(`${where}: datasource '${source.key}' names no table to fill`)
             }
-            validateSimulation(simulation, structure.model, where)
-            return simulation
-        })
+        } else {
+            const topics = source.document.topics
+            const subscription = Array.isArray(topics) && typeof topics[0] === 'string' ? topics[0] : undefined
+            if (!subscription) {
+                throw new CatalogIntegrityError(
+                    `${where}: datasource '${source.key}' declares no MQTT topics to publish into`,
+                )
+            }
+            if (
+                subscription !== simulation.topicBase &&
+                subscription !== `${simulation.topicBase}/+` &&
+                subscription !== `${simulation.topicBase}/#`
+            ) {
+                throw new CatalogIntegrityError(
+                    `${where}: topicBase '${simulation.topicBase}' does not match the datasource subscription '${subscription}'`,
+                )
+            }
+        }
+        validateSimulation(simulation, structure.model, where)
+        return simulation
+    })
 
-    return { manifest: manifest as UseCaseEntry['manifest'], bundle }
+    return bundle
 }

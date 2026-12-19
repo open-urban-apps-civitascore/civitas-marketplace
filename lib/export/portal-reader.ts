@@ -97,7 +97,7 @@ export interface SnapshotStyle {
     sldContent: string
 }
 
-/** A map layer as the platform returns it: its sink and styles by id, which the package names by title and name. */
+/** A map layer as the platform returns it: its sink and styles by id, which the package names by key. */
 export interface SnapshotLayer {
     id: string
     layerName: string

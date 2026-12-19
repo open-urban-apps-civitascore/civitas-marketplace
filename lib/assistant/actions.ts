@@ -6,11 +6,9 @@ import { proposalSchema, proposalToEntry } from '@/lib/assistant/proposal'
 import { fetchCanCreateDatapool, fetchDatapools, type DatapoolOption } from '@/lib/datapools'
 import type { InstallResult } from '@/lib/install-actions'
 import {
-    InstallPayloadError,
     buildInstallationRequest,
     describeInstallFailure,
     summarizeInstallation,
-    type InstallationRequest,
     type InstallationReceipt,
 } from '@/lib/install-payload'
 import { getAccessToken, requireSession } from '@/lib/session'
@@ -54,13 +52,7 @@ export async function installProposal(raw: unknown): Promise<InstallResult> {
     if (!parsed.success) return { status: 'invalid', detail: 'Vorschlag ungültig.', httpStatus: 0 }
 
     const entry = proposalToEntry(parsed.data)
-    let request: InstallationRequest
-    try {
-        request = buildInstallationRequest(entry)
-    } catch (error) {
-        if (!(error instanceof InstallPayloadError)) throw error
-        return { status: 'error', detail: `Paket nicht installierbar: ${error.message}`, httpStatus: 0 }
-    }
+    const request = buildInstallationRequest(entry)
 
     const response = await fetch(`${process.env.API_BASE_URL}:${process.env.API_PORT}/v1/use-cases`, {
         method: 'POST',

@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-import { assembleCatalogEntry, parsePackageManifest } from '@/lib/catalog/assemble'
+import { assembleCatalogEntry } from '@/lib/catalog/assemble'
+import { membersOf } from '@/lib/catalog/package-manifest'
 import { checkPackage } from '@/lib/export/package-check'
 import type { InstanceSnapshot } from '@/lib/export/portal-reader'
 import { transformSnapshot, type ExportedPackage, type ExportOptions } from '@/lib/export/transform'
@@ -12,8 +13,8 @@ import { buildInstallationRequest } from '@/lib/install-payload'
 
 /**
  * Sharing a use case with a map: its named API, styles and layers travel in
- * the package, and the layer's references come out the way the install binds
- * them again (sink by title, styles by name). The proof is the way back: the
+ * the package, and the layer's references come out as the keys of its sink and
+ * its styles. The proof is the way back: the
  * exported package passes the package check, the shipped validator, and the
  * install's own reference resolution.
  */
@@ -128,23 +129,20 @@ describe('exporting a use case with a map', () => {
     const pkg = transformSnapshot(snapshot, options)
 
     it('carries the named API, the styles and the layer as members', () => {
-        expect(pkg.manifest.members.dataSets).toEqual([
+        expect(pkg.manifest.dataSets).toEqual([
             { key: 'kiez-baeume', name: 'Kiez-Bäume', description: 'Bäume mit Karte' },
         ])
-        expect(pkg.manifest.members.apis).toEqual([{ file: 'karte.api.json', dataSet: 'kiez-baeume' }])
-        expect(pkg.manifest.members.styles).toHaveLength(2)
-        expect(pkg.manifest.members.layers).toEqual([{ file: 'baeume.layer.json', dataSet: 'kiez-baeume' }])
-        expect(fileJson(pkg, 'core-ir/karte.api.json')).toEqual({
-            name: 'Kiez-Bäume Karte',
-            slug: 'karte',
-            standard: 'OWS',
-            description: 'Die Bäume als Kartendienst.',
-        })
+        expect(membersOf(pkg.manifest, 'api')).toEqual([
+            { kind: 'api', key: 'karte', name: 'Kiez-Bäume Karte', description: 'Die Bäume als Kartendienst.', dataSet: 'kiez-baeume' },
+        ])
+        expect(membersOf(pkg.manifest, 'style').map((style) => style.name)).toEqual(['baeume-gruen', 'baeume-orange'])
+        expect(membersOf(pkg.manifest, 'layer')).toEqual([{ kind: 'layer', key: 'baeume', name: 'baeume', dataSet: 'kiez-baeume' }])
+        expect(fileJson(pkg, 'core-ir/karte.api.json')).toEqual({ slug: 'karte', standard: 'OWS' })
     })
 
-    it("names the layer's sink by title and its styles by name, and drops the instance ids", () => {
+    it("names the layer's sink and styles by their keys, and drops the instance ids", () => {
         const layer = fileJson(pkg, 'core-ir/baeume.layer.json')
-        expect(layer.sinkRef).toBe('Baum-Tabelle')
+        expect(layer.sinkRef).toBe('baum-tabelle')
         expect(layer.defaultStyleRef).toBe('baeume-gruen')
         expect(layer.alternativeStyleRefs).toEqual(['baeume-orange'])
         expect(layer).not.toHaveProperty('dataSinkId')
@@ -157,8 +155,7 @@ describe('exporting a use case with a map', () => {
     })
 
     it("becomes an install request whose layer references resolve", () => {
-        const manifest = parsePackageManifest(fileJson(pkg, 'core-ir/manifest.json'), 'export')
-        const entry = assembleCatalogEntry(manifest, (file) => fileJson(pkg, `core-ir/${file}`))
+        const entry = assembleCatalogEntry(fileJson(pkg, 'core-ir/manifest.json'), (file) => fileJson(pkg, `core-ir/${file}`))
         const request = JSON.stringify(buildInstallationRequest(entry))
         expect(request).toContain('"defaultStyleRef":"urn:')
         expect(request).toContain('"alternativeStyleRefs":["urn:')
@@ -169,14 +166,14 @@ describe('exporting a use case with a map', () => {
             { ...snapshot, layers: [{ ...snapshot.layers![0], dataSinkId: 'elsewhere' }] },
             options,
         )
-        expect(orphan.manifest.members.layers).toBeUndefined()
+        expect(membersOf(orphan.manifest, 'layer')).toEqual([])
         expect(orphan.warnings.some((warning) => warning.includes('Kartenebene baeume'))).toBe(true)
     })
 
     it('adds no geo members to a package without a map', () => {
         const plain = transformSnapshot({ ...snapshot, apis: [], styles: [], layers: [] }, options)
-        expect(plain.manifest.members).not.toHaveProperty('apis')
-        expect(plain.manifest.members).not.toHaveProperty('layers')
+        const kinds = new Set(plain.manifest.members.map((member) => member.kind))
+        expect(kinds).toEqual(new Set(['datastructure', 'datasource', 'mapping', 'datasink', 'pipeline']))
     })
 })
 

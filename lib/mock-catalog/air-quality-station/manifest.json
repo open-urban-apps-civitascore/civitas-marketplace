@@ -1,4 +1,5 @@
 {
+  "formatVersion": 4,
   "id": "urn:core:standard:openurbanapps:datastructure:environment:airqualitystation:q7it0vhxlx",
   "type": "datastructure",
   "displayName": "Luftqualitäts-Messstation",
@@ -7,10 +8,8 @@
   "maintainer": "Open Urban Apps",
   "license": "EUPL-1.2",
   "keywords": ["umwelt", "luftqualitaet", "sensorik"],
-  "members": {
-    "dataStructures": [
-      { "file": "air-quality-station.datastructure.json" }
-    ]
-  },
+  "members": [
+    { "kind": "datastructure", "key": "air-quality-station" }
+  ],
   "dependencies": []
 }

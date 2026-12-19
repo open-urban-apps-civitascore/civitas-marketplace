@@ -31,7 +31,7 @@ describe('assembleCatalogEntry', () => {
                 'Verkehrszählung',
                 'Verkehrsmessung (Zielformat)',
             ])
-            expect(entry.bundle.mappings[0].mappingUrn).toMatch(/^urn:core:standard:/)
+            // Every other member is named by the manifest.
             expect(entry.bundle.pipelines[0].name).toBe('Zählung zu Messung')
         }
     })
@@ -64,12 +64,73 @@ describe('assembleCatalogEntry', () => {
         const entry = assembleCatalogEntry(traffic.manifest, readerFor(traffic.files))
         if (isDataStructureEntry(entry)) throw new Error('expected a use case')
         expect(entry.bundle.dashboards).toHaveLength(1)
-        expect(entry.bundle.dashboards?.[0].file).toBe('verkehrsmessung.dashboard.json')
+        expect(entry.bundle.dashboards?.[0].key).toBe('verkehrsmessung')
         // The fixture is a real Superset export in package form, so the install can import it.
         expect(() => readDashboardDocument(entry.bundle.dashboards?.[0].content)).not.toThrow()
     })
 })
 
+describe('references between members', () => {
+    const traffic = mockPackages.find(
+        (pkg) => pkg.manifest.id === 'urn:openurbanapps:usecase:verkehrszaehlung',
+    )!
+    const PIPELINE = 'zaehlung-zu-messung.pipeline.json'
+    const nodeOf = (model: Record<string, unknown>, kind: string) =>
+        (model.nodes as Record<string, unknown>[]).find((node) => node.kind === kind)!
+
+    const assembleWith = (change: (files: Record<string, Record<string, unknown>>) => void) => {
+        const files = structuredClone(traffic.files)
+        change(files)
+        const entry = assembleCatalogEntry(traffic.manifest, readerFor(files))
+        if (isDataStructureEntry(entry)) throw new Error('expected a use case')
+        return entry
+    }
+
+    it('become the identities of the members they name', () => {
+        const { bundle } = assembleWith(() => {})
+        const [source] = bundle.dataSources
+        const [mapping] = bundle.mappings
+        const [sink] = bundle.dataSinks
+        const { model } = bundle.pipelines[0]
+        expect(nodeOf(model, 'source').sourceRef).toBe(source.urn)
+        expect(nodeOf(model, 'mapping').mappingRef).toBe(mapping.urn)
+        expect(nodeOf(model, 'sink').sinkRef).toBe(sink.urn)
+        expect([source.document.element, mapping.document.source]).toEqual([bundle.dataStructures[0].urn, bundle.dataStructures[0].urn])
+        expect([sink.document.element, mapping.document.target]).toEqual([bundle.dataStructures[1].urn, bundle.dataStructures[1].urn])
+        for (const { urn } of [source, mapping, sink, bundle.pipelines[0]]) expect(urn).toMatch(/^urn:core:standard:openurbanapps:/)
+    })
+
+    it('are refused when no member of that kind has the key, with the place and the key', () => {
+        expect(() => assembleWith((files) => { nodeOf(files[PIPELINE], 'sink').sinkRef = 'zaehlstellen-feed' })).toThrow(
+            /pipeline 'zaehlung-zu-messung': sinkRef 'zaehlstellen-feed' names no datasink of the package/,
+        )
+    })
+
+    it('are refused when they lead into another dataset', () => {
+        const twoDataSets = mockPackages.find((pkg) => pkg.manifest.id === 'urn:openurbanapps:usecase:luft-und-verkehr')!
+        const files = structuredClone(twoDataSets.files)
+        nodeOf(files[PIPELINE], 'sink').sinkRef = 'frost-observations'
+        expect(() => assembleCatalogEntry(twoDataSets.manifest, readerFor(files))).toThrow(
+            /'frost-observations' names a datasink of another dataset, 'luftqualitaet'/,
+        )
+    })
+
+    it('leave no second place for a name or an identity: the file must not state them', () => {
+        expect(() => assembleWith((files) => { files[PIPELINE].name = 'Anderer Name' })).toThrow(/states 'name' in its file/)
+        expect(() => assembleWith((files) => { files['zaehlstellen-feed.datasource.json'].id = 'urn:x' })).toThrow(/states 'id' in its file/)
+    })
+
+    it('need structures with an identity of their own', () => {
+        expect(() =>
+            assembleWith((files) => {
+                files['verkehrsmessung.datastructure.json'].$id = files['verkehrszaehlung.datastructure.json'].$id
+            }),
+        ).toThrow(/datastructure 'verkehrszaehlung' has the same \$id/)
+        expect(() => assembleWith((files) => { files['verkehrsmessung.datastructure.json'].$id = 'verkehrsmessung' })).toThrow(
+            /is not a CORE URN/,
+        )
+    })
+})
 
 describe('simulation validation', () => {
     const traffic = mockPackages.find(
@@ -92,9 +153,9 @@ describe('simulation validation', () => {
         expect(first.streams.length).toBeGreaterThanOrEqual(3)
     })
 
-    it('refuses a sourceRef that matches no bundled datasource', () => {
-        expect(withSimulation((s) => { s.sourceRef = 'Gibt es nicht' })).toThrow(
-            /matches no bundled datasource/,
+    it('refuses a sourceRef that names no source of the package', () => {
+        expect(withSimulation((s) => { s.sourceRef = 'gibt-es-nicht' })).toThrow(
+            /sourceRef 'gibt-es-nicht' names no datasource/,
         )
     })
 

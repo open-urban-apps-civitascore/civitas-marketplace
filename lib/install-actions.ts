@@ -18,7 +18,6 @@ import {
     type WaitOptions,
 } from '@/lib/release-chain'
 import {
-    InstallPayloadError,
     applyDeclaredDsnOverride,
     applyDeclaredUrlOverride,
     artifactCounts,
@@ -155,19 +154,9 @@ export async function installEntry(
         effectiveEntry = withInstanceAddresses(entry, dataSourceMode, customBrokerUrl)
     }
 
-    let request: InstallationRequest
-    try {
-        request = buildInstallationRequest(effectiveEntry, datapoolId || undefined)
-    } catch (error) {
-        if (!(error instanceof InstallPayloadError)) throw error
-        return {
-            status: 'error',
-            detail: `Paket nicht installierbar: ${error.message}`,
-            httpStatus: 0,
-        }
-    }
+    let request = buildInstallationRequest(effectiveEntry, datapoolId || undefined)
 
-    // The new pool comes only now, once the package has become a valid request:
+    // The new pool comes only now, once the package has been read and has become a request:
     // a package that cannot be installed must not leave an empty pool behind.
     let createdPool: DatapoolOption | undefined
     if (newDatapoolName && !isDataStructureEntry(effectiveEntry)) {
@@ -501,14 +490,14 @@ async function registerDashboards(
     for (const dashboard of dashboards) {
         const dataSetId = dataSetIdOf(dashboard.dataSet)
         if (!dataSetId) {
-            refusals += ` · Dashboard ${dashboard.file} NICHT angelegt: Antwort trägt keinen Datensatz „${dashboard.dataSet}“`
+            refusals += ` · Dashboard ${dashboard.key} NICHT angelegt: Antwort trägt keinen Datensatz „${dashboard.dataSet}“`
             continue
         }
         let creation: DashboardCreation
         try {
             creation = dashboardCreation(dashboard, released)
         } catch (error) {
-            refusals += ` · Dashboard ${dashboard.file} NICHT angelegt: ${reasonOf(error)}`
+            refusals += ` · Dashboard ${dashboard.key} NICHT angelegt: ${reasonOf(error)}`
             continue
         }
         try {

@@ -1,4 +1,5 @@
 {
+  "formatVersion": 4,
   "id": "urn:openurbanapps:usecase:luft-und-verkehr",
   "type": "usecase",
   "displayName": "Luft und Verkehr",
@@ -6,78 +7,102 @@
   "version": "1.0.0",
   "maintainer": "Open Urban Apps",
   "license": "EUPL-1.2",
-  "keywords": [
-    "umwelt",
-    "verkehr",
-    "test"
+  "keywords": ["umwelt", "verkehr", "test"],
+  "domain": "environment",
+  "dataSets": [
+    {
+      "key": "luftqualitaet",
+      "name": "Luftqualität",
+      "description": "Messwerte der Luftqualitäts-Stationen im SensorThings-Format."
+    },
+    {
+      "key": "verkehrszaehlung",
+      "name": "Verkehrszählung",
+      "description": "Normalisierte Messungen der Zählstellen in einer PostGIS-Tabelle."
+    }
   ],
-  "members": {
-    "dataSets": [
-      {
-        "key": "luftqualitaet",
-        "name": "Luftqualität",
-        "description": "Messwerte der Luftqualitäts-Stationen im SensorThings-Format."
-      },
-      {
-        "key": "verkehrszaehlung",
-        "name": "Verkehrszählung",
-        "description": "Normalisierte Messungen der Zählstellen in einer PostGIS-Tabelle."
-      }
-    ],
-    "dataStructures": [
-      { "file": "luftmessung.datastructure.json" },
-      { "file": "luftstation.datastructure.json" },
-      { "file": "verkehrszaehlung.datastructure.json" },
-      { "file": "verkehrsmessung.datastructure.json" }
-    ],
-    "dataSources": [
-      {
-        "file": "luftmessungs-feed.datasource.json",
-        "parameters": [
-          {
-            "field": "urls",
-            "label": "MQTT-Broker-URLs",
-            "description": "Broker-Adresse(n) der Ziel-Instanz; Standard ist der Plattform-Broker."
-          }
-        ]
-      },
-      {
-        "file": "zaehlstellen-feed.datasource.json",
-        "parameters": [
-          {
-            "field": "urls",
-            "label": "MQTT-Broker-URLs",
-            "description": "Broker-Adresse(n) der Ziel-Instanz; Standard ist der Plattform-Broker."
-          }
-        ]
-      }
-    ],
-    "mappings": [
-      { "file": "luftmessung-zu-station.mapping.json", "dataSet": "luftqualitaet" },
-      { "file": "zaehlung-zu-messung.mapping.json", "dataSet": "verkehrszaehlung" }
-    ],
-    "dataSinks": [
-      { "file": "frost-observations.datasink.json", "dataSet": "luftqualitaet" },
-      {
-        "file": "verkehrsmessung-tabelle.datasink.json",
-        "dataSet": "verkehrszaehlung",
-        "parameters": [
-          {
-            "field": "tableName",
-            "label": "PostGIS-Tabellenname",
-            "description": "Name der Zieltabelle in der PostGIS-Datenbank der Instanz."
-          }
-        ]
-      }
-    ],
-    "pipelines": [
-      { "file": "luftqualitaets-import.pipeline.json", "dataSet": "luftqualitaet" },
-      { "file": "zaehlung-zu-messung.pipeline.json", "dataSet": "verkehrszaehlung" }
-    ],
-    "simulations": [
-      { "file": "luftmessung.simulation.json" },
-      { "file": "zaehlstellen.simulation.json" }
-    ]
-  },
+  "members": [
+    { "kind": "datastructure", "key": "luftmessung" },
+    { "kind": "datastructure", "key": "luftstation" },
+    { "kind": "datastructure", "key": "verkehrszaehlung" },
+    { "kind": "datastructure", "key": "verkehrsmessung" },
+    {
+      "kind": "datasource",
+      "key": "luftmessungs-feed",
+      "name": "Luftmessungs-Feed",
+      "description": "Empfängt die Luftqualitätsmessungen der Stationen über den Plattform-Broker (MQTT).",
+      "parameters": [
+        {
+          "field": "urls",
+          "label": "MQTT-Broker-URLs",
+          "description": "Broker-Adresse(n) der Ziel-Instanz; Standard ist der Plattform-Broker."
+        }
+      ]
+    },
+    {
+      "kind": "datasource",
+      "key": "zaehlstellen-feed",
+      "name": "Zählstellen-Feed",
+      "description": "Empfängt die Zählungen der Sensoren über den Plattform-Broker (MQTT).",
+      "parameters": [
+        {
+          "field": "urls",
+          "label": "MQTT-Broker-URLs",
+          "description": "Broker-Adresse(n) der Ziel-Instanz; Standard ist der Plattform-Broker."
+        }
+      ]
+    },
+    {
+      "kind": "mapping",
+      "key": "luftmessung-zu-station",
+      "name": "Luftmessung → Luftstation",
+      "description": "Übersetzt die PM2,5-Rohmessung in den SensorThings-Baum der Zielstruktur: Station und Messreihe werden über properties.reference gesucht und beim ersten Datensatz vollständig angelegt (find-or-create, daher die konstanten Stammdaten-Felder), die Beobachtung wird an die Messreihe angehängt.",
+      "dataSet": "luftqualitaet"
+    },
+    {
+      "kind": "mapping",
+      "key": "zaehlung-zu-messung",
+      "name": "Zählung → Verkehrsmessung",
+      "description": "Übersetzt das Geräteformat der Zählstellen in das normalisierte Zielformat: Feldnamen werden sprechend, Zahlen bekommen echte Typen, der ISO-Zeitstempel wird unverändert durchgereicht.",
+      "dataSet": "verkehrszaehlung"
+    },
+    {
+      "kind": "datasink",
+      "key": "frost-observations",
+      "name": "Sensordaten-Speicher",
+      "description": "Legt Station und Messreihe im SensorThings-Speicher (FROST-Server) der Instanz an und hängt die Beobachtungen an (find-or-create).",
+      "dataSet": "luftqualitaet"
+    },
+    {
+      "kind": "datasink",
+      "key": "verkehrsmessung-tabelle",
+      "name": "Verkehrsmessung-Tabelle",
+      "description": "Schreibt die normalisierten Messungen in eine PostGIS-Tabelle der Instanz.",
+      "dataSet": "verkehrszaehlung",
+      "parameters": [
+        {
+          "field": "tableName",
+          "label": "PostGIS-Tabellenname",
+          "description": "Name der Zieltabelle in der PostGIS-Datenbank der Instanz."
+        }
+      ]
+    },
+    {
+      "kind": "pipeline",
+      "key": "luftqualitaets-import",
+      "name": "Luftqualitäts-Import",
+      "description": "Liest den Luftmessungs-Feed, übersetzt die PM2,5-Messung mit dem Mapping in den SensorThings-Baum (Station → Messreihe → Beobachtung) und schreibt ihn in den FROST-Speicher.",
+      "dataSet": "luftqualitaet"
+    },
+    {
+      "kind": "pipeline",
+      "key": "zaehlung-zu-messung",
+      "name": "Zählung zu Messung",
+      "description": "Liest den Zählstellen-Feed, übersetzt ihn mit dem Mapping ins normalisierte Zielformat und schreibt in die PostGIS-Tabelle.",
+      "dataSet": "verkehrszaehlung"
+    },
+    { "kind": "simulation", "key": "luftmessung" },
+    { "kind": "simulation", "key": "zaehlstellen" }
+  ],
   "dependencies": []
 }

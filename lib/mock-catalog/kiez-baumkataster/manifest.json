@@ -1,4 +1,5 @@
 {
+  "formatVersion": 4,
   "id": "urn:openurbanapps:usecase:kiez-baumkataster",
   "type": "usecase",
   "displayName": "Kiez-Baumkataster",
@@ -6,57 +7,68 @@
   "version": "1.1.0",
   "maintainer": "Open Urban Apps",
   "license": "EUPL-1.2",
-  "keywords": [
-    "baumkataster",
-    "stadtgruen",
-    "karte",
-    "sql"
+  "keywords": ["baumkataster", "stadtgruen", "karte", "sql"],
+  "domain": "environment",
+  "dataSets": [
+    {
+      "key": "kiez-baumkataster",
+      "name": "Kiez-Baumkataster",
+      "description": "Baumkataster aus einer Fachverfahrens-Datenbank: SQL-Quelle mit Cron-Abruf, Geometrie-Mapping und PostGIS-Senke für den Karten-Layer."
+    }
   ],
-  "members": {
-    "dataSets": [
-      {
-        "key": "kiez-baumkataster",
-        "name": "Kiez-Baumkataster",
-        "description": "Baumkataster aus einer Fachverfahrens-Datenbank: SQL-Quelle mit Cron-Abruf, Geometrie-Mapping und PostGIS-Senke für den Karten-Layer."
-      }
-    ],
-    "dataStructures": [
-      { "file": "baumkataster-zeile.datastructure.json" },
-      { "file": "kiez-baum.datastructure.json" }
-    ],
-    "dataSources": [
-      { "file": "baumkataster-db.datasource.json" }
-    ],
-    "mappings": [
-      { "file": "kataster-import.mapping.json", "dataSet": "kiez-baumkataster" }
-    ],
-    "dataSinks": [
-      {
-        "file": "kiez-baeume-tabelle.datasink.json",
-        "dataSet": "kiez-baumkataster",
-        "parameters": [
-          {
-            "field": "tableName",
-            "label": "PostGIS-Tabellenname",
-            "description": "Name der Zieltabelle in der PostGIS-Datenbank der Instanz."
-          }
-        ]
-      }
-    ],
-    "pipelines": [
-      { "file": "kataster-import.pipeline.json", "dataSet": "kiez-baumkataster" }
-    ],
-    "apis": [
-      { "file": "kiez-karte.api.json", "dataSet": "kiez-baumkataster" }
-    ],
-    "styles": [
-      { "file": "baeume-gruen.style.json", "dataSet": "kiez-baumkataster" },
-      { "file": "baeume-orange.style.json", "dataSet": "kiez-baumkataster" }
-    ],
-    "layers": [
-      { "file": "baeume.layer.json", "dataSet": "kiez-baumkataster" }
-    ],
-    "simulations": []
-  },
+  "members": [
+    { "kind": "datastructure", "key": "baumkataster-zeile" },
+    { "kind": "datastructure", "key": "kiez-baum" },
+    {
+      "kind": "datasource",
+      "key": "baumkataster-db",
+      "name": "Baumkataster-DB",
+      "description": "Liest das Baumkataster per Cron aus der PostgreSQL-Datenbank des Fachverfahrens (Vollabzug je Lauf; Dedup übernimmt der UPSERT der Senke)."
+    },
+    {
+      "kind": "mapping",
+      "key": "kataster-import",
+      "name": "Kataster → Kiez-Baum",
+      "description": "Übersetzt die Kataster-Zeile ins Zielformat: snake_case wird camelCase, Zahlen bekommen echte Typen, und lon/lat werden mit geoPoint zur Point-Geometrie zusammengesetzt.",
+      "dataSet": "kiez-baumkataster"
+    },
+    {
+      "kind": "datasink",
+      "key": "kiez-baeume-tabelle",
+      "name": "Kiez-Bäume-Tabelle",
+      "description": "Schreibt die Bäume per UPSERT (Schlüssel baumId) in eine PostGIS-Tabelle mit Geometriespalte — die Datenbasis des Karten-Layers.",
+      "dataSet": "kiez-baumkataster",
+      "parameters": [
+        {
+          "field": "tableName",
+          "label": "PostGIS-Tabellenname",
+          "description": "Name der Zieltabelle in der PostGIS-Datenbank der Instanz."
+        }
+      ]
+    },
+    {
+      "kind": "pipeline",
+      "key": "kataster-import",
+      "name": "Kataster-Import",
+      "description": "Cron-getriggerter Vollabzug der Kataster-Tabelle, Mapping ins Zielformat mit Geometrie, UPSERT in die PostGIS-Tabelle.",
+      "dataSet": "kiez-baumkataster"
+    },
+    {
+      "kind": "api",
+      "key": "kiez-karte",
+      "name": "Kiez-Bäume Karte",
+      "description": "Die Straßenbäume des Kiezes als Kartendienst (WMS und WFS).",
+      "dataSet": "kiez-baumkataster"
+    },
+    { "kind": "style", "key": "baeume-gruen", "name": "baeume-gruen", "dataSet": "kiez-baumkataster" },
+    { "kind": "style", "key": "baeume-orange", "name": "baeume-orange", "dataSet": "kiez-baumkataster" },
+    {
+      "kind": "layer",
+      "key": "baeume",
+      "name": "baeume",
+      "description": "Straßenbäume des Kiezes aus dem Baumkataster.",
+      "dataSet": "kiez-baumkataster"
+    }
+  ],
   "dependencies": []
 }

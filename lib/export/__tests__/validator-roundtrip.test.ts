@@ -217,9 +217,9 @@ describe.skipIf(!hasPython)('exported package against the real validate-bundle.p
         const pkg = transformSnapshot(frostSnapshot, options)
         const sink = JSON.parse(pkg.files['core-ir/messwerte.datasink.json'])
         const mapping = JSON.parse(pkg.files['core-ir/luft-zu-beobachtung.mapping.json'])
-        // The port travels, and the element is re-identified like the mapping's target.
+        // The port travels, and the element names the same structure as the mapping's target.
         expect(sink.port).toBe('Observations')
-        expect(sink.element).toBe(mapping.document.target)
+        expect([sink.element, mapping.target]).toEqual(['beobachtung', 'beobachtung'])
         const run = runShippedValidator(pkg)
         expect(run.status).toBe(0)
         expect(run.output).toMatch(/^Package OK/)
@@ -237,9 +237,13 @@ describe.skipIf(!hasPython)('exported package against the real validate-bundle.p
         const logical = BEOBACHTUNG.slice(0, BEOBACHTUNG.lastIndexOf(':'))
         expect(run.status).toBe(1)
         expect(run.errors).toEqual([
-            `core-ir/luft-zu-beobachtung.mapping.json: mapping target '${logical}' is not a bundled structure $id`,
-            `core-ir/messwerte.datasink.json: element '${logical}' is not a bundled structure $id`,
+            `core-ir/luft-zu-beobachtung.mapping.json: target '${logical}' names no datastructure of the package`,
+            `core-ir/messwerte.datasink.json: element '${logical}' names no datastructure of the package`,
         ])
-        expect(checkPackage(pkg.files).sort()).toEqual([...run.errors].sort())
+        // The install's own assembly stops at the first of them, and so does the check that uses it.
+        expect(checkPackage(pkg.files)).toEqual([
+            `Die Installation würde das Paket ablehnen: urn:stadt:usecase:luft-und-baeume: ` +
+                `mapping 'luft-zu-beobachtung': target '${logical}' names no datastructure of the package`,
+        ])
     })
 })

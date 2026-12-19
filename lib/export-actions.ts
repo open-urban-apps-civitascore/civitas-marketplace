@@ -1,5 +1,6 @@
 'use server'
 
+import { fileOf, membersOf } from '@/lib/catalog/package-manifest'
 import { useCaseSlugPattern } from '@/lib/catalog/use-case-id'
 import { applyCatalogEntry, buildCatalogEntry, catalogInputFromManifest } from '@/lib/export/catalog-entry'
 import {
@@ -265,6 +266,7 @@ async function buildPackage(
 
 function summarise(pkg: ExportedPackage, target: ExportTarget | undefined, form: ExportForm): PreviewSummary {
     const dir = target ? packageDir(target, form.options.slug) : form.options.slug
+    const simulations = membersOf(pkg.manifest, 'simulation')
     return {
         packageDir: dir,
         branch: bundleBranch(form.options.slug, form.options.version),
@@ -278,9 +280,9 @@ function summarise(pkg: ExportedPackage, target: ExportTarget | undefined, form:
         warnings: pkg.warnings,
         errors: checkPackage(pkg.files),
         demo: {
-            scenarios: pkg.manifest.members.simulations?.length ?? 0,
-            streams: (pkg.manifest.members.simulations ?? []).reduce((count, member) => {
-                const document = JSON.parse(pkg.files[`core-ir/${member.file}`]) as { streams?: unknown[] }
+            scenarios: simulations.length,
+            streams: simulations.reduce((count, member) => {
+                const document = JSON.parse(pkg.files[`core-ir/${fileOf(member)}`]) as { streams?: unknown[] }
                 return count + (Array.isArray(document.streams) ? document.streams.length : 1)
             }, 0),
         },
@@ -295,7 +297,7 @@ function mergeRequestBody(
     removed: string[],
 ): string {
     const identityRows = preview.identities
-        .map((i) => `| ${i.kind} | ${i.title} | \`${i.to}\` | ${i.kept ? 'kept' : 'derived'} |`)
+        .map((i) => `| ${i.title} | \`${i.to}\` | ${i.kept ? 'kept' : 'derived'} |`)
         .join('\n')
     const strippedRows = preview.stripped.length
         ? [...new Set(preview.stripped.map((s) => `- \`${s.file}\` → \`${s.field}\` (${s.reason})`))].join('\n')
@@ -320,8 +322,10 @@ function mergeRequestBody(
         '',
         '## Identities',
         '',
-        '| kind | member | logical URN | origin |',
-        '|---|---|---|---|',
+        'A data structure states its own identity. All others follow from the package id, the kind and the key.',
+        '',
+        '| data structure | logical URN | origin |',
+        '|---|---|---|',
         identityRows,
         '',
         '## Credentials stripped on export',
@@ -400,7 +404,7 @@ export async function exportAction(
                 status: preview.errors.length ? 'invalid' : 'ok',
                 detail: preview.errors.length
                     ? `Das Paket würde die Paketprüfung nicht bestehen (${preview.errors.length} Fehler) - siehe unten.`
-                    : `${preview.files.length} Dateien, ${preview.identities.length} Kennungen, ${preview.stripped.length} entfernte Zugangsdaten.`,
+                    : `${preview.files.length} Dateien, ${preview.manifest.members.length} Bausteine, ${preview.stripped.length} entfernte Zugangsdaten.`,
                 preview,
             }
         }

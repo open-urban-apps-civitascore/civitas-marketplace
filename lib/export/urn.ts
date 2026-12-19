@@ -15,15 +15,6 @@ export function deriveDisambiguator(key: string): string {
     return out
 }
 
-export type CoreArtifactType =
-    | 'element'
-    | 'datastructure'
-    | 'dataset'
-    | 'mapping'
-    | 'pipeline'
-    | 'datasource'
-    | 'datasink'
-
 export interface CoreUrn {
     scope: string
     owner: string
@@ -78,13 +69,27 @@ export function urnSegment(value: string, fallback: string): string {
     return segment === 'unnamed' ? fallback : segment
 }
 
+/** The identity a share gives a data structure, the one kind of member that states its own (`$id`). */
 export function catalogUrn(
     publisher: string,
-    type: CoreArtifactType,
+    type: 'datastructure' | 'element',
     domain: string,
     title: string,
 ): string {
     const name = compactName(title)
     const disambiguator = deriveDisambiguator(`${publisher}#${name}`)
     return `urn:core:standard:${publisher}:${type}:${domain}:${name}:${disambiguator}`
+}
+
+/**
+ * The identity of every other member of a package, and of its datasets: derived from the package
+ * id, the kind and the key, which is unique per kind in the package. So the same package always
+ * sends the same URNs, and two packages may use the same key. Publisher and subject area are only
+ * there to be read; the disambiguator alone tells the identities apart.
+ */
+export function memberUrn(manifest: { id: string; domain: string }, kind: string, key: string): string {
+    const publisher = manifest.id.split(':')[1]
+    const name = compactName(key)
+    const disambiguator = deriveDisambiguator(`${manifest.id}#${kind}#${name}`)
+    return `urn:core:standard:${publisher}:${kind}:${manifest.domain}:${name}:${disambiguator}`
 }

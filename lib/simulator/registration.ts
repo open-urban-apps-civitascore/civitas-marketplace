@@ -1,6 +1,5 @@
-import { isSqlSimulation } from '@/lib/catalog/types'
+import { fedSource, isSqlSimulation } from '@/lib/catalog/types'
 import type { BundledDataSource, BundledSimulation, SimulationStream, UseCaseEntry } from '@/lib/catalog/types'
-import { slugify } from '@/lib/export/urn'
 import { dataSetIdentity, type InstallationReceipt, type InstalledArtifactLine } from '@/lib/install-payload'
 import type {
     ArtifactRef,
@@ -11,24 +10,21 @@ import type {
 } from '@/lib/simulator/client'
 
 /**
- * The dataset a stream's data ends up in: the one whose pipeline reads the stream's source, found
- * by the source's title or package identity in the pipeline's nodes. A source can serve several
- * datasets, and the simulator keeps one per stream, so the first pipeline that reads it decides.
- * Without such a pipeline, the use case's first dataset.
+ * The dataset a stream's data ends up in: the one whose pipeline reads the stream's source. A
+ * source can serve several datasets, and the simulator keeps one per stream, so the first pipeline
+ * that reads it decides. Without such a pipeline, the use case's first dataset.
  */
 function readingDataSetLine(
     entry: UseCaseEntry,
     source: BundledDataSource | undefined,
-    sourceRef: string,
     installation: InstallationReceipt | undefined,
 ): InstalledArtifactLine | undefined {
     const lines = (installation?.artifacts ?? []).filter((line) => line.artifactType === 'DATA_SET')
-    const sourceUrn = typeof source?.document.id === 'string' ? source.document.id : undefined
-    const names = (value: unknown) => value === sourceRef || (sourceUrn !== undefined && value === sourceUrn)
-    const reads = (node: unknown) =>
-        typeof node === 'object' &&
-        node !== null &&
-        (names((node as Record<string, unknown>).sourceRef) || names((node as Record<string, unknown>).lookupSourceRef))
+    const reads = (node: unknown) => {
+        if (!source || typeof node !== 'object' || node === null) return false
+        const { sourceRef, lookupSourceRef } = node as Record<string, unknown>
+        return sourceRef === source.urn || lookupSourceRef === source.urn
+    }
     const pipeline = entry.bundle.pipelines.find(
         (candidate) => Array.isArray(candidate.model.nodes) && candidate.model.nodes.some(reads),
     )
@@ -92,25 +88,24 @@ export function planSimulations(
     installation?: InstallationReceipt,
 ): PlannedSimulation[] {
     return entry.bundle.simulations.flatMap((simulation): PlannedSimulation[] => {
-        const source = entry.bundle.dataSources.find(
-            (candidate) => candidate.document.title === simulation.sourceRef,
-        )
+        const source = fedSource(entry.bundle, simulation)
+        const sourceName = source?.name ?? simulation.sourceRef
         const describe = (label: string, stream?: string) =>
-            describeStream({ entry, source, sourceRef: simulation.sourceRef, installationId, installation, label, stream })
+            describeStream({ entry, source, sourceName, installationId, installation, label, stream })
 
         if (isSqlSimulation(simulation)) {
             const table = source?.document.table
             if (typeof table !== 'string' || !table) {
                 throw new Error(
-                    `Simulation '${simulation.sourceRef}': Datenquelle nennt keine Tabelle, die befüllt werden könnte`,
+                    `Simulation '${sourceName}': Datenquelle nennt keine Tabelle, die befüllt werden könnte`,
                 )
             }
             const readDsn = typeof source?.document.dsn === 'string' ? source.document.dsn : undefined
             return [
                 {
-                    id: `${simulationIdPrefix(installationId)}${slugify(simulation.sourceRef)}`,
+                    id: `${simulationIdPrefix(installationId)}${simulation.sourceRef}`,
                     input: {
-                        ...describe(simulation.label ?? simulation.sourceRef),
+                        ...describe(simulation.label ?? sourceName),
                         transport: { kind: 'sql' as const, table, ...(readDsn ? { readDsn } : {}) },
                         scenario: scenarioOf(simulation),
                         enabled: true,
@@ -122,10 +117,10 @@ export function planSimulations(
         const brokerUrl = brokerUrlOverride?.trim() || firstUrlOf(source)
         if (!brokerUrl) {
             throw new Error(
-                `Simulation '${simulation.sourceRef}': Datenquelle nennt keine Broker-URL und kein Override ist gesetzt`,
+                `Simulation '${sourceName}': Datenquelle nennt keine Broker-URL und kein Override ist gesetzt`,
             )
         }
-        const topicFor = topicPlanner(source, simulation.sourceRef)
+        const topicFor = topicPlanner(source, sourceName)
         return simulation.streams.map((stream) => ({
             id: `${simulationIdPrefix(installationId)}${stream.name}`,
             input: {
@@ -194,7 +189,7 @@ function installedCopy(
 function describeStream({
     entry,
     source,
-    sourceRef,
+    sourceName,
     installationId,
     installation,
     label,
@@ -202,7 +197,7 @@ function describeStream({
 }: {
     entry: UseCaseEntry
     source: BundledDataSource | undefined
-    sourceRef: string
+    sourceName: string
     installationId: string
     installation: InstallationReceipt | undefined
     label: string
@@ -213,7 +208,7 @@ function describeStream({
         name: fit(entry.manifest.displayName),
         version: installation?.packageVersion ?? entry.manifest.version,
     }
-    const dataSetLine = readingDataSetLine(entry, source, sourceRef, installation)
+    const dataSetLine = readingDataSetLine(entry, source, installation)
     const dataSetUrn = dataSetLine?.urn
     const dataSetId = dataSetLine?.shellId
     const dataSetName = dataSetLine?.name
@@ -225,8 +220,8 @@ function describeStream({
           }
         : undefined
     const element = source?.document.element
-    const bundledStructure = entry.bundle.dataStructures.find((candidate) => candidate.model.$id === element)
-    const dataSource = installedCopy(installation, 'DATA_SOURCE', source?.document.id) ?? { name: fit(sourceRef) }
+    const bundledStructure = entry.bundle.dataStructures.find((candidate) => candidate.urn === element)
+    const dataSource = installedCopy(installation, 'DATA_SOURCE', source?.urn) ?? { name: fit(sourceName) }
     const dataStructure =
         installedCopy(installation, 'DATA_STRUCTURE', element) ??
         (bundledStructure ? { name: fit(bundledStructure.name) } : undefined)
@@ -256,12 +251,12 @@ function describeStream({
 /** Publish-topic rule for one datasource: subtopic per stream under a wildcard, verbatim otherwise. */
 function topicPlanner(
     source: BundledDataSource | undefined,
-    sourceRef: string,
+    sourceName: string,
 ): (streamName: string) => string {
     const topics = source?.document.topics
     const subscription = Array.isArray(topics) && typeof topics[0] === 'string' ? topics[0] : undefined
     if (!subscription) {
-        throw new Error(`Simulation '${sourceRef}': Datenquelle nennt keine MQTT-Topics`)
+        throw new Error(`Simulation '${sourceName}': Datenquelle nennt keine MQTT-Topics`)
     }
     return (streamName) => streamTopic(subscription, streamName)
 }

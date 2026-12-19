@@ -1,24 +1,34 @@
 /**
- * Catalogue domain types — shared by the git-hosted catalogue (repo-list +
+ * Catalogue domain types, shared by the git-hosted catalogue (repo-list +
  * artifact repos on GitLab) and the local mock fixtures. The wire format of
- * both sources is identical by construction: the fixtures ARE copies of the
- * artifact-repo content, assembled through the same code path
- * (see assemble.ts), so swapping sources never changes install behaviour.
+ * both sources is identical by construction: the fixtures ARE packages in the
+ * same format, assembled through the same code path (see assemble.ts), so
+ * swapping sources never changes install behaviour.
  *
- * URN convention for catalogue artifacts (pending upstream alignment, our
- * proposal): scope `standard` — the documented value for externally authored,
- * unmodified-imported models, which is exactly what a catalogue entry is.
- * The disambiguator is DERIVED, not hand-written: SHA-256 over the stable key
- * `openurbanapps#<artifact-name>`, first 10 bytes folded into base36 — the
- * same `deriveDisambiguator` mechanism Model Forge uses for XÖV imports, so
- * every instance computes the identical identity and equal names from other
- * publishers can never collide. The key must NEVER change once published:
- * a changed key is a new identity, and installed instances would stop
- * recognising the artifact.
+ * The package document itself is defined in lib/catalog/package-manifest. This
+ * file holds what the assembly makes of it: the members with their names,
+ * their identities and their references resolved.
+ *
+ * Identities (URNs): scope `standard` is the documented value for externally
+ * authored models, which is exactly what a catalogue entry is. A package
+ * states one kind of identity itself, the `$id` of a data structure. All
+ * others are derived from the package id, the kind and the member's key
+ * (`memberUrn` in lib/export/urn), with the same `deriveDisambiguator`
+ * mechanism Model Forge uses for XÖV imports, so every instance computes the
+ * identical identity and equal keys in other packages never collide.
  */
 
+import type { DataSetDeclaration, InstallParameter } from '@/lib/catalog/package-manifest'
 import type { Contact, Curation, Implementation, MediaItem } from '@/lib/catalog/schema'
 import type { Theme } from '@/lib/catalog/vocabulary'
+
+export type {
+    DataSetDeclaration,
+    InstallParameter,
+    MemberKind,
+    PackageManifest,
+    PackageMember,
+} from '@/lib/catalog/package-manifest'
 
 /**
  * Catalogue metadata for one installable entry — the "packaging".
@@ -38,168 +48,72 @@ export interface CatalogManifest {
     keywords: string[]
 }
 
-/**
- * One instance-local install parameter of a connector document: a top-level
- * field whose value belongs to the receiving instance (broker URL, table
- * name), not to the portable content. The document carries the catalogue
- * default; a future install dialog offers these fields for override before
- * the value lands in the wire configuration. Declaring the split here keeps
- * the catalogue honest about what travels and what is per-instance.
- */
-export interface InstallParameter {
-    /** Top-level field of the connector document this parameter sets. */
-    field: string
-    label: string
-    description?: string
-}
-
-/**
- * One member file of a package. Parameters are packaging metadata (which
- * connector fields are instance-local), so they live here — never inside the
- * CORE-IR document, whose shape belongs to the platform's schemas.
- */
-export interface PackageMember {
-    /** File name inside the package's `core-ir/` directory. */
-    file: string
-    parameters?: InstallParameter[]
-    /**
-     * The `key` of the dataset the member belongs to. Required for the members that live in a
-     * dataset (mappings, data sinks, pipelines, APIs, styles, layers, dashboards), also when the
-     * package has only one; not allowed for structures, sources and simulations, which a package
-     * shares between its datasets.
-     */
-    dataSet?: string
-}
-
-/**
- * One dataset of a package. A package declares zero, one or several. The `key` is the
- * package-local handle its members name; the install derives the dataset's identity from the
- * package id and this key, so the key must not change once published.
- */
-export interface DataSetDeclaration {
+/** What the members of an assembled package have in common. */
+export interface BundledMember {
+    /** The member's handle inside the package, from the manifest. */
     key: string
+    /**
+     * The member's identity inside the package: the `$id` of a data structure, derived for every
+     * other kind. The receiving instance installs a copy under an identity of its own and keeps
+     * this one as the origin of the copy.
+     */
+    urn: string
     name: string
     description?: string
 }
 
-export interface PackageMembers {
-    dataSets?: DataSetDeclaration[]
-    dataStructures: PackageMember[]
-    dataSources?: PackageMember[]
-    mappings?: PackageMember[]
-    dataSinks?: PackageMember[]
-    pipelines?: PackageMember[]
-    simulations?: PackageMember[]
-    /**
-     * Superset dashboards in package form (lib/superset/bundle). What binds a
-     * dashboard to an instance (dataset schema, database connection) is set at
-     * install time, so a dashboard member declares nothing but its file.
-     */
-    dashboards?: PackageMember[]
-    /** Named APIs of the use case's dataset (see {@link BundledApi}). */
-    apis?: PackageMember[]
-    /** SLD styles the map layers use (see {@link BundledStyle}). */
-    styles?: PackageMember[]
-    /** Map layers that publish a data sink through the OWS API (see {@link BundledLayer}). */
-    layers?: PackageMember[]
+/** A member that lives in one dataset of the package. */
+export interface BundledDataSetMember extends BundledMember {
+    /** The key of the dataset the member belongs to. */
+    dataSet: string
 }
 
-/**
- * The package document (`core-ir/manifest.json` in an artifact repo): the
- * catalogue manifest plus the member list that makes the package fetchable
- * over raw URLs (no directory listing exists there) — and, honestly declared
- * ahead of time, the dependency slot for future add-on requirements.
- *
- * This is deliberately the complete "what is this package" statement in ONE
- * document. The platform records the id and version of an installed package
- * on the installation, and for every artifact the identity it carried in the
- * package.
- */
-export interface PackageManifest extends CatalogManifest {
-    members: PackageMembers
-    /** Reserved: future add-on/package requirements. Always present, [] for now. */
-    dependencies: unknown[]
-    /**
-     * The author-owned catalogue metadata, copied into the package so it is
-     * self-describing away from the index. The export writes these (see
-     * lib/export/transform); they were being spread in without being declared
-     * here, so no consumer could see them.
-     */
-    themes?: Theme[]
-    contact?: Contact
-    media?: MediaItem[]
-    implementation?: Implementation
+/** A declared dataset. Its `urn` is what the installed copy keeps as its origin. */
+export interface BundledDataSet extends DataSetDeclaration {
+    urn: string
 }
 
-/** A bundled data structure: name + the opaque artifact (its `$id` is the identity). */
-export interface BundledDataStructure {
-    name: string
-    description?: string
+/** A bundled data structure: the opaque artifact, named by its own `title`. */
+export interface BundledDataStructure extends BundledMember {
     model: Record<string, unknown>
 }
 
 /**
- * A bundled data source, authored as a CORE-IR datasource document
- * (datasource.schema.json): `$schema`, `id`, `title`, `connectionType`,
- * `element` plus the connector fields. `title` doubles as the bundle-local
- * handle a pipeline's `sourceRef` resolves against; `element` names the
- * payload structure by CORE URN. The declared `id` is the identity of the
- * source INSIDE the package (scope `standard`, derived disambiguator). The
- * receiving instance installs a copy under an identity of its own and keeps
- * this one as the origin of the copy; the document travels as authored.
+ * A bundled data source: `connectionType`, `element` and the connector fields.
+ * `element` names the payload structure, by key in the package and by `$id`
+ * here.
  */
-export interface BundledDataSource {
+export interface BundledDataSource extends BundledMember {
     document: Record<string, unknown>
     /** Fields of `document` that are instance-local install parameters. */
     parameters?: InstallParameter[]
 }
 
 /**
- * A bundled mapping. Unlike a structure, whose identity travels inside the
- * artifact as `$id`, a mapping carries its URN in the envelope: Model Forge
- * stamps `id` on every write, so an authored one would be overwritten.
- * `mappingUrn` is what a pipeline of the same package references, and what
- * the platform records as the origin of the copy it installs.
+ * A bundled mapping: `fields`, and the structures it reads and writes as
+ * `source` and `target`, by key in the package and by `$id` here.
  */
-export interface BundledMapping {
-    mappingUrn: string
-    name: string
-    description?: string
+export interface BundledMapping extends BundledDataSetMember {
     document: Record<string, unknown>
-    /** The key of the dataset the mapping belongs to (from the manifest). */
-    dataSet: string
 }
 
 /**
- * A bundled data sink, authored as a CORE-IR datasink document
- * (datasink.schema.json): `$schema`, `id`, `title`, `connectionType`
- * (`postgis` | `frost`) plus the variant's fields. `title` is the
- * bundle-local handle pipelines reference via `sinkRef`; `element` names the
- * target structure by its logical CORE URN and the platform rewrites it to
- * the copy it installed. As with sources, the declared `id` is the identity
- * inside the package and becomes the origin of the installed copy.
+ * A bundled data sink: `connectionType` (`postgis` | `frost`), the variant's
+ * fields and the target structure as `element`, resolved like a source's.
  */
-export interface BundledDataSink {
+export interface BundledDataSink extends BundledDataSetMember {
     document: Record<string, unknown>
     /** Fields of `document` that are instance-local install parameters. */
     parameters?: InstallParameter[]
-    /** The key of the dataset the sink belongs to (from the manifest). */
-    dataSet: string
 }
 
 /**
- * A bundled pipeline. The graph references its bundle siblings
- * (sourceRef/sinkRef/mappingRef) by TITLE or by their package URN. The
- * platform resolves references by URN only, so the install translates a title
- * into the package URN of the sibling it names before it sends the package.
- * Values starting with `urn:` pass through verbatim.
+ * A bundled pipeline: its graph. The nodes name their siblings (`sourceRef`,
+ * `lookupSourceRef`, `mappingRef`, `sinkRef`) by key in the package and by
+ * `urn` here, because the platform resolves references by URN only.
  */
-export interface BundledPipeline {
-    name: string
-    description?: string
+export interface BundledPipeline extends BundledDataSetMember {
     model: Record<string, unknown>
-    /** The key of the dataset the pipeline belongs to (from the manifest). */
-    dataSet: string
 }
 
 /**
@@ -264,7 +178,10 @@ export interface SimulationStream {
 export interface BundledMqttSimulation {
     /** Absent means mqtt: every scenario published before SQL existed. */
     transport?: 'mqtt'
-    /** Bundle-local handle of the datasource this scenario feeds (its title). */
+    /**
+     * The key of the datasource this scenario feeds. While a share is being put together no key
+     * exists yet, and this is the source's id on the platform (lib/export/simulations).
+     */
     sourceRef: string
     /** JSON pointer to the message class inside the source structure. */
     messageClass: string
@@ -303,7 +220,7 @@ export interface BundledSqlSimulation {
      * growing. Absent means `interval`: `seedRows`, then `insertsPerTick`.
      */
     cadence?: 'interval' | 'fillToLimit'
-    /** What a person reads in the simulator, e.g. "Baumkataster". Absent: the datasource title. */
+    /** What a person reads in the simulator, e.g. "Baumkataster". Absent: the name of the datasource. */
     label?: string
     /** Written once at start-up, so the first read is never of an empty table. */
     seedRows?: number
@@ -322,6 +239,14 @@ export function isSqlSimulation(
     return simulation.transport === 'sql'
 }
 
+/** The datasource a scenario of the package feeds. The assembly refuses a package where it is missing. */
+export function fedSource(
+    bundle: Pick<UseCaseEntry['bundle'], 'dataSources'>,
+    simulation: BundledSimulation,
+): BundledDataSource | undefined {
+    return bundle.dataSources.find((source) => source.key === simulation.sourceRef)
+}
+
 export interface DataStructureEntry {
     manifest: CatalogManifest & { type: 'datastructure' }
     artifact: Record<string, unknown>
@@ -329,51 +254,45 @@ export interface DataStructureEntry {
 
 /** A bundled dashboard: the member file as read. Its shape is checked when it is imported. */
 export interface BundledDashboard {
-    file: string
+    key: string
     content: Record<string, unknown>
-    /** The key of the dataset the dashboard belongs to (from the manifest). */
+    /** The key of the dataset the dashboard belongs to. */
     dataSet: string
 }
 
 /**
- * A named API of the use case's dataset, in the form the platform's dataset
- * endpoint takes it: `name`, `slug` (the path segment of its route),
- * `standard` (`OWS` for maps, `STA` for SensorThings, `CUSTOM`) and
- * optionally `version` and `description`. The route itself is the
- * platform's, created at release, so a package never carries one.
+ * A named API of a dataset, in the form the platform's dataset endpoint takes
+ * it: `slug` (the path segment of its route), `standard` (`OWS` for maps,
+ * `STA` for SensorThings, `CUSTOM`) and optionally `version`. The platform
+ * reads the description from the content, so the assembly puts the manifest's
+ * there. The route itself is the platform's, created at release, so a package
+ * never carries one.
  */
-export interface BundledApi {
+export interface BundledApi extends BundledDataSetMember {
     document: Record<string, unknown>
-    /** The key of the dataset the API belongs to (from the manifest). */
-    dataSet: string
 }
 
-/** An SLD style: `name` (unique within the dataset) and `sldContent`, the SLD XML as text. */
-export interface BundledStyle {
+/** An SLD style: `sldContent` is the SLD XML as text. Its name is the one GeoServer knows it by. */
+export interface BundledStyle extends BundledDataSetMember {
     document: Record<string, unknown>
-    /** The key of the dataset the style belongs to (from the manifest). */
-    dataSet: string
 }
 
 /**
- * A map layer: the fields of the platform's layer endpoint (`layerName`,
- * `title`, `attribute`, `geometryColumnRef`, `cqlFilter`, `crs`, bounding
- * boxes …) with its references in bundle-local form, like a pipeline's:
- * `sinkRef` names the published data sink by its TITLE, `defaultStyleRef`
- * and `alternativeStyleRefs` name styles by their NAME. The install
- * translates both into package URNs; the platform binds those to the copies.
+ * A map layer: the fields of the platform's layer endpoint (`title`,
+ * `attribute`, `geometryColumnRef`, `cqlFilter`, `crs`, bounding boxes …). Its
+ * name is the GeoServer layer name, and its description is put into the content
+ * like an API's. `sinkRef`, `defaultStyleRef` and `alternativeStyleRefs` name
+ * siblings by key in the package and by `urn` here.
  */
-export interface BundledLayer {
+export interface BundledLayer extends BundledDataSetMember {
     document: Record<string, unknown>
-    /** The key of the dataset the layer belongs to (from the manifest). */
-    dataSet: string
 }
 
 export interface UseCaseEntry {
     manifest: CatalogManifest & { type: 'usecase' }
     bundle: {
         /** Zero, one or several datasets; their members name them by key. */
-        dataSets: DataSetDeclaration[]
+        dataSets: BundledDataSet[]
         dataStructures: BundledDataStructure[]
         dataSources: BundledDataSource[]
         mappings: BundledMapping[]
@@ -386,7 +305,6 @@ export interface UseCaseEntry {
         layers?: BundledLayer[]
     }
 }
-
 
 export type CatalogEntry = DataStructureEntry | UseCaseEntry
 

@@ -6,6 +6,7 @@ import {
     deriveDisambiguator,
     isCatalogAuthored,
     logicalUrn,
+    memberUrn,
     parseCoreUrn,
     slugify,
 } from '@/lib/export/urn'
@@ -70,5 +71,17 @@ describe('CORE URN helpers', () => {
 
     it('builds a catalogue URN from publisher, kind, domain and title', () => {
         expect(catalogUrn('openurbanapps', 'datastructure', 'environment', 'Kiez-Baum')).toBe(logical)
+    })
+
+    it('derives the identity of a member from its package, kind and key', () => {
+        const kiez = { id: 'urn:openurbanapps:usecase:kiez-baumkataster', domain: 'environment' }
+        const urn = memberUrn(kiez, 'mapping', 'kataster-import')
+        expect(urn).toBe(
+            `urn:core:standard:openurbanapps:mapping:environment:katasterimport:${deriveDisambiguator(`${kiez.id}#mapping#katasterimport`)}`,
+        )
+        expect(memberUrn(kiez, 'mapping', 'kataster-import')).toBe(urn)
+        // The same key for a member of another kind, or in another package, is another member.
+        const others = [memberUrn(kiez, 'pipeline', 'kataster-import'), memberUrn({ ...kiez, id: 'urn:openurbanapps:usecase:noch-eins' }, 'mapping', 'kataster-import')]
+        expect(new Set([urn, ...others].map((one) => parseCoreUrn(one)?.disambiguator)).size).toBe(3)
     })
 })

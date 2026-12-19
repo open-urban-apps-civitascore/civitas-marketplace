@@ -59,7 +59,6 @@ const inputClass = 'w-full rounded-md border bg-background px-3 py-2 text-sm tex
 const STEPS = ['Auswählen', 'Steckbrief ergänzen', 'Vorschau & Teilen']
 /** Must match `parseForm`'s rule for the address fields. */
 const SEGMENT = /^[a-z0-9]{2,40}$/
-const IDENTITY_KINDS: Record<string, string> = { datastructure: 'Datenstruktur', mapping: 'Mapping', datasource: 'Datenquelle', datasink: 'Datensenke' }
 interface PanelProps {
     sources: ExportSource[]
     sourceNotice?: string
@@ -827,17 +826,15 @@ function Preview({ preview }: { preview: NonNullable<ExportActionResult['preview
                 <table className="w-full min-w-[40rem] text-xs">
                     <thead className="border-b text-left uppercase tracking-wide text-muted-foreground">
                         <tr>
-                            <th className="px-2 py-1 font-medium">Baustein</th>
+                            <th className="px-2 py-1 font-medium">Datenstruktur</th>
                             <th className="px-2 py-1 font-medium">Kennung im Paket</th>
                             <th className="px-2 py-1 font-medium">Herkunft</th>
                         </tr>
                     </thead>
                     <tbody>
                         {preview.identities.map((identity) => (
-                            <tr key={`${identity.kind}-${identity.to}`} className="border-b last:border-0">
-                                <td className="px-2 py-1 text-foreground">
-                                    {identity.title} <span className="text-muted-foreground">({IDENTITY_KINDS[identity.kind] ?? identity.kind})</span>
-                                </td>
+                            <tr key={identity.from} className="border-b last:border-0">
+                                <td className="px-2 py-1 text-foreground">{identity.title}</td>
                                 <td className="break-all px-2 py-1 font-mono text-muted-foreground">{identity.to}</td>
                                 <td className="px-2 py-1 text-muted-foreground">
                                     {identity.kept ? 'aus dem Katalog, unverändert' : 'neu vergeben'}

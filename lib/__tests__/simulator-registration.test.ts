@@ -137,17 +137,17 @@ describe('stream names and origin', () => {
                 { artifactType: 'DATA_SET', name: dataSetName, urn: 'urn:core:standard:musterhausen:dataset:x:set:ds0001', shellId: 'ds-0001' },
                 ...entry.bundle.dataSources.map((source, index) => ({
                     artifactType: 'DATA_SOURCE',
-                    name: `${String(source.document.title)} (Instanz)`,
+                    name: `${source.name} (Instanz)`,
                     urn: `urn:core:standard:musterhausen:datasource:x:quelle${index}:inst`,
                     shellId: `src-${index}`,
-                    origin: String(source.document.id),
+                    origin: source.urn,
                 })),
                 ...entry.bundle.dataStructures.map((structure, index) => ({
                     artifactType: 'DATA_STRUCTURE',
                     name: structure.name,
                     urn: `urn:core:standard:musterhausen:datastructure:x:struktur${index}:inst`,
                     shellId: `struct-${index}`,
-                    origin: String(structure.model.$id),
+                    origin: structure.urn,
                 })),
             ],
         }
@@ -203,7 +203,7 @@ describe('stream names and origin', () => {
         const [first] = planSimulations(entry, INSTALLATION_ID)
         expect(first.input.name).toBe(`${entry.manifest.displayName} · Zaehlstelle Promenade`)
         expect(first.input.origin?.dataSet).toBeUndefined()
-        // The bundle's title and no ids: the copy's ids are unknown without the record.
+        // The package's name and no ids: the copy's ids are unknown without the record.
         expect(first.input.origin?.dataSource).toEqual({ name: 'Zählstellen-Feed' })
     })
 

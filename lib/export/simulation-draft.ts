@@ -9,7 +9,9 @@ import { compactName, slugify } from '@/lib/export/urn'
  */
 
 export interface DraftInput {
-    /** The source's title: the package's simulation names it as `sourceRef`. */
+    /** The source's id on the platform: what the scenario names as `sourceRef` until the package gives keys. */
+    sourceId: string
+    /** The source's name, for the invented streams and ids. */
     title: string
     transport: 'mqtt' | 'sql'
     /** MQTT: the source's first subscription. */
@@ -298,14 +300,14 @@ function primaryKeyOf(leaves: Leaf[]): Leaf | undefined {
     )
 }
 
-function mqttDraft({ title, subscription }: DraftInput, pointer: string, leaves: Leaf[]): BundledMqttSimulation | string {
+function mqttDraft({ sourceId, title, subscription }: DraftInput, pointer: string, leaves: Leaf[]): BundledMqttSimulation | string {
     if (!subscription) return 'die Datenquelle abonniert kein Topic'
     const topicBase = subscription.replace(/\/[+#]$/, '')
     if (!topicBase || /[+#]/.test(topicBase)) return `aus dem Topic „${subscription}“ lässt sich keines zum Senden ableiten`
     const tag = tagOf(title)
     const slug = slugify(title).slice(0, 40).replace(/-+$/, '')
     return {
-        sourceRef: title,
+        sourceRef: sourceId,
         messageClass: pointer,
         topicBase,
         intervalSeconds: MQTT_INTERVAL_SECONDS,
@@ -317,7 +319,7 @@ function mqttDraft({ title, subscription }: DraftInput, pointer: string, leaves:
     }
 }
 
-function sqlDraft({ title, table }: DraftInput, pointer: string, leaves: Leaf[]): BundledSqlSimulation | string {
+function sqlDraft({ sourceId, title, table }: DraftInput, pointer: string, leaves: Leaf[]): BundledSqlSimulation | string {
     if (!table) return 'die Datenquelle nennt keine Tabelle'
     const key = primaryKeyOf(leaves)
     if (!key) return 'keine Spalte erkennbar, die jede Zeile eindeutig kennzeichnet (zum Beispiel baum_id)'
@@ -336,7 +338,7 @@ function sqlDraft({ title, table }: DraftInput, pointer: string, leaves: Leaf[])
     const growing = Object.values(fields).some((generator) => generator.kind === 'now')
     return {
         transport: 'sql',
-        sourceRef: title,
+        sourceRef: sourceId,
         label: clipLabel(title),
         messageClass: pointer,
         table: { columns, primaryKey: key.path },

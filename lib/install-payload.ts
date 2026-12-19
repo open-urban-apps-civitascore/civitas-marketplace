@@ -6,17 +6,11 @@
 
 import {
     isDataStructureEntry,
-    type BundledPipeline,
+    type BundledDataSetMember,
+    type BundledMember,
     type CatalogEntry,
     type UseCaseEntry,
 } from '@/lib/catalog/types'
-import {
-    compactName,
-    deriveDisambiguator,
-    isCoreUrn,
-    logicalUrn,
-    parseCoreUrn,
-} from '@/lib/export/urn'
 import { installedDataSets } from '@/lib/installation-dataset'
 
 /**
@@ -255,115 +249,8 @@ export interface InstallationRequest {
     }
 }
 
-/**
- * A package that cannot be turned into a request. Raised before anything is sent, so a broken
- * reference costs the user one clear sentence instead of a rejection about a URN they never wrote.
- */
-export class InstallPayloadError extends Error {
-    constructor(message: string) {
-        super(message)
-        this.name = 'InstallPayloadError'
-    }
-}
-
-/**
- * Connector fields the packages still carry and the platform no longer accepts. `client_id`: every
- * pipeline opens its own broker session, so a fixed client id would make two pipelines evict each
- * other, and the datasource schema rejects the field outright. Dropped here until the packages
- * stop shipping it.
- */
-const RETIRED_SOURCE_FIELDS: readonly string[] = ['client_id']
-
-type ReferencedKind = 'datasource' | 'mapping' | 'datasink'
-
-/** Node fields of a pipeline that reference a sibling member, and the kind each one expects. */
-const REFERENCE_FIELDS: [field: string, kind: ReferencedKind][] = [
-    ['sourceRef', 'datasource'],
-    ['lookupSourceRef', 'datasource'],
-    ['mappingRef', 'mapping'],
-    ['sinkRef', 'datasink'],
-]
-
-const REFERENCED_KIND_LABELS: Record<ReferencedKind, string> = {
-    datasource: 'Datenquelle',
-    mapping: 'Mapping',
-    datasink: 'Datensenke',
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function packageMember(
-    kind: PackageMemberKind,
-    urn: string,
-    name: string,
-    description: string | undefined,
-    content: Record<string, unknown>,
-    dataSetRef?: string,
-): PackageMemberRequest {
-    return { kind, urn, name, ...(description ? { description } : {}), content, ...(dataSetRef ? { dataSetRef } : {}) }
-}
-
-/**
- * Member identities are compared and rewritten by the platform as CORE URNs, so anything else is
- * refused here, where the message can still name the member it belongs to.
- */
-function requireIdentity(value: unknown, what: string): string {
-    if (isCoreUrn(value)) return value
-    const found = typeof value === 'string' && value ? `„${value}“` : 'keine'
-    throw new InstallPayloadError(`${what} braucht eine CORE-URN als Kennung, gefunden: ${found}.`)
-}
-
-function requireTitle(document: Record<string, unknown>, what: string): string {
-    const title = document.title
-    if (typeof title === 'string' && title.trim()) return title
-    throw new InstallPayloadError(`${what} ohne Titel (${String(document.id ?? 'ohne Kennung')}).`)
-}
-
-function withoutFields(
-    document: Record<string, unknown>,
-    fields: readonly string[],
-): Record<string, unknown> {
-    const copy = { ...document }
-    for (const field of fields) delete copy[field]
-    return copy
-}
-
-/**
- * Publisher and subject area of a package, read from the first member that states them. Dataset
- * and pipeline have no identity of their own in a package, and theirs must live in the same
- * namespace as the members that do.
- */
-function packageNamespace(entry: UseCaseEntry): { owner: string; domain: string } {
-    const identities = [
-        ...entry.bundle.dataStructures.map((structure) => structure.model.$id),
-        ...entry.bundle.dataSources.map((source) => source.document.id),
-    ]
-    for (const identity of identities) {
-        const parsed = parseCoreUrn(identity)
-        if (parsed) return { owner: parsed.owner, domain: parsed.domain }
-    }
-    throw new InstallPayloadError(
-        'Kein Mitglied des Pakets trägt eine CORE-URN, aus der sich Herausgeber und Fachbereich ablesen lassen.',
-    )
-}
-
-/**
- * An identity for a member the package does not identify itself. Built like every catalogue
- * identity, with one difference: the disambiguator derives from the PACKAGE and the member, not
- * from the publisher alone. Two packages of one publisher may each ship a pipeline called
- * "Kataster-Import", and those are not the same pipeline.
- */
-function derivedIdentity(
-    entry: UseCaseEntry,
-    namespace: { owner: string; domain: string },
-    kind: 'dataset' | 'pipeline' | 'api' | 'style' | 'layer',
-    title: string,
-): string {
-    const name = compactName(title)
-    const disambiguator = deriveDisambiguator(`${entry.manifest.id}#${kind}#${name}`)
-    return `urn:core:standard:${namespace.owner}:${kind}:${namespace.domain}:${name}:${disambiguator}`
 }
 
 /**
@@ -372,142 +259,20 @@ function derivedIdentity(
  * it (for the dashboards, which the marketplace hands over per dataset after the install).
  */
 export function dataSetIdentity(entry: UseCaseEntry, key: string): string {
-    return derivedIdentity(entry, packageNamespace(entry), 'dataset', key)
-}
-
-/** Title to package URN for one kind. A title two members share maps to null: it names neither. */
-function handleIndex(members: PackageMemberRequest[]): Map<string, string | null> {
-    const index = new Map<string, string | null>()
-    for (const { name, urn } of members) index.set(name, index.has(name) ? null : urn)
-    return index
-}
-
-/**
- * A copy of the pipeline model in which every node reference is a package URN. Only the four
- * reference fields are touched; everything else in the graph travels as authored.
- */
-function withResolvedReferences(
-    pipeline: BundledPipeline,
-    handles: Record<ReferencedKind, Map<string, string | null>>,
-): Record<string, unknown> {
-    const nodes = pipeline.model.nodes
-    // A model without a node list is the platform's to refuse; it says so more precisely.
-    if (!Array.isArray(nodes)) return pipeline.model
-    return {
-        ...pipeline.model,
-        nodes: nodes.map((node: unknown) => {
-            if (!isRecord(node)) return node
-            const resolved: Record<string, unknown> = { ...node }
-            for (const [field, kind] of REFERENCE_FIELDS) {
-                const value = node[field]
-                if (typeof value !== 'string' || !value.trim() || value.startsWith('urn:')) continue
-                const urn = handles[kind].get(value)
-                if (urn === undefined) {
-                    throw new InstallPayloadError(
-                        `Pipeline „${pipeline.name}“ verweist in ${field} auf „${value}“, aber das Paket enthält keine ${REFERENCED_KIND_LABELS[kind]} mit diesem Titel.`,
-                    )
-                }
-                if (urn === null) {
-                    throw new InstallPayloadError(
-                        `Pipeline „${pipeline.name}“ verweist in ${field} auf „${value}“, aber mehrere Mitglieder tragen diesen Titel.`,
-                    )
-                }
-                resolved[field] = urn
-            }
-            return resolved
-        }),
-    }
-}
-
-/** One bundle-local reference of a layer, translated into the package URN of the member it names. */
-function resolveLayerReference(
-    layerName: string,
-    field: string,
-    value: string,
-    handles: Map<string, string | null>,
-    label: string,
-): string {
-    if (value.startsWith('urn:')) return value
-    const urn = handles.get(value)
-    if (urn === undefined) {
-        throw new InstallPayloadError(
-            `Kartenebene „${layerName}“ verweist in ${field} auf „${value}“, aber das Paket enthält keine ${label} mit diesem Namen.`,
-        )
-    }
-    if (urn === null) {
-        throw new InstallPayloadError(
-            `Kartenebene „${layerName}“ verweist in ${field} auf „${value}“, aber mehrere Mitglieder tragen diesen Namen.`,
-        )
-    }
-    return urn
-}
-
-/**
- * A copy of a layer document in which the sink and style references are package URNs: the sink by
- * the title of the datasink member, the styles by the name of the style members. Everything else
- * travels as authored.
- */
-function withResolvedLayerReferences(
-    document: Record<string, unknown>,
-    sinks: Map<string, string | null>,
-    styles: Map<string, string | null>,
-): Record<string, unknown> {
-    const layerName = String(document.layerName)
-    const resolved: Record<string, unknown> = { ...document }
-    if (typeof document.sinkRef === 'string') {
-        resolved.sinkRef = resolveLayerReference(layerName, 'sinkRef', document.sinkRef, sinks, 'Datensenke')
-    }
-    if (typeof document.defaultStyleRef === 'string') {
-        resolved.defaultStyleRef = resolveLayerReference(
-            layerName,
-            'defaultStyleRef',
-            document.defaultStyleRef,
-            styles,
-            'Stil',
-        )
-    }
-    if (Array.isArray(document.alternativeStyleRefs)) {
-        resolved.alternativeStyleRefs = document.alternativeStyleRefs.map((ref) =>
-            resolveLayerReference(layerName, 'alternativeStyleRefs', String(ref), styles, 'Stil'),
-        )
-    }
-    return resolved
-}
-
-function requireDistinctIdentities(members: PackageMemberRequest[]): void {
-    const seen = new Set<string>()
-    for (const { urn, name } of members) {
-        const identity = logicalUrn(urn)
-        if (seen.has(identity)) {
-            throw new InstallPayloadError(
-                `Zwei Mitglieder tragen dieselbe Kennung ${identity} (zuletzt „${name}“).`,
-            )
-        }
-        seen.add(identity)
-    }
+    const dataSet = entry.bundle.dataSets.find((candidate) => candidate.key === key)
+    // The assembly refuses a package whose members name an undeclared dataset.
+    if (!dataSet) throw new Error(`${entry.manifest.id}: dataset '${key}' is not declared`)
+    return dataSet.urn
 }
 
 /**
  * Translates a catalogue entry into the platform's installation request.
  *
- * The package format and the request differ in three places, and this function is the whole seam
- * between them:
- *
- * - A package declares its datasets in the manifest (zero, one or several), and each member of a
- *   dataset names it by key. The request carries one dataset member per declaration, and each
- *   member of a dataset names the dataset member by its identity (`dataSetRef`).
- * - Pipeline nodes may name a source, sink or mapping by its TITLE. The platform resolves
- *   references by URN only, so a title is translated to the package URN of the sibling it names.
- *   Sinks and mappings are looked up in the pipeline's own dataset, so two datasets may each have
- *   a sink of the same title; sources serve every dataset. A value that already is a URN passes
- *   through untouched.
- * - Dataset, pipeline and the geo members (API, style, layer) carry no identity in a package.
- *   Theirs is derived from the package id and their key or name, so the same package always sends
- *   the same URNs. A layer names its sink by title and its styles by name, translated like a
- *   pipeline's references, in its own dataset.
- *
- * Everything else travels as authored: the platform strips the documents' own labels itself and
- * binds every reference to the copy it makes.
+ * The assembly (lib/catalog/assemble) has checked the package and resolved it: every member carries
+ * its identity, and every reference is the identity of the member it names. What is left is the
+ * wire form. The request is one flat list: each dataset is a member itself, and the members that
+ * live in a dataset name it by identity (`dataSetRef`). The platform binds every reference to the
+ * copy it makes.
  */
 export function buildInstallationRequest(
     entry: CatalogEntry,
@@ -519,171 +284,54 @@ export function buildInstallationRequest(
         title: entry.manifest.displayName,
     }
     const provenance = versionProvenance(entry.manifest.displayName, entry.manifest.version)
-    // Structures, sources and datasets must carry a description; the other kinds may go without.
-    const requiredDescription = (text: unknown) => clampDescription(text) || provenance
+
+    /** Structures, sources and datasets: shared by the package, and refused without a description. */
+    const shared = (
+        kind: PackageMemberKind,
+        { urn, name, description }: Pick<BundledMember, 'urn' | 'name' | 'description'>,
+        content: Record<string, unknown>,
+    ): PackageMemberRequest => ({ kind, urn, name, description: clampDescription(description) || provenance, content })
 
     if (isDataStructureEntry(entry)) {
         // A structure on its own belongs to no datapool, so none is sent even if one was chosen.
+        const { id, displayName, description } = entry.manifest
         return {
             package: {
                 ...header,
-                members: [
-                    packageMember(
-                        'datastructure',
-                        requireIdentity(
-                            entry.artifact.$id,
-                            `Datenstruktur „${entry.manifest.displayName}“`,
-                        ),
-                        entry.manifest.displayName,
-                        requiredDescription(entry.manifest.description),
-                        entry.artifact,
-                    ),
-                ],
+                members: [shared('datastructure', { urn: id, name: displayName, description }, entry.artifact)],
             },
         }
     }
 
     const { bundle } = entry
-    const namespace = packageNamespace(entry)
-
-    const structures = bundle.dataStructures.map((structure) =>
-        packageMember(
-            'datastructure',
-            requireIdentity(structure.model.$id, `Datenstruktur „${structure.name}“`),
-            structure.name,
-            requiredDescription(structure.description),
-            structure.model,
-        ),
-    )
-    const sources = bundle.dataSources.map((source) => {
-        const title = requireTitle(source.document, 'Datenquelle')
-        return packageMember(
-            'datasource',
-            requireIdentity(source.document.id, `Datenquelle „${title}“`),
-            title,
-            requiredDescription(source.document.description),
-            withoutFields(source.document, RETIRED_SOURCE_FIELDS),
-        )
-    })
-    // One dataset member per declaration. Its identity derives from the package and the key,
-    // which the package must never change; its name and description are the declaration's.
-    const dataSetIdentities = new Map(bundle.dataSets.map((dataSet) => [dataSet.key, dataSetIdentity(entry, dataSet.key)]))
-    const dataSetRef = (key: string): string => {
-        const identity = dataSetIdentities.get(key)
-        if (!identity) throw new InstallPayloadError(`Das Paket nennt den Datensatz „${key}“, deklariert ihn aber nicht.`)
-        return identity
+    /** The members that live in a dataset; they may go without a description. */
+    const owned = (
+        kind: PackageMemberKind,
+        member: BundledDataSetMember,
+        content: Record<string, unknown>,
+    ): PackageMemberRequest => {
+        const description = clampDescription(member.description)
+        return {
+            kind,
+            urn: member.urn,
+            name: member.name,
+            ...(description ? { description } : {}),
+            content,
+            dataSetRef: dataSetIdentity(entry, member.dataSet),
+        }
     }
-    const dataSets = bundle.dataSets.map((dataSet) =>
-        packageMember(
-            'dataset',
-            dataSetRef(dataSet.key),
-            dataSet.name,
-            requiredDescription(dataSet.description),
-            // Publishing as open data is the operator's decision, never a package default.
-            { openDataAccess: false },
-        ),
-    )
-    const mappings = bundle.mappings.map((mapping) =>
-        packageMember(
-            'mapping',
-            requireIdentity(mapping.mappingUrn, `Mapping „${mapping.name}“`),
-            mapping.name,
-            clampDescription(mapping.description),
-            mapping.document,
-            dataSetRef(mapping.dataSet),
-        ),
-    )
-    const sinks = bundle.dataSinks.map((sink) => {
-        const title = requireTitle(sink.document, 'Datensenke')
-        return packageMember(
-            'datasink',
-            requireIdentity(sink.document.id, `Datensenke „${title}“`),
-            title,
-            clampDescription(sink.document.description),
-            sink.document,
-            dataSetRef(sink.dataSet),
-        )
-    })
-
-    // Sources serve every dataset; mappings and sinks are looked up in the referring dataset.
-    const inDataSet = (members: PackageMemberRequest[], key: string) =>
-        members.filter((member) => member.dataSetRef === dataSetRef(key))
-    const sourceHandles = handleIndex(sources)
-    const handlesOf = (key: string) => ({
-        datasource: sourceHandles,
-        mapping: handleIndex(inDataSet(mappings, key)),
-        datasink: handleIndex(inDataSet(sinks, key)),
-    })
-    const pipelines = bundle.pipelines.map((pipeline) => {
-        // An exported pipeline may carry the identity it had; an authored one carries none.
-        const authored = pipeline.model.id
-        return packageMember(
-            'pipeline',
-            isCoreUrn(authored)
-                ? authored
-                : derivedIdentity(entry, namespace, 'pipeline', pipeline.name),
-            pipeline.name,
-            clampDescription(pipeline.description),
-            withResolvedReferences(pipeline, handlesOf(pipeline.dataSet)),
-            dataSetRef(pipeline.dataSet),
-        )
-    })
-
-    // The geo members: each dataset's named APIs, and the styles and map layers that publish its
-    // sinks. None carries an identity in a package; theirs derives from the package and their name,
-    // like a pipeline's. A layer's sink and style references are bound by title and name, in the
-    // layer's own dataset.
-    const apis = (bundle.apis ?? []).map((api) => {
-        const slug = String(api.document.slug)
-        const name = typeof api.document.name === 'string' && api.document.name ? api.document.name : slug
-        return packageMember(
-            'api',
-            derivedIdentity(entry, namespace, 'api', `${api.dataSet}-${slug}`),
-            name,
-            undefined,
-            api.document,
-            dataSetRef(api.dataSet),
-        )
-    })
-    const styles = (bundle.styles ?? []).map((style) => {
-        const name = String(style.document.name)
-        return packageMember(
-            'style',
-            derivedIdentity(entry, namespace, 'style', `${style.dataSet}-${name}`),
-            name,
-            undefined,
-            style.document,
-            dataSetRef(style.dataSet),
-        )
-    })
-    const layers = (bundle.layers ?? []).map((layer) => {
-        const layerName = String(layer.document.layerName)
-        return packageMember(
-            'layer',
-            derivedIdentity(entry, namespace, 'layer', `${layer.dataSet}-${layerName}`),
-            layerName,
-            undefined,
-            withResolvedLayerReferences(
-                layer.document,
-                handlesOf(layer.dataSet).datasink,
-                handleIndex(inDataSet(styles, layer.dataSet)),
-            ),
-            dataSetRef(layer.dataSet),
-        )
-    })
-
     const members = [
-        ...structures,
-        ...sources,
-        ...dataSets,
-        ...apis,
-        ...mappings,
-        ...sinks,
-        ...pipelines,
-        ...styles,
-        ...layers,
+        ...bundle.dataStructures.map((structure) => shared('datastructure', structure, structure.model)),
+        ...bundle.dataSources.map((source) => shared('datasource', source, source.document)),
+        // Publishing as open data is the operator's decision, never a package default.
+        ...bundle.dataSets.map((dataSet) => shared('dataset', dataSet, { openDataAccess: false })),
+        ...(bundle.apis ?? []).map((api) => owned('api', api, api.document)),
+        ...bundle.mappings.map((mapping) => owned('mapping', mapping, mapping.document)),
+        ...bundle.dataSinks.map((sink) => owned('datasink', sink, sink.document)),
+        ...bundle.pipelines.map((pipeline) => owned('pipeline', pipeline, pipeline.model)),
+        ...(bundle.styles ?? []).map((style) => owned('style', style, style.document)),
+        ...(bundle.layers ?? []).map((layer) => owned('layer', layer, layer.document)),
     ]
-    requireDistinctIdentities(members)
     return { ...(datapoolId ? { datapoolId } : {}), package: { ...header, members } }
 }
 

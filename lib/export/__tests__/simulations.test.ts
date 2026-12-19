@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { fileOf, membersOf } from '@/lib/catalog/package-manifest'
 import { checkPackage } from '@/lib/export/package-check'
 import type { InstanceSnapshot } from '@/lib/export/portal-reader'
 import { demoSources, draftRegistrations, generatedId, simulationMembers, simulationMembersOf, topicMatches } from '@/lib/export/simulations'
@@ -133,14 +134,14 @@ describe('simulationMembers', () => {
         expect(warnings).toEqual(['Ein gewählter Datenstrom gehört nicht (mehr) zu diesem Datensatz und fehlt im Paket: inst-original--bf-001'])
         expect(simulations).toEqual([
             {
-                sourceRef: 'Bodenfeuchte-Feed', messageClass: '#/$defs/BodenfeuchteMessung', topicBase: 'openurbanapps/bodenfeuchte', intervalSeconds: 10,
+                sourceRef: 'src-feed', messageClass: '#/$defs/BodenfeuchteMessung', topicBase: 'openurbanapps/bodenfeuchte', intervalSeconds: 10,
                 streams: [
                     { name: 'bf-001', label: 'Jungbaum KB-001 (trocken)', fields: messung },
                     { name: 'zusatzsensor-am-hafenweg', label: 'Zusatzsensor am Hafenweg', fields: messung },
                 ],
             },
             {
-                transport: 'sql', sourceRef: 'Jungbaumkataster-DB', messageClass: '#', label: 'Baumkataster',
+                transport: 'sql', sourceRef: 'src-db', messageClass: '#', label: 'Baumkataster',
                 table: { columns: { baum_id: 'text', gattung: 'text' }, primaryKey: 'baum_id' },
                 fields: { baum_id: { kind: 'constant', value: 'KB-001' }, gattung: { kind: 'enum', values: ['Tilia'] } },
                 cadence: 'fillToLimit', maxRows: 25,
@@ -148,9 +149,9 @@ describe('simulationMembers', () => {
         ])
     })
 
-    it('carries nothing of the instance: no broker, no database, no ids', () => {
+    it('carries nothing of the instance but the id of its source, which the package replaces by a key', () => {
         const text = JSON.stringify(simulations)
-        for (const local of ['tcp://', 'postgres://', 'inst-copy', 'src-feed', 'inst-original']) expect(text).not.toContain(local)
+        for (const local of ['tcp://', 'postgres://', 'inst-copy', 'inst-original']) expect(text).not.toContain(local)
     })
 
     it('ignores a chosen id that feeds no source of the dataset', () => {
@@ -164,7 +165,9 @@ describe('simulationMembers', () => {
             provenance: { datasetId: 'ds-copy', datasetName: 'Jungbaum geteilt', exportedAt: '2026-10-11' },
         }
         const pkg = transformSnapshot(snapshot(), options)
-        expect(pkg.manifest.members.simulations?.map((member) => member.file)).toEqual(['bodenfeuchte-feed.simulation.json', 'jungbaumkataster-db.simulation.json'])
+        expect(membersOf(pkg.manifest, 'simulation').map(fileOf)).toEqual(['bodenfeuchte-feed.simulation.json', 'jungbaumkataster-db.simulation.json'])
+        expect(JSON.parse(pkg.files['core-ir/bodenfeuchte-feed.simulation.json']).sourceRef).toBe('bodenfeuchte-feed')
+        expect(JSON.parse(pkg.files['core-ir/jungbaumkataster-db.simulation.json']).sourceRef).toBe('jungbaumkataster-db')
         expect(checkPackage(pkg.files)).toEqual([])
         const feed = JSON.parse(pkg.files['core-ir/bodenfeuchte-feed.datasource.json'])
         const db = JSON.parse(pkg.files['core-ir/jungbaumkataster-db.datasource.json'])
@@ -179,7 +182,7 @@ describe('simulationMembers', () => {
             keywords: [], domain: 'environment', simulations: [broken[0]], provenance: { datasetId: 'ds', datasetName: 'x', exportedAt: '2026-10-11' },
         })
         expect(checkPackage(pkg.files)).toEqual([
-            expect.stringContaining("Die Installation würde die Demo-Daten ablehnen (abwählen hilft): urn:openurbanapps:usecase:x: simulation 'bodenfeuchte-feed.simulation.json': topicBase 'woanders' does not match"),
+            expect.stringContaining("Die Installation würde die Demo-Daten ablehnen (abwählen hilft): urn:openurbanapps:usecase:x: simulation 'bodenfeuchte-feed': topicBase 'woanders' does not match"),
         ])
     })
 })
@@ -202,7 +205,7 @@ describe('simulationMembersOf', () => {
 
     it('takes the chosen streams of every dataset, and names a stray choice once', () => {
         const { simulations, warnings } = simulationMembersOf([snapshot(), luft], details, new Set(['inst-copy--bf-001', 'unrelated', 'gone']))
-        expect(simulations.map((simulation) => simulation.sourceRef)).toEqual(['Bodenfeuchte-Feed', 'Luftmessungs-Feed'])
+        expect(simulations.map((simulation) => simulation.sourceRef)).toEqual(['src-feed', 'src-luft'])
         expect(warnings).toEqual(['Ein gewählter Datenstrom gehört nicht (mehr) zu einem Datensatz des Pakets und fehlt im Paket: gone'])
     })
 })
@@ -245,7 +248,7 @@ describe('demo data drafted from the structure, where the simulator has none', (
     it('packages a ticked draft, leaves an unticked one, and misses no stream for it', () => {
         const ticked = simulationMembers(snapshot(), [], new Set([generatedId('src-feed')]))
         expect(ticked.warnings).toEqual([])
-        expect(ticked.simulations).toMatchObject([{ sourceRef: 'Bodenfeuchte-Feed', topicBase: 'openurbanapps/bodenfeuchte', streams: [{}, {}, {}] }])
+        expect(ticked.simulations).toMatchObject([{ sourceRef: 'src-feed', topicBase: 'openurbanapps/bodenfeuchte', streams: [{}, {}, {}] }])
         expect(simulationMembers(snapshot(), [], new Set()).simulations).toEqual([])
     })
 

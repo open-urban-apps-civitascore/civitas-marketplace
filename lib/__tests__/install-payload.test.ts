@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
 import { assembleCatalogEntry } from '@/lib/catalog/assemble'
+import { fileOf } from '@/lib/catalog/package-manifest'
 import { isDataStructureEntry, type CatalogEntry, type UseCaseEntry } from '@/lib/catalog/types'
 import { isCoreUrn, logicalUrn } from '@/lib/export/urn'
 import { mockPackages } from '@/lib/mock-catalog'
 import {
     DESCRIPTION_MAX_LENGTH,
-    InstallPayloadError,
     buildInstallationRequest,
     clampDescription,
     describeInstallFailure,
@@ -24,9 +24,10 @@ import {
 function shippedDescriptions(): { where: string; text: unknown }[] {
     return mockPackages.flatMap((pkg) => [
         { where: `${pkg.manifest.id} (manifest)`, text: pkg.manifest.description },
-        ...Object.entries(pkg.files).map(([file, document]) => ({
-            where: `${pkg.manifest.id} → ${file}`,
-            text: document.description,
+        ...pkg.manifest.members.map((member) => ({
+            where: `${pkg.manifest.id} → ${member.kind} '${member.key}'`,
+            // A structure describes itself, every other member is described in the manifest.
+            text: member.kind === 'datastructure' ? pkg.files[fileOf(member)].description : 'description' in member ? member.description : undefined,
         })),
     ])
 }
@@ -202,17 +203,16 @@ describe('buildInstallationRequest', () => {
         expect(dataset.content).toEqual({ openDataAccess: false })
     })
 
-    it('translates the titles a pipeline names into the package URNs of its siblings', () => {
-        const entry = bundleOf(TRAFFIC)
-        const [pipeline] = membersOf(buildInstallationRequest(entry, POOL), 'pipeline')
+    it('names the siblings of a pipeline by the identities they are sent with', () => {
+        const request = buildInstallationRequest(bundleOf(TRAFFIC), POOL)
+        const [pipeline] = membersOf(request, 'pipeline')
         const byId = Object.fromEntries(
             nodesOf(pipeline).map((node) => [String(node.id), node] as const),
         )
 
-        expect(byId['n-source'].sourceRef).toBe(entry.bundle.dataSources[0].document.id)
-        expect(byId['n-sink'].sinkRef).toBe(entry.bundle.dataSinks[0].document.id)
-        // Authored as a URN already, so it is not looked up at all.
-        expect(byId['n-mapping'].mappingRef).toBe(entry.bundle.mappings[0].mappingUrn)
+        expect(byId['n-source'].sourceRef).toBe(membersOf(request, 'datasource')[0].urn)
+        expect(byId['n-sink'].sinkRef).toBe(membersOf(request, 'datasink')[0].urn)
+        expect(byId['n-mapping'].mappingRef).toBe(membersOf(request, 'mapping')[0].urn)
     })
 
     it('leaves the package it was given untouched', () => {
@@ -232,28 +232,12 @@ describe('buildInstallationRequest', () => {
         )
     })
 
-    it('drops client_id from a source and keeps every other field', () => {
-        const entry = bundleOf(TRAFFIC)
-        const authored = entry.bundle.dataSources[0].document
-        // The fixture is a copy of the package repository; once the package stops shipping the
-        // field, this test has nothing left to prove and should go with it.
-        expect(authored).toHaveProperty('client_id')
-
-        const [source] = membersOf(buildInstallationRequest(entry, POOL), 'datasource')
-        expect(source.content).not.toHaveProperty('client_id')
-        const kept = { ...authored }
-        delete kept.client_id
-        expect(source.content).toEqual(kept)
-    })
-
     it('keeps every reference of every shipped package inside the package', () => {
         for (const entry of shippedUseCases()) {
             const { members } = buildInstallationRequest(entry, POOL).package
             const identities = new Set(members.map((member) => logicalUrn(member.urn)))
             for (const member of members) {
                 for (const reference of referencesOf(member)) {
-                    // Structures the platform publishes itself belong to no package.
-                    if (reference.startsWith('urn:core:platform:')) continue
                     expect(
                         identities.has(logicalUrn(reference)),
                         `${entry.manifest.id}: ${member.name} → ${reference}`,
@@ -300,7 +284,7 @@ describe('buildInstallationRequest', () => {
     it('describes structures, sources and the dataset even when the package does not', () => {
         const entry = bundleOf(TRAFFIC)
         delete entry.bundle.dataStructures[0].description
-        delete entry.bundle.dataSources[0].document.description
+        delete entry.bundle.dataSources[0].description
 
         const request = buildInstallationRequest(entry, POOL)
         // The platform refuses these three kinds without a description, and one missing sentence
@@ -313,57 +297,6 @@ describe('buildInstallationRequest', () => {
     it('sends the same request for the same package, every time', () => {
         expect(buildInstallationRequest(bundleOf(TRAFFIC), POOL)).toEqual(
             buildInstallationRequest(bundleOf(TRAFFIC), POOL),
-        )
-    })
-
-    it('passes a reference through that already is a URN', () => {
-        const entry = bundleOf(TRAFFIC)
-        const installed = 'urn:core:platform:civitas:datasource:common:bestandsquelle:k3v9q0x1zt'
-        const nodes = entry.bundle.pipelines[0].model.nodes as Record<string, unknown>[]
-        nodes.find((node) => node.id === 'n-source')!.sourceRef = installed
-
-        const [pipeline] = membersOf(buildInstallationRequest(entry, POOL), 'pipeline')
-        expect(nodesOf(pipeline).find((node) => node.id === 'n-source')!.sourceRef).toBe(installed)
-    })
-
-    it('refuses a pipeline that names a title the package does not contain', () => {
-        const entry = bundleOf(TRAFFIC)
-        const nodes = entry.bundle.pipelines[0].model.nodes as Record<string, unknown>[]
-        nodes.find((node) => node.id === 'n-sink')!.sinkRef = 'Tabelle, die es nicht gibt'
-
-        expect(() => buildInstallationRequest(entry, POOL)).toThrow(InstallPayloadError)
-        // The message has to name the pipeline, the field and the title: that is everything the
-        // package author needs, and nothing the platform could have told them.
-        expect(() => buildInstallationRequest(entry, POOL)).toThrow(
-            /Zählung zu Messung.*sinkRef.*Tabelle, die es nicht gibt/,
-        )
-    })
-
-    it('refuses a title that two members share', () => {
-        const entry = bundleOf(TRAFFIC)
-        const twin = structuredClone(entry.bundle.dataSources[0])
-        twin.document.id =
-            'urn:core:standard:openurbanapps:datasource:mobility:zweiterfeed:a1b2c3d4e5'
-        entry.bundle.dataSources.push(twin)
-
-        expect(() => buildInstallationRequest(entry, POOL)).toThrow(/mehrere Mitglieder/)
-    })
-
-    it('refuses two members with the same identity', () => {
-        const entry = bundleOf(TRAFFIC)
-        const twin = structuredClone(entry.bundle.dataSinks[0])
-        twin.document.title = 'Zweite Tabelle'
-        entry.bundle.dataSinks.push(twin)
-
-        expect(() => buildInstallationRequest(entry, POOL)).toThrow(/dieselbe Kennung/)
-    })
-
-    it('refuses a member whose identity is not a CORE URN', () => {
-        const entry = bundleOf(TRAFFIC)
-        entry.bundle.dataSources[0].document.id = 'zaehlstellen-feed'
-
-        expect(() => buildInstallationRequest(entry, POOL)).toThrow(
-            /Datenquelle „Zählstellen-Feed“.*CORE-URN/,
         )
     })
 

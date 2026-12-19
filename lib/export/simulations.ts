@@ -94,7 +94,7 @@ export function draftFor(snapshot: InstanceSnapshot, source: SnapshotSource): Dr
     const model = snapshot.structures.find((candidate) => candidate.versionId === source.structureVersionId)?.model
     if (!model) return { note: 'die Datenquelle nennt keine Datenstruktur' }
     const table = typeof source.configuration.table === 'string' ? source.configuration.table : undefined
-    return draftSimulation({ title: source.name, transport, subscription: subscriptionOf(source), table, model })
+    return draftSimulation({ sourceId: source.id, title: source.name, transport, subscription: subscriptionOf(source), table, model })
 }
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
@@ -269,8 +269,9 @@ export function draftRegistrations(
 }
 
 /**
- * The package's simulation members for the chosen streams. Chosen ids that do
- * not feed a source of this dataset are ignored: the choice comes from a form,
+ * The package's simulation members for the chosen streams, each naming its
+ * source by the platform's id: the package's keys are given last
+ * (lib/export/transform.ts). Chosen ids that do not feed a source of this dataset are ignored: the choice comes from a form,
  * and the server decides again what belongs to the dataset.
  */
 export function simulationMembers(
@@ -331,7 +332,7 @@ export function simulationMembersOf(
             }
             const sql: BundledSqlSimulation = {
                 transport: 'sql',
-                sourceRef: source.name,
+                sourceRef: source.id,
                 messageClass: '#',
                 label: labelOf(detail),
                 table: scenario.table,
@@ -365,7 +366,7 @@ export function simulationMembersOf(
                 }
             })
             const mqtt: BundledMqttSimulation = {
-                sourceRef: source.name,
+                sourceRef: source.id,
                 messageClass: '#',
                 topicBase,
                 ...(intervals[0] !== undefined ? { intervalSeconds: intervals[0] } : {}),

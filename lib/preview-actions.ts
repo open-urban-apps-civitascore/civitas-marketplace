@@ -1,8 +1,7 @@
 'use server'
 
-import { isSqlSimulation } from '@/lib/catalog/types'
 import { resolveCatalogEntry } from '@/lib/catalog/source'
-import { isDataStructureEntry } from '@/lib/catalog/types'
+import { fedSource, isDataStructureEntry, isSqlSimulation } from '@/lib/catalog/types'
 import { fetchSample, SimulatorError } from '@/lib/simulator/client'
 import { requireSession } from '@/lib/session'
 
@@ -35,11 +34,11 @@ export async function fetchSamplePreview(entryId: string): Promise<SamplePreview
     }
     const simulation = entry.bundle.simulations[0]
     // A SQL scenario has no streams — it is one table — so the preview renders
-    // its single field set under the table's own name.
+    // its single field set under the name of the source that reads it.
     const unit = !simulation
         ? undefined
         : isSqlSimulation(simulation)
-          ? { name: simulation.sourceRef, fields: simulation.fields }
+          ? { name: fedSource(entry.bundle, simulation)?.name ?? simulation.sourceRef, fields: simulation.fields }
           : simulation.streams[0]
     if (!simulation || !unit) {
         return { status: 'none', detail: 'Dieses Paket bringt kein Demo-Szenario mit.' }

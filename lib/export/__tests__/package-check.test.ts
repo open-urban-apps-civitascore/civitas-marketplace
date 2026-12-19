@@ -2,12 +2,19 @@ import { describe, expect, it } from 'vitest'
 
 import { checkPackage } from '@/lib/export/package-check'
 
-const STRUCTURE = 'urn:core:standard:openurbanapps:datastructure:test:messung:abcdefghij'
+type Document = Record<string, unknown>
+
+const ID = 'urn:openurbanapps:usecase:test'
+/** How the check reports what the install's own assembly refuses. */
+const refused = (problem: string) => `Die Installation würde das Paket ablehnen: ${ID}: ${problem}`
+
+const structureUrn = (name: string) => `urn:core:standard:openurbanapps:datastructure:test:${name}:abcdefghij`
 
 function validPackage(): Record<string, string> {
     return {
         'core-ir/manifest.json': JSON.stringify({
-            id: 'urn:openurbanapps:usecase:test',
+            formatVersion: 4,
+            id: ID,
             type: 'usecase',
             version: '1.0.0',
             displayName: 'Test',
@@ -15,56 +22,45 @@ function validPackage(): Record<string, string> {
             maintainer: 'x',
             license: 'EUPL-1.2',
             keywords: [],
-            members: {
-                dataStructures: [{ file: 'messung.datastructure.json' }],
-                dataSources: [{ file: 'feed.datasource.json' }],
-                mappings: [{ file: 'm.mapping.json' }],
-                dataSinks: [{ file: 't.datasink.json' }],
-                pipelines: [{ file: 'p.pipeline.json' }],
-            },
+            domain: 'test',
+            dataSets: [{ key: 'test', name: 'Test' }],
+            members: [
+                { kind: 'datastructure', key: 'messung' },
+                { kind: 'datasource', key: 'feed', name: 'Feed' },
+                { kind: 'mapping', key: 'm', name: 'M', dataSet: 'test' },
+                { kind: 'datasink', key: 'tabelle', name: 'Tabelle', dataSet: 'test' },
+                { kind: 'pipeline', key: 'p', name: 'P', dataSet: 'test' },
+            ],
             dependencies: [],
         }),
-        'core-ir/messung.datastructure.json': JSON.stringify({ $id: STRUCTURE, title: 'Messung', type: 'object' }),
-        'core-ir/feed.datasource.json': JSON.stringify({
-            $schema: 's',
-            id: 'urn:core:standard:openurbanapps:datasource:test:feed:abcdefghij',
-            title: 'Feed',
-            connectionType: 'mqtt',
-            element: STRUCTURE,
-        }),
-        'core-ir/m.mapping.json': JSON.stringify({
-            mappingUrn: 'urn:core:standard:openurbanapps:mapping:test:m:abcdefghij',
-            name: 'M',
-            document: { source: STRUCTURE, target: STRUCTURE, fields: {} },
-        }),
-        'core-ir/t.datasink.json': JSON.stringify({
-            $schema: 's',
-            id: 'urn:core:standard:openurbanapps:datasink:test:t:abcdefghij',
-            title: 'Tabelle',
-            connectionType: 'postgis',
-            element: STRUCTURE,
-        }),
+        'core-ir/messung.datastructure.json': JSON.stringify({ $id: structureUrn('messung'), title: 'Messung', type: 'object' }),
+        'core-ir/feed.datasource.json': JSON.stringify({ $schema: 's', connectionType: 'mqtt', element: 'messung' }),
+        'core-ir/m.mapping.json': JSON.stringify({ source: 'messung', target: 'messung', fields: {} }),
+        'core-ir/tabelle.datasink.json': JSON.stringify({ $schema: 's', connectionType: 'postgis', element: 'messung' }),
         'core-ir/p.pipeline.json': JSON.stringify({
-            name: 'P',
-            model: {
-                nodes: [
-                    { id: 'a', kind: 'source', sourceRef: 'Feed' },
-                    { id: 'b', kind: 'mapping', mappingRef: 'M' },
-                    { id: 'c', kind: 'sink', sinkRef: 'Tabelle' },
-                ],
-            },
+            nodes: [
+                { id: 'a', kind: 'source', sourceRef: 'feed' },
+                { id: 'b', kind: 'mapping', mappingRef: 'm' },
+                { id: 'c', kind: 'sink', sinkRef: 'tabelle' },
+            ],
         }),
     }
 }
 
-const OWN_OBSERVATIONS = 'urn:core:standard:openurbanapps:datastructure:test:beobachtung:abcdefghij'
 const PLATFORM_OBSERVATIONS = 'urn:core:platform:civitas:datastructure:frost:Observations:4sntm03fzg'
 
-/** Rewrites one member document in place. */
-function edit(files: Record<string, string>, name: string, change: (document: Record<string, unknown>) => void) {
+/** Rewrites one document of the package in place. */
+function edit(files: Record<string, string>, name: string, change: (document: Document) => void) {
     const document = JSON.parse(files[`core-ir/${name}`])
     change(document)
     files[`core-ir/${name}`] = JSON.stringify(document)
+}
+
+function addMember(files: Record<string, string>, member: { kind: string; key: string; name?: string; dataSet?: string }, content: Document) {
+    edit(files, 'manifest.json', (manifest) => {
+        manifest.members = [...(manifest.members as Document[]), member]
+    })
+    files[`core-ir/${member.key}.${member.kind}.json`] = JSON.stringify(content)
 }
 
 /**
@@ -74,14 +70,8 @@ function edit(files: Record<string, string>, name: string, change: (document: Re
  */
 function frostPackage(): Record<string, string> {
     const files = validPackage()
-    const manifest = JSON.parse(files['core-ir/manifest.json'])
-    manifest.members.dataStructures.push({ file: 'beobachtung.datastructure.json' })
-    manifest.members.mappings.push({ file: 'f.mapping.json' })
-    manifest.members.dataSinks.push({ file: 'frost.datasink.json' })
-    manifest.members.pipelines.push({ file: 'f.pipeline.json' })
-    files['core-ir/manifest.json'] = JSON.stringify(manifest)
-    files['core-ir/beobachtung.datastructure.json'] = JSON.stringify({
-        $id: OWN_OBSERVATIONS,
+    addMember(files, { kind: 'datastructure', key: 'beobachtung' }, {
+        $id: structureUrn('beobachtung'),
         title: 'Beobachtung',
         $ref: '#/$defs/Observation',
         $defs: {
@@ -91,91 +81,148 @@ function frostPackage(): Record<string, string> {
             },
         },
     })
-    files['core-ir/f.mapping.json'] = JSON.stringify({
-        mappingUrn: 'urn:core:standard:openurbanapps:mapping:test:f:abcdefghij',
-        name: 'F',
-        document: { source: STRUCTURE, target: OWN_OBSERVATIONS, fields: {} },
-    })
-    files['core-ir/frost.datasink.json'] = JSON.stringify({
+    addMember(files, { kind: 'mapping', key: 'f', name: 'F', dataSet: 'test' }, { source: 'messung', target: 'beobachtung', fields: {} })
+    addMember(files, { kind: 'datasink', key: 'messwerte', name: 'Messwerte', dataSet: 'test' }, {
         $schema: 's',
-        id: 'urn:core:standard:openurbanapps:datasink:test:frost:abcdefghij',
-        title: 'Messwerte',
         connectionType: 'frost',
         port: 'Observations',
-        element: OWN_OBSERVATIONS,
+        element: 'beobachtung',
     })
-    files['core-ir/f.pipeline.json'] = JSON.stringify({
-        name: 'F',
-        model: {
-            nodes: [
-                { id: 'a', kind: 'source', sourceRef: 'Feed' },
-                { id: 'b', kind: 'mapping', mappingRef: 'F' },
-                { id: 'c', kind: 'sink', sinkRef: 'Messwerte' },
-            ],
-        },
+    addMember(files, { kind: 'pipeline', key: 'f', name: 'F', dataSet: 'test' }, {
+        nodes: [
+            { id: 'a', kind: 'source', sourceRef: 'feed' },
+            { id: 'b', kind: 'mapping', mappingRef: 'f' },
+            { id: 'c', kind: 'sink', sinkRef: 'messwerte' },
+        ],
     })
     return files
+}
+
+/** Takes the mapping out of the FROST flow: nothing then says which element its sink has to name. */
+function withoutMapping(files: Record<string, string>) {
+    edit(files, 'f.pipeline.json', (pipeline) => {
+        pipeline.nodes = [
+            { id: 'a', kind: 'source', sourceRef: 'feed' },
+            { id: 'c', kind: 'sink', sinkRef: 'messwerte' },
+        ]
+    })
 }
 
 describe('checkPackage', () => {
     it('accepts a package that hangs together', () => {
         expect(checkPackage(validPackage())).toEqual([])
+        expect(checkPackage(frostPackage())).toEqual([])
     })
 
-    it('accepts a package with dashboards member', () => {
+    it('accepts a package with a dashboard', () => {
         const files = validPackage()
-        const manifest = JSON.parse(files['core-ir/manifest.json'])
-        manifest.members.dashboards = [{ file: 'dashboard.json', tool: 'superset' }]
-        files['core-ir/manifest.json'] = JSON.stringify(manifest)
-        files['core-ir/dashboard.json'] = JSON.stringify({ tool: 'superset', name: 'Test Dashboard' })
+        addMember(files, { kind: 'dashboard', key: 'uebersicht', dataSet: 'test' }, { tool: 'superset', files: {} })
         expect(checkPackage(files)).toEqual([])
     })
 
-    it('reports a listed member file that does not exist', () => {
-        const files = validPackage()
-        delete files['core-ir/t.datasink.json']
-        expect(checkPackage(files)).toContain("members.dataSinks lists 't.datasink.json' but core-ir/t.datasink.json does not exist")
-    })
-
-    it('reports an unlisted JSON file inside core-ir', () => {
-        const files = validPackage()
-        files['core-ir/stray.json'] = '{}'
-        expect(checkPackage(files)).toContain('core-ir/stray.json exists but is not listed in manifest members')
-    })
-
-    it('reports pipeline references that match no bundled member', () => {
-        const files = validPackage()
-        files['core-ir/p.pipeline.json'] = JSON.stringify({
-            name: 'P',
-            model: { nodes: [{ id: 'a', kind: 'source', sourceRef: 'Nope' }] },
+    describe('the manifest', () => {
+        it('has to be there', () => {
+            const files = validPackage()
+            delete files['core-ir/manifest.json']
+            expect(checkPackage(files)).toEqual(['core-ir/manifest.json is missing'])
         })
-        expect(checkPackage(files).some((e) => e.includes("sourceRef 'Nope'"))).toBe(true)
+
+        it('is refused in another format, without a list of follow-up errors', () => {
+            const files = validPackage()
+            edit(files, 'manifest.json', (manifest) => {
+                delete manifest.formatVersion
+            })
+            expect(checkPackage(files)).toEqual([
+                'manifest.json: the package has no formatVersion, but this marketplace reads packages of format 4 only',
+            ])
+        })
+
+        it('stands alone with its problems, because it says which members there are', () => {
+            const files = validPackage()
+            delete files['core-ir/feed.datasource.json']
+            edit(files, 'manifest.json', (manifest) => {
+                manifest.dataSets = [{ key: 'anders', name: 'Anders' }]
+            })
+            const problems = checkPackage(files)
+            expect(problems).toHaveLength(3)
+            expect(problems[0]).toBe("manifest.json: members[2].dataSet: 'test' is not declared in dataSets")
+        })
     })
 
-    it('lets explicit urn: references pass through', () => {
-        const files = validPackage()
-        files['core-ir/p.pipeline.json'] = JSON.stringify({
-            name: 'P',
-            model: { nodes: [{ id: 'a', kind: 'source', sourceRef: 'urn:core:standard:x:datasource:d:n:0000000000' }] },
+    describe('the files', () => {
+        it('reports a member without its file', () => {
+            const files = validPackage()
+            delete files['core-ir/tabelle.datasink.json']
+            expect(checkPackage(files)).toEqual(['core-ir/tabelle.datasink.json is missing, but the manifest has its member'])
         })
-        expect(checkPackage(files)).toEqual([])
+
+        it('reports a JSON file inside core-ir that no member has', () => {
+            const files = validPackage()
+            files['core-ir/stray.json'] = '{}'
+            expect(checkPackage(files)).toEqual(['core-ir/stray.json belongs to no member of the manifest'])
+        })
+
+        it('reports a file that is no JSON object', () => {
+            const files = validPackage()
+            files['core-ir/m.mapping.json'] = '[]'
+            files['core-ir/p.pipeline.json'] = '{'
+            const errors = checkPackage(files)
+            expect(errors).toHaveLength(2)
+            expect(errors[0]).toBe('core-ir/m.mapping.json: not a JSON object')
+            expect(errors[1]).toMatch(/^core-ir\/p\.pipeline\.json: invalid JSON/)
+        })
     })
 
-    it('reports a mapping side that is not a bundled structure', () => {
-        const files = validPackage()
-        files['core-ir/m.mapping.json'] = JSON.stringify({
-            mappingUrn: 'urn:core:standard:openurbanapps:mapping:test:m:abcdefghij',
-            name: 'M',
-            document: { source: 'urn:core:standard:x:datastructure:d:other:0000000000', target: STRUCTURE, fields: {} },
+    describe('references', () => {
+        const withSource = (sourceRef: string) => {
+            const files = validPackage()
+            edit(files, 'p.pipeline.json', (pipeline) => {
+                pipeline.nodes = [{ id: 'a', kind: 'source', sourceRef }]
+            })
+            return checkPackage(files)
+        }
+
+        it('reports a pipeline that names no member of the package', () => {
+            expect(withSource('nope')).toEqual([refused("pipeline 'p': sourceRef 'nope' names no datasource of the package")])
         })
-        expect(checkPackage(files).some((e) => e.includes('mapping source'))).toBe(true)
+
+        it('takes a key only, neither the name of the member nor a URN', () => {
+            const urn = 'urn:core:standard:x:datasource:d:n:0000000000'
+            for (const reference of ['Feed', urn]) {
+                expect(withSource(reference)).toEqual([refused(`pipeline 'p': sourceRef '${reference}' names no datasource of the package`)])
+            }
+        })
+
+        it('reports a mapping side that is no structure of the package', () => {
+            const files = validPackage()
+            edit(files, 'm.mapping.json', (mapping) => {
+                mapping.source = 'andere'
+            })
+            expect(checkPackage(files)).toEqual([refused("mapping 'm': source 'andere' names no datastructure of the package")])
+        })
+
+        it('does not mind two members of one name', () => {
+            const files = frostPackage()
+            edit(files, 'manifest.json', (manifest) => {
+                for (const member of manifest.members as Document[]) if (member.kind === 'datasink') member.name = 'Senke'
+            })
+            expect(checkPackage(files)).toEqual([])
+        })
+    })
+
+    it('refuses an identity or a name in the file, where nobody would read it', () => {
+        for (const [field, value] of [['id', 'urn:core:standard:x:datasink:d:n:0000000000'], ['title', 'Anders']]) {
+            const files = validPackage()
+            edit(files, 'tabelle.datasink.json', (sink) => {
+                sink[field] = value
+            })
+            expect(checkPackage(files)).toEqual([
+                refused(`datasink 'tabelle' states '${field}' in its file, which belongs in the manifest or is derived`),
+            ])
+        }
     })
 
     describe('$defs members', () => {
-        it('accepts a member that only the root refers to', () => {
-            expect(checkPackage(frostPackage())).toEqual([])
-        })
-
         it('reports a member that refers to another, as the install\'s limitation', () => {
             const files = frostPackage()
             edit(files, 'beobachtung.datastructure.json', (structure) => {
@@ -192,126 +239,103 @@ describe('checkPackage', () => {
     })
 
     describe('platform FROST structures', () => {
-        it('accepts a bundled copy of one', () => {
-            expect(checkPackage(frostPackage())).toEqual([])
+        /** The flow names `reference` on both sides, as an export leaves it when the structure is not in the package. */
+        const flowInto = (reference: string) => {
+            const files = frostPackage()
+            edit(files, 'f.mapping.json', (mapping) => {
+                mapping.target = reference
+            })
+            edit(files, 'messwerte.datasink.json', (sink) => {
+                sink.element = reference
+            })
+            return checkPackage(files)
+        }
+
+        it('reports one as a mapping target and as a FROST sink element', () => {
+            // One message per reference, not the "names no datastructure" one on top.
+            expect(flowInto(PLATFORM_OBSERVATIONS)).toEqual([
+                `core-ir/f.mapping.json: target '${PLATFORM_OBSERVATIONS}' is a platform FROST structure; bundle a copy of it`,
+                `core-ir/messwerte.datasink.json: element '${PLATFORM_OBSERVATIONS}' is a platform FROST structure; bundle a copy of it`,
+            ])
         })
 
         it('matches the exact URN, not a prefix', () => {
-            const files = frostPackage()
             const versioned = `${PLATFORM_OBSERVATIONS}:1.0.0`
-            edit(files, 'f.mapping.json', (mapping) => {
-                mapping.document = { source: STRUCTURE, target: versioned, fields: {} }
-            })
-            expect(checkPackage(files)).toContain(`core-ir/f.mapping.json: mapping target '${versioned}' is not a bundled structure $id`)
-            expect(checkPackage(files).some((e) => e.includes('platform FROST structure'))).toBe(false)
-        })
-
-        it('reports one as a mapping target and as a FROST sink element', () => {
-            const files = frostPackage()
-            edit(files, 'f.mapping.json', (mapping) => {
-                mapping.document = { source: STRUCTURE, target: PLATFORM_OBSERVATIONS, fields: {} }
-            })
-            edit(files, 'frost.datasink.json', (sink) => {
-                sink.element = PLATFORM_OBSERVATIONS
-            })
-            const errors = checkPackage(files)
-            expect(errors).toContain(
-                `core-ir/f.mapping.json: mapping target '${PLATFORM_OBSERVATIONS}' is a platform FROST structure; bundle a copy of it`,
-            )
-            expect(errors).toContain(
-                `core-ir/frost.datasink.json: element '${PLATFORM_OBSERVATIONS}' is a platform FROST structure; the portal refuses it, bundle a copy`,
-            )
-            // One message per reference, not the "not bundled" one on top.
-            expect(errors.some((e) => e.includes('is not a bundled structure'))).toBe(false)
+            expect(flowInto(versioned)).toEqual([refused(`mapping 'f': target '${versioned}' names no datastructure of the package`)])
         })
     })
 
-    describe('FROST sink settings', () => {
-        it('reports a setting the platform refuses on a FROST sink, such as the read API\'s type tag', () => {
-            const files = frostPackage()
-            edit(files, 'frost.datasink.json', (sink) => {
-                sink.type = 'FROST'
-            })
-            expect(checkPackage(files)).toEqual([
-                'core-ir/frost.datasink.json: a FROST sink takes only a port and an element, not type',
-            ])
-        })
-    })
-
-    describe('FROST sink port', () => {
-        it('accepts each of the three ports', () => {
+    describe('FROST sink', () => {
+        it('takes each of the three ports', () => {
             for (const port of ['Things', 'Observations', 'ThingTree']) {
                 const files = frostPackage()
-                edit(files, 'frost.datasink.json', (sink) => {
+                edit(files, 'messwerte.datasink.json', (sink) => {
                     sink.port = port
                 })
                 expect(checkPackage(files)).toEqual([])
             }
         })
 
-        it('reports a FROST sink without a port, or with one outside the set', () => {
+        it('needs a port, and one of the set', () => {
             for (const port of [undefined, 'observations']) {
                 const files = frostPackage()
-                edit(files, 'frost.datasink.json', (sink) => {
+                edit(files, 'messwerte.datasink.json', (sink) => {
                     sink.port = port
                 })
                 expect(checkPackage(files)).toEqual([
-                    'core-ir/frost.datasink.json: a FROST sink needs a port, one of Things, Observations, ThingTree',
+                    'core-ir/messwerte.datasink.json: a FROST sink needs a port, one of Things, Observations, ThingTree',
                 ])
             }
         })
-    })
 
-    describe('FROST sink element', () => {
-        it('accepts a FROST sink without an element when no mapping feeds it', () => {
+        it('takes no other setting, such as the read API\'s type tag', () => {
             const files = frostPackage()
-            edit(files, 'frost.datasink.json', (sink) => {
-                delete sink.element
-            })
-            edit(files, 'f.pipeline.json', (pipeline) => {
-                pipeline.model = {
-                    nodes: [
-                        { id: 'a', kind: 'source', sourceRef: 'Feed' },
-                        { id: 'c', kind: 'sink', sinkRef: 'Messwerte' },
-                    ],
-                }
-            })
-            expect(checkPackage(files)).toEqual([])
-        })
-
-        it('reports an element that is not a bundled structure', () => {
-            const files = frostPackage()
-            const other = 'urn:core:standard:x:datastructure:d:other:0000000000'
-            edit(files, 'frost.datasink.json', (sink) => {
-                sink.element = other
-            })
-            expect(checkPackage(files)).toContain(`core-ir/frost.datasink.json: element '${other}' is not a bundled structure $id`)
-        })
-    })
-
-    describe('mapped FROST sink', () => {
-        it('accepts a sink that names the last mapping\'s target, found by the mapping\'s URN', () => {
-            const files = frostPackage()
-            edit(files, 'f.pipeline.json', (pipeline) => {
-                pipeline.model = {
-                    nodes: [
-                        { id: 'a', kind: 'source', sourceRef: 'Feed' },
-                        { id: 'b', kind: 'mapping', mappingRef: 'M' },
-                        { id: 'b2', kind: 'mapping', mappingRef: 'urn:core:standard:openurbanapps:mapping:test:f:abcdefghij' },
-                        { id: 'c', kind: 'sink', sinkRef: 'Messwerte' },
-                    ],
-                }
-            })
-            expect(checkPackage(files)).toEqual([])
-        })
-
-        it('reports a sink whose element is a bundled structure other than the last mapping\'s target', () => {
-            const files = frostPackage()
-            edit(files, 'frost.datasink.json', (sink) => {
-                sink.element = STRUCTURE
+            edit(files, 'messwerte.datasink.json', (sink) => {
+                sink.type = 'FROST'
             })
             expect(checkPackage(files)).toEqual([
-                `core-ir/f.pipeline.json: FROST sink 'Messwerte' must name the last mapping's target '${OWN_OBSERVATIONS}' ` +
+                'core-ir/messwerte.datasink.json: a FROST sink takes only a port and an element, not type',
+            ])
+        })
+
+        it('may go without an element when no mapping feeds it', () => {
+            const files = frostPackage()
+            withoutMapping(files)
+            edit(files, 'messwerte.datasink.json', (sink) => {
+                delete sink.element
+            })
+            expect(checkPackage(files)).toEqual([])
+        })
+
+        it('cannot name an element that is no structure of the package', () => {
+            const files = frostPackage()
+            withoutMapping(files)
+            edit(files, 'messwerte.datasink.json', (sink) => {
+                sink.element = 'andere'
+            })
+            expect(checkPackage(files)).toEqual([refused("datasink 'messwerte': element 'andere' names no datastructure of the package")])
+        })
+
+        it('names the target of the last mapping when several feed it', () => {
+            const files = frostPackage()
+            edit(files, 'f.pipeline.json', (pipeline) => {
+                pipeline.nodes = [
+                    { id: 'a', kind: 'source', sourceRef: 'feed' },
+                    { id: 'b', kind: 'mapping', mappingRef: 'm' },
+                    { id: 'b2', kind: 'mapping', mappingRef: 'f' },
+                    { id: 'c', kind: 'sink', sinkRef: 'messwerte' },
+                ]
+            })
+            expect(checkPackage(files)).toEqual([])
+        })
+
+        it('is reported when its element is another structure than that target', () => {
+            const files = frostPackage()
+            edit(files, 'messwerte.datasink.json', (sink) => {
+                sink.element = 'messung'
+            })
+            expect(checkPackage(files)).toEqual([
+                "core-ir/f.pipeline.json: FROST sink 'messwerte' must name the last mapping's target 'beobachtung' " +
                     'as its element, or the release cannot find the match keys',
             ])
         })

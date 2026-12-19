@@ -51,13 +51,12 @@ export async function packageMapOf(packageId: string): Promise<PackageMap | null
         const api = (entry.bundle.apis ?? []).find(
             ({ document }) => document.standard === 'OWS' && typeof document.slug === 'string',
         )
-        const layer = (entry.bundle.layers ?? []).find(({ document }) => typeof document.layerName === 'string')
+        const layer = entry.bundle.layers?.[0]
         if (!api || !layer) return null
-        const layerName = layer.document.layerName as string
         return {
             apiSlug: api.document.slug as string,
-            layerName,
-            layerTitle: typeof layer.document.title === 'string' ? layer.document.title : layerName,
+            layerName: layer.name,
+            layerTitle: typeof layer.document.title === 'string' ? layer.document.title : layer.name,
             bbox: boxOf(layer.document.latLonBoundingBox),
         }
     } catch {

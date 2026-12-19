@@ -195,7 +195,7 @@ describe('the store, by package id', () => {
     it('finds a stored package by the id the journal records', async () => {
         const pkg = buildUseCasePackage(PROPOSAL, 0)
         await saveStoredPackage('abc123', { manifest: pkg.manifest, files: pkg.files })
-        const entry = await loadAssistantEntryByPackageId(pkg.manifest.id as string)
+        const entry = await loadAssistantEntryByPackageId(pkg.manifest.id)
         expect(entry?.manifest.id).toBe(pkg.manifest.id)
     })
 

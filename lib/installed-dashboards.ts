@@ -36,10 +36,10 @@ export interface DashboardCreation {
  * before anything reaches the platform.
  */
 export function dashboardCreation(dashboard: BundledDashboard, released: boolean): DashboardCreation {
-    const document = readDashboardDocument(dashboard.content, dashboard.file)
+    const document = readDashboardDocument(dashboard.content, dashboard.key)
     return {
         visualizationType: 'DASHBOARD',
-        name: (dashboardTitle(document) ?? dashboard.file).slice(0, NAME_MAX),
+        name: (dashboardTitle(document) ?? dashboard.key).slice(0, NAME_MAX),
         released,
         supersetBundle: document.files,
     }

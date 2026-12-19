@@ -1,7 +1,7 @@
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
-import { assembleCatalogEntry, parsePackageManifest } from '@/lib/catalog/assemble'
+import { assembleCatalogEntry } from '@/lib/catalog/assemble'
 import type { CatalogEntry } from '@/lib/catalog/types'
 
 /**
@@ -48,7 +48,7 @@ function fileOf(key: string): string {
 
 /** The stored files assembled like a catalogue package: same checks, same shape. */
 export function assembleStoredPackage(pkg: StoredPackage, id: string): CatalogEntry {
-    return assembleCatalogEntry(parsePackageManifest(pkg.manifest, id), (file) => {
+    return assembleCatalogEntry(pkg.manifest, (file) => {
         const content = pkg.files[file]
         if (!content) throw new Error(`${id}: Datei '${file}' fehlt`)
         return content

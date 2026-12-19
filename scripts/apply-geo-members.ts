@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { assembleCatalogEntry, parsePackageManifest } from '@/lib/catalog/assemble'
+import { assembleCatalogEntry } from '@/lib/catalog/assemble'
 import { isDataStructureEntry } from '@/lib/catalog/types'
 import { logicalUrn } from '@/lib/export/urn'
 
@@ -14,10 +14,10 @@ import { logicalUrn } from '@/lib/export/urn'
  *     pnpm geo:apply <package dir containing core-ir/> <dataset id> [--dry-run]
  *
  * The package is checked with the catalogue's own assembly first, so a member the install would
- * refuse is refused here too. The dataset must still be a DRAFT, as the install leaves it. A layer
- * names its sink by title; the sink's copy is found through the installation journal, which records
- * for every copy the package identity it came from. With --dry-run the script reads everything and
- * prints what it would send, but writes nothing.
+ * refuse is refused here too. The dataset must still be a DRAFT, as the install leaves it. The copy
+ * of a layer's sink is found through the installation journal, which records for every copy the
+ * package identity it came from. With --dry-run the script reads everything and prints what it
+ * would send, but writes nothing.
  */
 
 type Json = Record<string, unknown>
@@ -64,13 +64,12 @@ async function main(): Promise<void> {
 
     const read = (file: string): Json =>
         JSON.parse(readFileSync(join(packageDir, 'core-ir', file), 'utf8')) as Json
-    const manifest = parsePackageManifest(read('manifest.json'), packageDir)
-    const entry = assembleCatalogEntry(manifest, read)
+    const entry = assembleCatalogEntry(read('manifest.json'), read)
     if (isDataStructureEntry(entry)) {
         console.error('The package is a data structure entry; it has no dataset to publish.')
         process.exit(1)
     }
-    const { apis = [], styles = [], layers = [], dataSinks } = entry.bundle
+    const { apis = [], styles = [], layers = [] } = entry.bundle
     if (!apis.length && !styles.length && !layers.length) {
         console.log('The package has no geo members. Nothing to do.')
         return
@@ -91,17 +90,11 @@ async function main(): Promise<void> {
             copies.set(logicalUrn(line.origin), line.shellId)
         }
     }
-    const sinkCopyByTitle = new Map<string, string>()
-    for (const sink of dataSinks) {
-        const copy =
-            typeof sink.document.id === 'string' ? copies.get(logicalUrn(sink.document.id)) : undefined
-        if (typeof sink.document.title === 'string' && copy) sinkCopyByTitle.set(sink.document.title, copy)
-    }
 
     if (apis.length) {
         // A PATCH carries only the field it changes; the dataset reconciles its APIs as one list.
-        const namedApis = apis.map(({ document }) => ({
-            name: document.name,
+        const namedApis = apis.map(({ name, document }) => ({
+            name,
             slug: document.slug,
             standard: String(document.standard).toUpperCase(),
             ...(document.version === undefined ? {} : { version: document.version }),
@@ -111,28 +104,26 @@ async function main(): Promise<void> {
         console.log(`APIs: ${namedApis.map((api) => String(api.slug)).join(', ')}`)
     }
 
-    const styleIds = new Map<string, string>()
-    for (const { document } of styles) {
+    const styleIds = new Map<string, string>() // package identity -> id of the created style
+    for (const { name, urn, document } of styles) {
         const created = await write(
             'POST',
             `/v1/datasets/${datasetId}/styles`,
-            { name: document.name, sldContent: document.sldContent },
-            `<style ${String(document.name)}>`,
+            { name, sldContent: document.sldContent },
+            `<style ${name}>`,
         )
-        styleIds.set(String(document.name), String(created.id))
-        console.log(`Style: ${String(document.name)}`)
+        styleIds.set(urn, String(created.id))
+        console.log(`Style: ${name}`)
     }
 
-    for (const { document } of layers) {
-        const sinkId = sinkCopyByTitle.get(String(document.sinkRef))
+    for (const { name, document } of layers) {
+        const sinkId = copies.get(logicalUrn(String(document.sinkRef)))
         if (!sinkId) {
-            throw new Error(
-                `Layer '${String(document.layerName)}': the journal holds no copy of the sink '${String(document.sinkRef)}'.`,
-            )
+            throw new Error(`Layer '${name}': the journal holds no copy of the sink '${String(document.sinkRef)}'.`)
         }
-        const styleId = (name: unknown): string => {
-            const id = styleIds.get(String(name))
-            if (!id) throw new Error(`Layer '${String(document.layerName)}': style '${String(name)}' was not created.`)
+        const styleId = (urn: unknown): string => {
+            const id = styleIds.get(String(urn))
+            if (!id) throw new Error(`Layer '${name}': style '${String(urn)}' was not created.`)
             return id
         }
         const { sinkRef: _sinkRef, defaultStyleRef, alternativeStyleRefs, ...fields } = document
@@ -140,6 +131,7 @@ async function main(): Promise<void> {
             'POST',
             `/v1/datasets/${datasetId}/layers`,
             {
+                layerName: name,
                 ...fields,
                 dataSinkId: sinkId,
                 ...(defaultStyleRef === undefined ? {} : { defaultStyleId: styleId(defaultStyleRef) }),
@@ -147,9 +139,9 @@ async function main(): Promise<void> {
                     ? { alternativeStyleIds: alternativeStyleRefs.map(styleId) }
                     : {}),
             },
-            `<layer ${String(document.layerName)}>`,
+            `<layer ${name}>`,
         )
-        console.log(`Layer: ${String(document.layerName)}`)
+        console.log(`Layer: ${name}`)
     }
 
     console.log(dryRun ? 'Dry run complete, nothing written.' : 'Done. Release the dataset to publish the layers.')

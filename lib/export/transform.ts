@@ -1,14 +1,21 @@
-import { exportMetadataSchema, type ExportMetadata } from '@/lib/export/metadata'
-import type {
-    BundledSimulation,
-    DataSetDeclaration,
-    InstallParameter,
-    PackageManifest,
-    PackageMember,
-} from '@/lib/catalog/types'
+import {
+    DATASET_KEY_MAX,
+    FIELDS_OF_THE_MANIFEST,
+    fileOf,
+    MEMBER_KEY_MAX,
+    NODE_REFERENCES,
+    PACKAGE_FORMAT_VERSION,
+    type DataSetDeclaration,
+    type InstallParameter,
+    type MemberKind,
+    type PackageMember,
+    type UseCaseManifest,
+} from '@/lib/catalog/package-manifest'
+import type { BundledSimulation } from '@/lib/catalog/types'
 import { neutralizeDashboard, type SharedDashboard } from '@/lib/export/dashboards'
+import { exportMetadataSchema, type ExportMetadata } from '@/lib/export/metadata'
 import type { InstanceSnapshot, SnapshotMapping } from '@/lib/export/portal-reader'
-import { catalogUrn, isCatalogAuthored, isCoreUrn, logicalUrn, parseCoreUrn, slugify } from '@/lib/export/urn'
+import { catalogUrn, compactName, isCatalogAuthored, isCoreUrn, logicalUrn, parseCoreUrn, slugify } from '@/lib/export/urn'
 import { VALIDATE_BUNDLE_SCRIPT } from '@/lib/export/validate-bundle-script'
 
 /**
@@ -18,17 +25,16 @@ import { VALIDATE_BUNDLE_SCRIPT } from '@/lib/export/validate-bundle-script'
  * testable in isolation.
  *
  * What changes on the way out:
- *   - identity: instance-minted URNs become catalogue URNs (derived, stable);
- *     catalogue-authored ones (scope `standard`) travel unchanged
- *   - references: versioned URNs become logical ones; pipeline source/sink
- *     references become bundle-local titles, as the package format demands
+ *   - identity: a structure's instance-minted URN becomes a catalogue URN
+ *     (derived, stable); a catalogue-authored one (scope `standard`) travels
+ *     unchanged. No other member states an identity, see memberUrn
+ *   - references: every member gets a key, and the ids and URNs the instance
+ *     refers by become the key of the member they mean
  *   - secrets: never leave the instance — stripped and declared as install
  *     parameters instead, so the receiving instance asks for its own
  *   - addresses: the instance's broker and database hosts give way to the
  *     neutral defaults the catalogue's packages carry; the receiving
  *     instance sets its own through the same install parameters
- *   - maps: a layer's sink and style ids become the sink's title and the
- *     styles' names, the references the install binds again
  */
 
 export interface ExportOptions {
@@ -42,7 +48,7 @@ export interface ExportOptions {
     maintainer: string
     license: string
     keywords: string[]
-    /** URN domain segment for re-identified artifacts. */
+    /** The subject area, a segment of every identity the package gives. */
     domain: string
     /** Demo data chosen for the package, already in package form (lib/export/simulations.ts). */
     simulations?: BundledSimulation[]
@@ -57,10 +63,10 @@ export interface ExportOptions {
     }
 }
 
+/** The identity a data structure has in the package, the one kind of member that states its own. */
 export interface IdentityChange {
-    kind: 'datastructure' | 'mapping' | 'datasource' | 'datasink'
     title: string
-    from?: string
+    from: string
     to: string
     kept: boolean
 }
@@ -72,7 +78,7 @@ export interface StrippedField {
 }
 
 export interface ExportedPackage {
-    manifest: PackageManifest
+    manifest: UseCaseManifest
     /** Path relative to the package directory → content. */
     files: Record<string, string>
     identities: IdentityChange[]
@@ -80,9 +86,6 @@ export interface ExportedPackage {
     parameters: { file: string; fields: string[] }[]
     warnings: string[]
 }
-
-const DATASOURCE_SCHEMA = 'https://civitasconnect.digital/core/datasource/v1'
-const DATASINK_SCHEMA = 'https://civitasconnect.digital/core/datasink/v1'
 
 /** Field names that carry credentials; matched case-insensitively as substrings. */
 const SECRET_KEY = /(password|passwd|secret|token|api[-_]?key|credential|private[-_]?key|client[-_]?secret)/i
@@ -109,7 +112,7 @@ function neutralAddresses(connectionType: string, configuration: Record<string, 
     return out
 }
 
-/** Connector meta fields the package carries at the top level of the document, never inside the configuration. */
+/** Connector fields the package says elsewhere, or that only the instance knows: not settings. */
 const CONNECTOR_META = new Set(['$schema', 'id', 'title', 'description', 'connectionType', 'element', 'dataStructureVersion'])
 /**
  * The platform's sink output labels its configuration with the sink kind (`type`: FROST or
@@ -158,21 +161,39 @@ function json(value: unknown): string {
  * platform writes this form for a node it resolves by id; older pipelines name
  * the configuration URN instead. Both are read, while the platform moves over.
  */
-function platformIdOf(reference: string, type: 'datasource' | 'datasink'): string | undefined {
+function platformIdOf(reference: string, type: 'datasource' | 'datasink' | 'mapping'): string | undefined {
     const parsed = parseCoreUrn(reference)
     return parsed?.scope === 'platform' && parsed.type === type ? parsed.name : undefined
 }
 
-/** File names must be unique inside core-ir/; a second "Messung" becomes messung-2. */
-function fileNamer() {
-    const used = new Set<string>()
-    return (title: string, kind: string): string => {
-        const base = slugify(title)
-        let name = `${base}.${kind}.json`
-        for (let n = 2; used.has(name); n++) name = `${base}-${n}.${kind}.json`
-        used.add(name)
-        return name
-    }
+/**
+ * The keys of all members of one kind, from their names. Where several share a name (the platform
+ * calls every mapping `source-to-target`), each gets the key of its dataset added, so that its key
+ * does not depend on the order of the datasets. Members that then still clash are numbered, and so
+ * are structures and sources, which belong to no dataset.
+ */
+function keysOf(members: { name: string; dataSet?: string }[], max = MEMBER_KEY_MAX): string[] {
+    const clip = (slug: string, length: number) => slug.slice(0, length).replace(/-+$/, '')
+    const bases = members.map(({ name }) => clip(slugify(name), max))
+    const occurrences = new Map<string, number>()
+    for (const base of bases) occurrences.set(compactName(base), (occurrences.get(compactName(base)) ?? 0) + 1)
+
+    const taken = new Set<string>()
+    return members.map(({ dataSet }, index) => {
+        const base = bases[index]
+        const shared = (occurrences.get(compactName(base)) as number) > 1
+        const wanted = dataSet && shared ? `${clip(base, max - dataSet.length - 1)}-${dataSet}` : base
+        let key = wanted
+        for (let n = 2; taken.has(compactName(key)); n++) key = `${clip(wanted, max - `-${n}`.length)}-${n}`
+        taken.add(compactName(key))
+        return key
+    })
+}
+
+/** A member's content without the fields the manifest says or the key implies. */
+function contentOf(kind: MemberKind, document: Record<string, unknown>): Record<string, unknown> {
+    const elsewhere = FIELDS_OF_THE_MANIFEST[kind] ?? []
+    return Object.fromEntries(Object.entries(document).filter(([field]) => !elsewhere.includes(field)))
 }
 
 /**
@@ -242,57 +263,67 @@ export function transformSnapshot(snapshot: InstanceSnapshot, options: ExportOpt
     return transformSnapshots([snapshot], options)
 }
 
-/** A dataset key from its name: a slug of at most 32 characters, unique in the package. */
-function dataSetKey(name: string, taken: Set<string>): string {
-    const base = slugify(name).slice(0, 32).replace(/-+$/, '') || 'datensatz'
-    let key = base
-    for (let n = 2; taken.has(key); n++) key = `${base.slice(0, 28).replace(/-+$/, '')}-${n}`
-    return key
-}
-
 /**
- * One or several datasets into one package. Each dataset becomes one declaration in
- * `members.dataSets`, and its mappings, sinks, pipelines and geo members name it by key. The
- * structures and sources that several of the datasets use travel once.
+ * One or several datasets into one package. Each dataset becomes one declaration in `dataSets`,
+ * and its mappings, sinks, pipelines and geo members name it by key. The structures and sources
+ * that several of the datasets use travel once.
  */
 export function transformSnapshots(snapshots: InstanceSnapshot[], options: ExportOptions): ExportedPackage {
     const warnings = snapshots.flatMap((snapshot) => snapshot.warnings)
-
-    // ── Datasets: one declaration each, and the key every member of the dataset names ──
-    const dataSetKeys = new Map<string, string>() // portal id of the dataset → key in the package
-    const dataSetDeclarations: DataSetDeclaration[] = []
-    for (const { dataset } of snapshots) {
-        if (dataSetKeys.has(dataset.id)) continue
-        const key = dataSetKey(dataset.name, new Set(dataSetKeys.values()))
-        dataSetKeys.set(dataset.id, key)
-        dataSetDeclarations.push({ key, name: dataset.name, ...(dataset.description ? { description: dataset.description } : {}) })
-    }
-    const owned = <T>(pick: (snapshot: InstanceSnapshot) => T[] | undefined) =>
-        snapshots.flatMap((snapshot) =>
-            (pick(snapshot) ?? []).map((item) => ({ item, dataSet: dataSetKeys.get(snapshot.dataset.id) as string })),
-        )
     const once = <T>(items: T[], identity: (item: T) => string): T[] => {
         const seen = new Set<string>()
         return items.filter((item) => !seen.has(identity(item)) && Boolean(seen.add(identity(item))))
     }
+    const { publisher, domain } = options
+
+    // ── Datasets: one declaration each, and the key every member of the dataset names ──
+    const datasets = once(snapshots.map((snapshot) => snapshot.dataset), (dataset) => dataset.id)
+    const dataSetKeyList = keysOf(datasets, DATASET_KEY_MAX)
+    const dataSetKeys = new Map(datasets.map((dataset, index) => [dataset.id, dataSetKeyList[index]]))
+    const dataSets: DataSetDeclaration[] = datasets.map((dataset, index) => ({
+        key: dataSetKeyList[index],
+        name: dataset.name,
+        ...(dataset.description ? { description: dataset.description } : {}),
+    }))
+    /** The items of one kind from every dataset, each with the dataset it lives in and its key. */
+    const owned = <T>(pick: (snapshot: InstanceSnapshot) => T[] | undefined, nameOf: (item: T, index: number) => string) => {
+        const items = snapshots.flatMap((snapshot) =>
+            (pick(snapshot) ?? []).map((item, index) => ({
+                item,
+                name: nameOf(item, index),
+                dataSet: dataSetKeys.get(snapshot.dataset.id) as string,
+            })),
+        )
+        const keys = keysOf(items)
+        return items.map((entry, index) => ({ ...entry, key: keys[index] }))
+    }
     const structures = once(snapshots.flatMap((snapshot) => snapshot.structures), (structure) => structure.modelUrn)
     const sources = once(snapshots.flatMap((snapshot) => snapshot.sources), (source) => source.id)
+
     const identities: IdentityChange[] = []
     const stripped: StrippedField[] = []
     const parameters: { file: string; fields: string[] }[] = []
     const files: Record<string, string> = {}
-    const nameFile = fileNamer()
-    const { publisher, domain } = options
+    const members: PackageMember[] = []
+    const add = (member: PackageMember, content: unknown) => {
+        files[`core-ir/${fileOf(member)}`] = json(content)
+        members.push(member)
+    }
 
-    // ── Structures: the identity map every other member resolves against ──
-    const urnMap = new Map<string, string>() // logical instance URN → package URN
-    const structureMembers: PackageMember[] = []
-    for (const structure of structures) {
+    // ── Structures: the one kind that keeps or gets an identity of its own ──
+    // Two of one name get one identity: they are one structure in two versions, or two that need
+    // names of their own. The package check reports both cases.
+    const structureKeys = new Map<string, string>() // logical instance URN → key
+    const structureKeyOfVersion = new Map<string, string>() // version id → key
+    const structureKeyList = keysOf(structures)
+    structures.forEach((structure, index) => {
+        const key = structureKeyList[index]
         const from = logicalUrn(structure.modelUrn)
         const kept = isCatalogAuthored(from)
         const to = kept ? from : catalogUrn(publisher, 'datastructure', domain, structure.name)
-        urnMap.set(from, to)
-        identities.push({ kind: 'datastructure', title: structure.name, from, to, kept })
+        structureKeys.set(from, key)
+        structureKeyOfVersion.set(structure.versionId, key)
+        identities.push({ title: structure.name, from, to, kept })
 
         const model: Record<string, unknown> = { ...structure.model, $id: to }
         if (typeof model.title !== 'string' || !model.title) model.title = structure.name
@@ -309,232 +340,182 @@ export function transformSnapshots(snapshots: InstanceSnapshot[], options: Expor
             }
             model.$defs = defs
         }
-        const file = nameFile(structure.name, 'datastructure')
-        files[`core-ir/${file}`] = json(model)
-        structureMembers.push({ file })
-    }
+        add({ kind: 'datastructure', key }, model)
+    })
     const resolveStructure = (ref: unknown, where: string): string | undefined => {
         if (!isCoreUrn(ref)) return undefined
-        const to = urnMap.get(logicalUrn(ref))
-        if (!to) warnings.push(`${where}: Datenstruktur ${ref} ist nicht im Paket - der Verweis zeigt weiter auf diese Instanz`)
-        return to ?? logicalUrn(ref)
-    }
-    const structureOfVersion = (versionId: string | undefined): string | undefined => {
-        const structure = structures.find((s) => s.versionId === versionId)
-        return structure ? urnMap.get(logicalUrn(structure.modelUrn)) : undefined
+        const key = structureKeys.get(logicalUrn(ref))
+        // Left as it is, the package check refuses the package and names the place.
+        if (!key) warnings.push(`${where}: Datenstruktur ${ref} ist nicht im Paket`)
+        return key ?? logicalUrn(ref)
     }
 
     // ── Sources ──
-    const sourceMembers: PackageMember[] = []
-    const sourceTitleByUrn = new Map<string, string>()
-    const sourceTitleById = new Map<string, string>()
-    for (const source of sources) {
-        sourceTitleById.set(source.id, source.name)
-        const file = nameFile(source.name, 'datasource')
+    const sourceKeys = new Map<string, string>() // platform id or configuration URN → key
+    const sourceKeyList = keysOf(sources)
+    sources.forEach((source, index) => {
+        const key = sourceKeyList[index]
+        const file = fileOf({ kind: 'datasource', key })
+        sourceKeys.set(source.id, key)
+        if (source.configurationUrn) sourceKeys.set(logicalUrn(source.configurationUrn), key)
         const connectionType = source.connectorType.toLowerCase()
-        const id = catalogUrn(publisher, 'datasource', domain, source.name)
         const configuration = neutralAddresses(connectionType, stripSecrets(
-            Object.fromEntries(Object.entries(source.configuration).filter(([key]) => !CONNECTOR_META.has(key))),
+            Object.fromEntries(Object.entries(source.configuration).filter(([field]) => !CONNECTOR_META.has(field))),
             file,
             stripped,
         ))
-        const element = structureOfVersion(source.structureVersionId) ?? resolveStructure(source.configuration.element, file)
+        const element = structureKeyOfVersion.get(source.structureVersionId ?? '') ?? resolveStructure(source.configuration.element, file)
         if (!element) warnings.push(`${file}: die Quelle nennt keine Struktur - element fehlt`)
-        const document: Record<string, unknown> = {
-            $schema: DATASOURCE_SCHEMA,
-            id,
-            title: source.name,
-            ...(source.description ? { description: source.description } : {}),
-            connectionType,
-            ...(element ? { element } : {}),
-            ...configuration,
-        }
-        files[`core-ir/${file}`] = json(document)
-        const strippedHere = stripped.filter((s) => s.file === file).map((s) => s.field)
-        const params = installParameters(connectionType, document, strippedHere)
-        sourceMembers.push(params.length ? { file, parameters: params } : { file })
+        const document: Record<string, unknown> = { connectionType, ...(element ? { element } : {}), ...configuration }
+        const params = installParameters(connectionType, document, stripped.filter((s) => s.file === file).map((s) => s.field))
         if (params.length) parameters.push({ file, fields: params.map((p) => p.field) })
-        if (source.configurationUrn) sourceTitleByUrn.set(logicalUrn(source.configurationUrn), source.name)
-        identities.push({ kind: 'datasource', title: source.name, from: source.configurationUrn && logicalUrn(source.configurationUrn), to: id, kept: false })
-    }
+        add(
+            {
+                kind: 'datasource',
+                key,
+                name: source.name,
+                ...(source.description ? { description: source.description } : {}),
+                ...(params.length ? { parameters: params } : {}),
+            },
+            document,
+        )
+    })
 
     // ── Mappings ──
-    const mappingMembers: PackageMember[] = []
-    const mappingUrnMap = new Map<string, string>()
-    for (const [index, { item: mapping, dataSet }] of owned((snapshot) => snapshot.mappings).entries()) {
-        const title = mappingTitle(mapping, index)
-        const kept = isCatalogAuthored(mapping.urn)
-        const to = kept ? mapping.urn : catalogUrn(publisher, 'mapping', domain, title)
-        mappingUrnMap.set(mapping.urn, to)
-        identities.push({ kind: 'mapping', title, from: mapping.urn, to, kept })
-        const file = nameFile(title, 'mapping')
-        const inner: Record<string, unknown> = {}
-        for (const [key, value] of Object.entries(mapping.document)) {
-            if (['$schema', 'id', '$id', 'logicalUrn', 'positions', 'x-ui-styles'].includes(key)) continue
-            inner[key] = value
-        }
+    const mappingKeys = new Map<string, string>() // the instance's URN → key
+    for (const { item: mapping, name, key, dataSet } of owned((snapshot) => snapshot.mappings, mappingTitle)) {
+        const file = fileOf({ kind: 'mapping', key })
+        mappingKeys.set(mapping.urn, key)
+        const document = contentOf('mapping', mapping.document)
+        for (const field of ['$schema', '$id', 'logicalUrn', 'positions', 'x-ui-styles']) delete document[field]
         for (const side of ['source', 'target'] as const) {
-            const resolved = resolveStructure(inner[side], file)
-            if (resolved) inner[side] = resolved
+            const structure = resolveStructure(document[side], file)
+            if (structure) document[side] = structure
         }
-        files[`core-ir/${file}`] = json({
-            mappingUrn: to,
-            name: title,
-            ...(typeof mapping.document.description === 'string' ? { description: mapping.document.description } : {}),
-            document: inner,
-        })
-        mappingMembers.push({ file, dataSet })
+        const { description } = mapping.document
+        add({ kind: 'mapping', key, name, ...(typeof description === 'string' ? { description } : {}), dataSet }, document)
     }
 
     // ── Sinks ──
-    const sinkMembers: PackageMember[] = []
-    const sinkTitleByUrn = new Map<string, string>()
-    const sinkTitleById = new Map<string, string>()
-    for (const { item: sink, dataSet } of owned((snapshot) => snapshot.sinks)) {
-        sinkTitleById.set(sink.id, sink.name)
-        const file = nameFile(sink.name, 'datasink')
+    const sinkKeys = new Map<string, string>() // platform id or configuration URN → key
+    for (const { item: sink, name, key, dataSet } of owned((snapshot) => snapshot.sinks, (sink) => sink.name)) {
+        const file = fileOf({ kind: 'datasink', key })
+        sinkKeys.set(sink.id, key)
+        if (sink.configurationUrn) sinkKeys.set(logicalUrn(sink.configurationUrn), key)
         const connectionType = sink.dataSinkType.toLowerCase()
-        const id = catalogUrn(publisher, 'datasink', domain, sink.name)
         const configuration = stripSecrets(
-            Object.fromEntries(Object.entries(sink.configuration).filter(([key]) => !CONNECTOR_META.has(key) && !SINK_OUTPUT_ONLY.has(key))),
+            Object.fromEntries(
+                Object.entries(sink.configuration).filter(([field]) => !CONNECTOR_META.has(field) && !SINK_OUTPUT_ONLY.has(field)),
+            ),
             file,
             stripped,
         )
-        const element = resolveStructure(sink.configuration.element, file) ?? structureOfVersion(sink.structureVersionId)
+        const element = resolveStructure(sink.configuration.element, file) ?? structureKeyOfVersion.get(sink.structureVersionId ?? '')
         if (!element) warnings.push(`${file}: die Senke nennt keine Zielstruktur - element fehlt`)
-        const document: Record<string, unknown> = {
-            $schema: DATASINK_SCHEMA,
-            id,
-            title: sink.name,
-            connectionType,
-            ...configuration,
-            ...(element ? { element } : {}),
-        }
-        files[`core-ir/${file}`] = json(document)
-        const strippedHere = stripped.filter((s) => s.file === file).map((s) => s.field)
-        const params = installParameters(connectionType, document, strippedHere)
-        sinkMembers.push(params.length ? { file, dataSet, parameters: params } : { file, dataSet })
+        const document: Record<string, unknown> = { connectionType, ...configuration, ...(element ? { element } : {}) }
+        const params = installParameters(connectionType, document, stripped.filter((s) => s.file === file).map((s) => s.field))
         if (params.length) parameters.push({ file, fields: params.map((p) => p.field) })
-        if (sink.configurationUrn) sinkTitleByUrn.set(logicalUrn(sink.configurationUrn), sink.name)
-        identities.push({ kind: 'datasink', title: sink.name, from: sink.configurationUrn && logicalUrn(sink.configurationUrn), to: id, kept: false })
+        add({ kind: 'datasink', key, name, dataSet, ...(params.length ? { parameters: params } : {}) }, document)
     }
 
-    // ── Pipelines: the graph references bundle siblings by title, mappings by their package URN ──
-    const pipelineMembers: PackageMember[] = []
-    for (const { item: pipeline, dataSet } of owned((snapshot) => snapshot.pipelines)) {
-        const file = nameFile(pipeline.name, 'pipeline')
+    // ── Pipelines: the graph names its siblings by key ──
+    const siblings = {
+        datasource: { keys: sourceKeys, missing: 'keiner Quelle' },
+        datasink: { keys: sinkKeys, missing: 'keiner Senke' },
+        mapping: { keys: mappingKeys, missing: 'keinem Mapping' },
+    }
+    for (const { item: pipeline, name, key, dataSet } of owned((snapshot) => snapshot.pipelines, (pipeline) => pipeline.name)) {
+        const file = fileOf({ kind: 'pipeline', key })
         const positions = positionsOf(pipeline.styles)
-        const nodes = Array.isArray(pipeline.model.nodes) ? pipeline.model.nodes : []
-        const rewritten = nodes.map((node) => {
+        const model = contentOf('pipeline', pipeline.model)
+        const nodes = Array.isArray(model.nodes) ? model.nodes : []
+        model.nodes = nodes.map((node) => {
             if (!isRecord(node)) return node
             const copy: Record<string, unknown> = { ...node }
-            if (isCoreUrn(copy.sourceRef)) {
-                const byId = platformIdOf(copy.sourceRef, 'datasource')
-                const title = sourceTitleByUrn.get(logicalUrn(copy.sourceRef)) ?? (byId ? sourceTitleById.get(byId) : undefined)
-                if (title) copy.sourceRef = title
-                else warnings.push(`${file}: sourceRef ${copy.sourceRef} gehört zu keiner Quelle des Pakets`)
-            }
-            if (isCoreUrn(copy.sinkRef)) {
-                const byId = platformIdOf(copy.sinkRef, 'datasink')
-                const title = sinkTitleByUrn.get(logicalUrn(copy.sinkRef)) ?? (byId ? sinkTitleById.get(byId) : undefined)
-                if (title) copy.sinkRef = title
-                else warnings.push(`${file}: sinkRef ${copy.sinkRef} gehört zu keiner Senke des Pakets`)
-            }
-            if (isCoreUrn(copy.mappingRef)) {
-                const to = mappingUrnMap.get(logicalUrn(copy.mappingRef))
-                if (to) copy.mappingRef = to
-                else warnings.push(`${file}: mappingRef ${copy.mappingRef} gehört zu keinem Mapping des Pakets`)
+            for (const [field, kind] of NODE_REFERENCES) {
+                const reference = copy[field]
+                if (!isCoreUrn(reference)) continue
+                const { keys, missing } = siblings[kind]
+                const sibling = keys.get(logicalUrn(reference)) ?? keys.get(platformIdOf(reference, kind) ?? '')
+                if (sibling) copy[field] = sibling
+                else warnings.push(`${file}: ${field} ${reference} gehört zu ${missing} des Pakets`)
             }
             const position = typeof copy.id === 'string' ? positions.get(copy.id) : undefined
             if (position && !('x-ui-position' in copy)) copy['x-ui-position'] = position
             return copy
         })
-        files[`core-ir/${file}`] = json({
-            name: pipeline.name,
-            ...(pipeline.description ? { description: pipeline.description } : {}),
-            model: { ...pipeline.model, nodes: rewritten },
-        })
-        pipelineMembers.push({ file, dataSet })
+        add(
+            { kind: 'pipeline', key, name, ...(pipeline.description ? { description: pipeline.description } : {}), dataSet },
+            model,
+        )
     }
 
-    // ── Demo data: one member per scenario, named after the source it feeds ──
-    const simulationMembers: PackageMember[] = []
-    for (const simulation of options.simulations ?? []) {
-        const file = nameFile(simulation.sourceRef, 'simulation')
-        files[`core-ir/${file}`] = json(simulation)
-        simulationMembers.push({ file })
-    }
+    // ── Demo data: one member per scenario, with the key of the source it feeds ──
+    const simulations = (options.simulations ?? []).map((simulation) => ({
+        ...simulation,
+        sourceRef: sourceKeys.get(simulation.sourceRef) ?? simulation.sourceRef,
+    }))
+    const simulationKeys = keysOf(simulations.map((simulation) => ({ name: simulation.sourceRef })))
+    simulations.forEach((simulation, index) => add({ kind: 'simulation', key: simulationKeys[index] }, simulation))
 
     // ── Dashboards: the platform's export, its database connection left behind ──
-    const dashboardMembers: PackageMember[] = []
-    for (const dashboard of options.dashboards ?? []) {
-        const file = nameFile(dashboard.title, 'dashboard')
-        const { document, credentialRemoved } = neutralizeDashboard(dashboard.document)
-        files[`core-ir/${file}`] = json(document)
+    const dashboards = options.dashboards ?? []
+    const dashboardKeys = keysOf(dashboards.map((dashboard) => ({ name: dashboard.title })))
+    dashboards.forEach((dashboard, index) => {
         // The share offers the dashboards of the dataset it starts from, so they belong to it.
-        dashboardMembers.push({ file, dataSet: dataSetKeys.get(snapshots[0].dataset.id) as string })
-        if (credentialRemoved) stripped.push({ file, field: 'databases: sqlalchemy_uri', reason: 'credential-in-url' })
-    }
+        const member = { kind: 'dashboard' as const, key: dashboardKeys[index], dataSet: dataSetKeyList[0] }
+        const { document, credentialRemoved } = neutralizeDashboard(dashboard.document)
+        add(member, document)
+        if (credentialRemoved) stripped.push({ file: fileOf(member), field: 'databases: sqlalchemy_uri', reason: 'credential-in-url' })
+    })
 
     // ── Geo members: named APIs, styles, and the layers that publish a sink ──
-    // None carries an identity in a package; the install derives theirs. A layer
-    // names its sink by title and its styles by name, the way the install binds them.
-    const apiMembers: PackageMember[] = []
-    for (const { item: api, dataSet } of owned((snapshot) => snapshot.apis)) {
-        const file = nameFile(api.slug, 'api')
-        files[`core-ir/${file}`] = json({
-            name: api.name,
-            slug: api.slug,
-            standard: api.standard,
-            ...(api.version ? { version: api.version } : {}),
-            ...(api.description ? { description: api.description } : {}),
-        })
-        apiMembers.push({ file, dataSet })
+    for (const { item: api, key, dataSet } of owned((snapshot) => snapshot.apis, (api) => api.slug)) {
+        add(
+            { kind: 'api', key, name: api.name, ...(api.description ? { description: api.description } : {}), dataSet },
+            { slug: api.slug, standard: api.standard, ...(api.version ? { version: api.version } : {}) },
+        )
     }
-    const styleNameById = new Map<string, string>()
-    const styleMembers: PackageMember[] = []
-    for (const { item: style, dataSet } of owned((snapshot) => snapshot.styles)) {
-        styleNameById.set(style.id, style.name)
-        const file = nameFile(style.name, 'style')
-        files[`core-ir/${file}`] = json({ name: style.name, sldContent: style.sldContent })
-        styleMembers.push({ file, dataSet })
+    const styleKeys = new Map<string, string>() // platform id → key
+    for (const { item: style, name, key, dataSet } of owned((snapshot) => snapshot.styles, (style) => style.name)) {
+        styleKeys.set(style.id, key)
+        add({ kind: 'style', key, name, dataSet }, { sldContent: style.sldContent })
     }
-    // Layers name their sink by id, as pipelines in the platform form do (sinkTitleById, above).
-    const layerMembers: PackageMember[] = []
-    for (const { item: layer, dataSet } of owned((snapshot) => snapshot.layers)) {
-        const file = nameFile(layer.layerName, 'layer')
-        const sinkRef = layer.dataSinkId ? sinkTitleById.get(layer.dataSinkId) : undefined
+    for (const { item: layer, name, key, dataSet } of owned((snapshot) => snapshot.layers, (layer) => layer.layerName)) {
+        const file = fileOf({ kind: 'layer', key })
+        const sinkRef = layer.dataSinkId ? sinkKeys.get(layer.dataSinkId) : undefined
         if (!sinkRef) {
             // The install refuses a layer without its sink, so it stays home and says why.
-            warnings.push(`Kartenebene ${layer.layerName}: ihre Senke ist nicht Teil des Pakets, die Ebene wird ausgelassen`)
+            warnings.push(`Kartenebene ${name}: ihre Senke ist nicht Teil des Pakets, die Ebene wird ausgelassen`)
             continue
         }
         const styleRef = (id: string) => {
-            const name = styleNameById.get(id)
-            if (!name) warnings.push(`${file}: Stil ${id} ist nicht Teil des Pakets, der Verweis entfällt`)
-            return name
+            const style = styleKeys.get(id)
+            if (!style) warnings.push(`${file}: Stil ${id} ist nicht Teil des Pakets, der Verweis entfällt`)
+            return style
         }
         const defaultStyleRef = layer.defaultStyleId ? styleRef(layer.defaultStyleId) : undefined
-        const alternativeStyleRefs = layer.alternativeStyleIds.map(styleRef).filter((name): name is string => !!name)
-        files[`core-ir/${file}`] = json({
-            layerName: layer.layerName,
-            ...(layer.title ? { title: layer.title } : {}),
-            ...(layer.description ? { description: layer.description } : {}),
-            ...(layer.keywords.length ? { keywords: layer.keywords } : {}),
-            sinkRef,
-            ...(layer.attribute.length ? { attribute: layer.attribute } : {}),
-            ...(layer.geometryColumnRef ? { geometryColumnRef: layer.geometryColumnRef } : {}),
-            ...(layer.cqlFilter ? { cqlFilter: layer.cqlFilter } : {}),
-            ...(defaultStyleRef ? { defaultStyleRef } : {}),
-            ...(alternativeStyleRefs.length ? { alternativeStyleRefs } : {}),
-            ...(layer.crs ? { crs: layer.crs } : {}),
-            ...(layer.nativeBoundingBox ? { nativeBoundingBox: layer.nativeBoundingBox } : {}),
-            ...(layer.latLonBoundingBox ? { latLonBoundingBox: layer.latLonBoundingBox } : {}),
-        })
-        layerMembers.push({ file, dataSet })
+        const alternativeStyleRefs = layer.alternativeStyleIds.map(styleRef).filter((style): style is string => !!style)
+        add(
+            { kind: 'layer', key, name, ...(layer.description ? { description: layer.description } : {}), dataSet },
+            {
+                ...(layer.title ? { title: layer.title } : {}),
+                ...(layer.keywords.length ? { keywords: layer.keywords } : {}),
+                sinkRef,
+                ...(layer.attribute.length ? { attribute: layer.attribute } : {}),
+                ...(layer.geometryColumnRef ? { geometryColumnRef: layer.geometryColumnRef } : {}),
+                ...(layer.cqlFilter ? { cqlFilter: layer.cqlFilter } : {}),
+                ...(defaultStyleRef ? { defaultStyleRef } : {}),
+                ...(alternativeStyleRefs.length ? { alternativeStyleRefs } : {}),
+                ...(layer.crs ? { crs: layer.crs } : {}),
+                ...(layer.nativeBoundingBox ? { nativeBoundingBox: layer.nativeBoundingBox } : {}),
+                ...(layer.latLonBoundingBox ? { latLonBoundingBox: layer.latLonBoundingBox } : {}),
+            },
+        )
     }
 
-    const manifest: PackageManifest = {
+    const manifest: UseCaseManifest = {
+        formatVersion: PACKAGE_FORMAT_VERSION,
         ...exportMetadataSchema.parse(options.metadata ?? {}),
         id: `urn:${publisher}:usecase:${options.slug}`,
         type: 'usecase',
@@ -544,19 +525,9 @@ export function transformSnapshots(snapshots: InstanceSnapshot[], options: Expor
         maintainer: options.maintainer,
         license: options.license,
         keywords: options.keywords,
-        members: {
-            dataSets: dataSetDeclarations,
-            dataStructures: structureMembers,
-            dataSources: sourceMembers,
-            mappings: mappingMembers,
-            dataSinks: sinkMembers,
-            pipelines: pipelineMembers,
-            simulations: simulationMembers,
-            dashboards: dashboardMembers,
-            ...(apiMembers.length ? { apis: apiMembers } : {}),
-            ...(styleMembers.length ? { styles: styleMembers } : {}),
-            ...(layerMembers.length ? { layers: layerMembers } : {}),
-        },
+        domain,
+        dataSets,
+        members,
         dependencies: [],
     }
     files['core-ir/manifest.json'] = json(manifest)
@@ -567,21 +538,17 @@ export function transformSnapshots(snapshots: InstanceSnapshot[], options: Expor
 }
 
 function readme(
-    manifest: PackageManifest,
+    manifest: UseCaseManifest,
     options: ExportOptions,
     identities: IdentityChange[],
     parameters: { file: string; fields: string[] }[],
     stripped: StrippedField[],
 ): string {
-    // The datasets are declarations, not files: the file list leaves them out, each member names its own.
-    const members = (Object.entries(manifest.members) as [string, PackageMember[] | undefined][])
-        .filter(([kind]) => kind !== 'dataSets')
-        .flatMap(([kind, list]) =>
-            (list ?? []).map((m) => `  ${m.file.padEnd(44)} <- ${kind}${m.dataSet ? ` (dataset ${m.dataSet})` : ''}`),
-        )
+    const members = manifest.members
+        .map((m) => `  ${fileOf(m).padEnd(44)} <- ${m.kind}${'dataSet' in m ? ` (dataset ${m.dataSet})` : ''}`)
         .join('\n')
     const identityRows = identities
-        .map((i) => `| ${i.title} (${i.kind}) | \`${i.to}\` | ${i.kept ? 'kept from its catalogue package' : 'derived on export'} |`)
+        .map((i) => `| ${i.title} | \`${i.to}\` | ${i.kept ? 'kept from its catalogue package' : 'derived on export'} |`)
         .join('\n')
     const parameterRows = parameters.length
         ? parameters.map((p) => `- \`${p.file}\`: ${p.fields.map((f) => `\`${f}\``).join(', ')}`).join('\n')
@@ -599,7 +566,7 @@ marketplace on ${provenance.exportedAt}${provenance.exportedBy ? ` by ${provenan
 (dataset \`${provenance.datasetName}\`, id \`${provenance.datasetId}\`${provenance.instance ? `, instance ${provenance.instance}` : ''}).
 Version ${manifest.version} · ${manifest.license} · maintained by ${manifest.maintainer}.
 
-## Package layout (catalogue format v3)
+## Package layout (catalogue format v${manifest.formatVersion})
 
 \`\`\`
 core-ir/
@@ -628,11 +595,14 @@ ${strippedRows}
 
 ## Identity (URNs)
 
-Scope \`standard\` marks catalogue-authored identities. Derived disambiguators
-come from SHA-256 over \`${options.publisher}#<name>\`, so every instance computes
-the identical identity; identities kept from a catalogue package are unchanged.
+A data structure states its identity in its \`$id\`. Scope \`standard\` marks
+it as catalogue-authored. The identity of every other member and of the
+datasets is derived: its last segment comes from the SHA-256 of
+\`${manifest.id}#<kind>#<key>\`, the key without its
+hyphens, so every instance computes the same one. A key must therefore not
+change once the package is published.
 
-| Member | Logical CORE URN | Origin |
+| Data structure | Logical CORE URN | Origin |
 |---|---|---|
 ${identityRows}
 `

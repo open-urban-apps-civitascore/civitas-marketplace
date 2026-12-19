@@ -4,6 +4,7 @@ import { buildStarterDashboard } from '@/lib/assistant/dashboard'
 import { describeGenerator } from '@/lib/assistant/describe'
 import { buildUseCaseMap, PROPOSAL_DATASET_KEY } from '@/lib/assistant/map'
 import { ASSISTANT_PACKAGE_PREFIX } from '@/lib/assistant/store'
+import { PACKAGE_FORMAT_VERSION, type UseCaseManifest } from '@/lib/catalog/package-manifest'
 import { compactName, deriveDisambiguator, slugify, urnSegment } from '@/lib/export/urn'
 
 /**
@@ -155,7 +156,7 @@ export interface PlanStep {
 }
 
 export interface UseCasePackage {
-    manifest: Record<string, unknown>
+    manifest: UseCaseManifest
     files: Record<string, Record<string, unknown>>
     steps: PlanStep[]
 }
@@ -239,14 +240,14 @@ function tableNameOf(title: string): string {
 
 /**
  * The package for a proposal: a manifest in the catalogue format and its member
- * files, plus the plan steps the chat shows. Identities are fresh per proposal,
- * so a changed plan installs as a new use case instead of meeting "already
- * installed".
+ * files, plus the plan steps the chat shows. The package id and the structures'
+ * identities are fresh per proposal, so a changed plan installs as a new use
+ * case instead of meeting "already installed".
  */
 export function buildUseCasePackage(proposal: UseCaseProposal, now = Date.now()): UseCasePackage {
-    const domain = urnSegment(proposal.domain, 'general')
-    const urn = (type: string, name: string) =>
-        `urn:core:standard:openurbanapps:${type}:${domain}:${compactName(name)}:${deriveDisambiguator(`assistant#${type}#${name}#${now}`)}`
+    const domain = urnSegment(proposal.domain, 'general').slice(0, 40)
+    const structureUrn = (name: string) =>
+        `urn:core:standard:openurbanapps:datastructure:${domain}:${compactName(name)}:${deriveDisambiguator(`assistant#datastructure#${name}#${now}`)}`
 
     const title = proposal.title.trim()
     const rawTitle = `${title} (Rohformat)`
@@ -288,13 +289,10 @@ export function buildUseCasePackage(proposal: UseCaseProposal, now = Date.now())
     })
 
     const packageId = `${ASSISTANT_PACKAGE_PREFIX}${slugify(title)}-${deriveDisambiguator(`assistant#usecase#${title}#${now}`)}`
-    const rawUrn = urn('datastructure', rawTitle)
-    const targetUrn = urn('datastructure', title)
-    const mappingUrn = urn('mapping', mappingName)
     const dashboard = buildStarterDashboard({ seed: packageId, title, tableName, fields, now })
     const map = buildUseCaseMap({
         title,
-        sinkTitle,
+        sinkKey: 'tabelle',
         fields,
         stations: proposal.stations.map((station, index) => stationCoordinates(station, index)),
     })
@@ -302,72 +300,52 @@ export function buildUseCasePackage(proposal: UseCaseProposal, now = Date.now())
     const positionProperty: Record<string, Record<string, unknown>> = map ? { [map.positionKey]: map.positionProperty } : {}
 
     const files: Record<string, Record<string, unknown>> = {
-        'rohformat.datastructure.json': structure(rawTitle, `Nachricht, wie die Geräte sie senden: ${proposal.description}`, rawProperty, rawUrn),
-        'zielformat.datastructure.json': structure(title, proposal.description, targetProperty, targetUrn, positionProperty),
+        'rohformat.datastructure.json': structure(rawTitle, `Nachricht, wie die Geräte sie senden: ${proposal.description}`, rawProperty, structureUrn(rawTitle)),
+        'zielformat.datastructure.json': structure(title, proposal.description, targetProperty, structureUrn(title), positionProperty),
         'feed.datasource.json': {
-            $schema: 'https://civitasconnect.digital/core/datasource/v1',
-            id: urn('datasource', sourceTitle),
-            title: sourceTitle,
-            description: `Empfängt die Nachrichten der Stationen über MQTT (Topic ${topicBase}).`,
             connectionType: 'mqtt',
-            element: rawUrn,
+            element: 'rohformat',
             urls: ['tcp://civitas-mosquitto:1883'],
             topics: [topicBase],
             qos: 1,
         },
         'mapping.mapping.json': {
-            mappingUrn,
-            name: mappingName,
-            description: map
-                ? 'Übernimmt jedes Feld eins zu eins, gibt Zahlen ihren Typ und setzt die Koordinaten zu einem Punkt zusammen.'
-                : 'Übernimmt jedes Feld eins zu eins und gibt Zahlen ihren Typ.',
-            document: {
-                title: mappingName,
-                source: rawUrn,
-                target: targetUrn,
-                fields: {
-                    ...Object.fromEntries(
-                        fields.map((field) => {
-                            const input = `$.${field.key}`
-                            if (!field.dateTime && field.type === 'integer') return [`$.${field.key}`, { op: 'toInt', input }]
-                            if (!field.dateTime && field.type === 'number') return [`$.${field.key}`, { op: 'toFloat', input }]
-                            return [`$.${field.key}`, input]
-                        }),
-                    ),
-                    ...(map ? { [`$.${map.positionKey}`]: map.positionMapping } : {}),
-                },
+            source: 'rohformat',
+            target: 'zielformat',
+            fields: {
+                ...Object.fromEntries(
+                    fields.map((field) => {
+                        const input = `$.${field.key}`
+                        if (!field.dateTime && field.type === 'integer') return [`$.${field.key}`, { op: 'toInt', input }]
+                        if (!field.dateTime && field.type === 'number') return [`$.${field.key}`, { op: 'toFloat', input }]
+                        return [`$.${field.key}`, input]
+                    }),
+                ),
+                ...(map ? { [`$.${map.positionKey}`]: map.positionMapping } : {}),
             },
         },
         'tabelle.datasink.json': {
-            $schema: 'https://civitasconnect.digital/core/datasink/v1',
-            id: urn('datasink', sinkTitle),
-            title: sinkTitle,
-            description: `Schreibt die Nachrichten in die PostGIS-Tabelle ${tableName}.`,
             connectionType: 'postgis',
             tableName,
-            element: targetUrn,
+            element: 'zielformat',
         },
         'import.pipeline.json': {
-            name: pipelineName,
-            description: 'Liest den Feed, bringt ihn ins Zielformat und schreibt ihn in die Tabelle.',
-            model: {
-                nodes: [
-                    { id: 'n-start', kind: 'start', label: 'Start', 'x-ui-position': { x: -260, y: 120 } },
-                    { id: 'n-source', kind: 'source', label: sourceTitle, sourceRef: sourceTitle, 'x-ui-position': { x: 0, y: 120 } },
-                    { id: 'n-mapping', kind: 'mapping', label: mappingName, mappingRef: mappingUrn, 'x-ui-position': { x: 260, y: 120 } },
-                    { id: 'n-sink', kind: 'sink', label: sinkTitle, sinkRef: sinkTitle, 'x-ui-position': { x: 520, y: 120 } },
-                    { id: 'n-end', kind: 'end', label: 'Ende', 'x-ui-position': { x: 780, y: 120 } },
-                ],
-                edges: [
-                    { id: 'e-start-source', source: 'n-start', target: 'n-source' },
-                    { id: 'e-source-mapping', source: 'n-source', target: 'n-mapping' },
-                    { id: 'e-mapping-sink', source: 'n-mapping', target: 'n-sink' },
-                    { id: 'e-sink-end', source: 'n-sink', target: 'n-end' },
-                ],
-            },
+            nodes: [
+                { id: 'n-start', kind: 'start', label: 'Start', 'x-ui-position': { x: -260, y: 120 } },
+                { id: 'n-source', kind: 'source', label: sourceTitle, sourceRef: 'feed', 'x-ui-position': { x: 0, y: 120 } },
+                { id: 'n-mapping', kind: 'mapping', label: mappingName, mappingRef: 'mapping', 'x-ui-position': { x: 260, y: 120 } },
+                { id: 'n-sink', kind: 'sink', label: sinkTitle, sinkRef: 'tabelle', 'x-ui-position': { x: 520, y: 120 } },
+                { id: 'n-end', kind: 'end', label: 'Ende', 'x-ui-position': { x: 780, y: 120 } },
+            ],
+            edges: [
+                { id: 'e-start-source', source: 'n-start', target: 'n-source' },
+                { id: 'e-source-mapping', source: 'n-source', target: 'n-mapping' },
+                { id: 'e-mapping-sink', source: 'n-mapping', target: 'n-sink' },
+                { id: 'e-sink-end', source: 'n-sink', target: 'n-end' },
+            ],
         },
         'demo.simulation.json': {
-            sourceRef: sourceTitle,
+            sourceRef: 'feed',
             messageClass: `#/$defs/${messageDef}`,
             topicBase,
             intervalSeconds,
@@ -383,7 +361,8 @@ export function buildUseCasePackage(proposal: UseCaseProposal, now = Date.now())
         ...(map ? map.files : {}),
     }
 
-    const manifest = {
+    const manifest: UseCaseManifest = {
+        formatVersion: PACKAGE_FORMAT_VERSION,
         id: packageId,
         type: 'usecase',
         displayName: title,
@@ -392,32 +371,50 @@ export function buildUseCasePackage(proposal: UseCaseProposal, now = Date.now())
         maintainer: 'Assistent (Open Urban Apps)',
         license: 'EUPL-1.2',
         keywords: ['assistent', domain],
-        members: {
-            dataSets: [{ key: PROPOSAL_DATASET_KEY, name: title, description: proposal.description }],
-            dataStructures: [{ file: 'rohformat.datastructure.json' }, { file: 'zielformat.datastructure.json' }],
-            dataSources: [
-                {
-                    file: 'feed.datasource.json',
-                    parameters: [
-                        { field: 'urls', label: 'MQTT-Broker-URLs', description: 'Broker-Adresse(n) der Ziel-Instanz; Standard ist der Plattform-Broker.' },
-                    ],
-                },
-            ],
-            mappings: [{ file: 'mapping.mapping.json', dataSet: PROPOSAL_DATASET_KEY }],
-            dataSinks: [
-                {
-                    file: 'tabelle.datasink.json',
-                    dataSet: PROPOSAL_DATASET_KEY,
-                    parameters: [
-                        { field: 'tableName', label: 'PostGIS-Tabellenname', description: 'Name der Zieltabelle in der PostGIS-Datenbank der Instanz.' },
-                    ],
-                },
-            ],
-            pipelines: [{ file: 'import.pipeline.json', dataSet: PROPOSAL_DATASET_KEY }],
-            simulations: [{ file: 'demo.simulation.json' }],
-            ...(dashboard ? { dashboards: [{ file: 'start.dashboard.json', dataSet: PROPOSAL_DATASET_KEY }] } : {}),
-            ...(map ? map.members : {}),
-        },
+        domain,
+        dataSets: [{ key: PROPOSAL_DATASET_KEY, name: title, description: proposal.description }],
+        members: [
+            { kind: 'datastructure', key: 'rohformat' },
+            { kind: 'datastructure', key: 'zielformat' },
+            {
+                kind: 'datasource',
+                key: 'feed',
+                name: sourceTitle,
+                description: `Empfängt die Nachrichten der Stationen über MQTT (Topic ${topicBase}).`,
+                parameters: [
+                    { field: 'urls', label: 'MQTT-Broker-URLs', description: 'Broker-Adresse(n) der Ziel-Instanz; Standard ist der Plattform-Broker.' },
+                ],
+            },
+            {
+                kind: 'mapping',
+                key: 'mapping',
+                name: mappingName,
+                description: map
+                    ? 'Übernimmt jedes Feld eins zu eins, gibt Zahlen ihren Typ und setzt die Koordinaten zu einem Punkt zusammen.'
+                    : 'Übernimmt jedes Feld eins zu eins und gibt Zahlen ihren Typ.',
+                dataSet: PROPOSAL_DATASET_KEY,
+            },
+            {
+                kind: 'datasink',
+                key: 'tabelle',
+                name: sinkTitle,
+                description: `Schreibt die Nachrichten in die PostGIS-Tabelle ${tableName}.`,
+                dataSet: PROPOSAL_DATASET_KEY,
+                parameters: [
+                    { field: 'tableName', label: 'PostGIS-Tabellenname', description: 'Name der Zieltabelle in der PostGIS-Datenbank der Instanz.' },
+                ],
+            },
+            {
+                kind: 'pipeline',
+                key: 'import',
+                name: pipelineName,
+                description: 'Liest den Feed, bringt ihn ins Zielformat und schreibt ihn in die Tabelle.',
+                dataSet: PROPOSAL_DATASET_KEY,
+            },
+            { kind: 'simulation', key: 'demo' },
+            ...(dashboard ? [{ kind: 'dashboard' as const, key: 'start', dataSet: PROPOSAL_DATASET_KEY }] : []),
+            ...(map ? map.members : []),
+        ],
         dependencies: [],
     }
 

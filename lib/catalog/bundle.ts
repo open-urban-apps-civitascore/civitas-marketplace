@@ -1,4 +1,5 @@
 import { assembleCatalogEntry, CatalogIntegrityError, parsePackageManifest } from '@/lib/catalog/assemble'
+import { fileOf } from '@/lib/catalog/package-manifest'
 import type { CatalogEntry, CatalogSummary, DeploymentRef } from '@/lib/catalog/types'
 import { GitLabPausedError, throughGate } from '@/lib/gitlab-gate'
 
@@ -7,13 +8,13 @@ import { GitLabPausedError, throughGate } from '@/lib/gitlab-gate'
  * repo — nothing is shipped with the app. Layout convention (see the artifact
  * repos under gitlab.com/civitascore-openurbanapps):
  *
- *   core-ir/manifest.json       — the package document (entry point):
- *                                 catalogue manifest + member file list
- *   core-ir/<slug>.<kind>.json  — one file per member, kind ∈ datastructure |
- *                                 datasource | mapping | datasink | pipeline
+ *   core-ir/manifest.json      — the package document (entry point): what the
+ *                                package is and which members it has
+ *   core-ir/<key>.<kind>.json  — one file per member
  *
  * The member list exists because raw URLs cannot list directories: the
- * manifest is the only way a package can say what it consists of.
+ * manifest is the only way a package can say what it consists of. The format
+ * is defined in package-manifest.ts.
  *
  * The catalogue row pins a commit SHA and everything is fetched AT that SHA,
  * so the installed content provably matches the pin. Nothing is ever
@@ -155,22 +156,9 @@ async function readCatalogEntry(summary: CatalogSummary): Promise<FetchedCatalog
 
     // Fetch all member files concurrently, then assemble from the map — the
     // same assembly path the mock fixtures use.
-    const files = [
-        ...manifest.members.dataStructures,
-        ...(manifest.members.dataSources ?? []),
-        ...(manifest.members.mappings ?? []),
-        ...(manifest.members.dataSinks ?? []),
-        ...(manifest.members.pipelines ?? []),
-        ...(manifest.members.simulations ?? []),
-        ...(manifest.members.dashboards ?? []),
-        ...(manifest.members.apis ?? []),
-        ...(manifest.members.styles ?? []),
-        ...(manifest.members.layers ?? []),
-    ].map((member) => member.file)
-
     const contents = new Map<string, Record<string, unknown>>()
     await Promise.all(
-        files.map(async (file) => {
+        manifest.members.map(fileOf).map(async (file) => {
             contents.set(
                 file,
                 (await fetchJson(rawUrl(pin.url, commit, `${dir}core-ir/${file}`))) as Record<

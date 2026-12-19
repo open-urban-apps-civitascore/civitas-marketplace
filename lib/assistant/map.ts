@@ -1,10 +1,11 @@
+import type { PackageMember } from '@/lib/catalog/package-manifest'
+
 /**
  * The map of a generated use case, after the pattern of Kiez-Baumkataster
  * 1.1.0: the target structure gains a point geometry, the mapping builds it
  * from the station's coordinates with `geoPoint`, and the package brings an
  * OWS API, a style and a layer that publish the sink's table. The install
- * path binds these like any catalogue package's: the layer names its sink by
- * title and its style by name.
+ * path binds these like any catalogue package's.
  *
  * The bounding box comes from the coordinates the demo data send, so the map
  * opens where the points are. A box written by hand can miss them (the Kiez
@@ -19,8 +20,8 @@ export interface MapField {
 
 export interface MapInput {
     title: string
-    /** The data sink's title: the layer refers to its sink by title. */
-    sinkTitle: string
+    /** The key of the data sink whose table the layer shows. */
+    sinkKey: string
     fields: MapField[]
     /** Each station's coordinates exactly as the demo data send them. */
     stations: { lat: number; lon: number }[]
@@ -41,11 +42,7 @@ export interface UseCaseMap {
     /** The mapping entry that builds it. */
     positionMapping: Record<string, unknown>
     files: Record<string, Record<string, unknown>>
-    members: {
-        apis: { file: string; dataSet: string }[]
-        styles: { file: string; dataSet: string }[]
-        layers: { file: string; dataSet: string }[]
-    }
+    members: PackageMember[]
     layerName: string
     bbox: BoundingBox
 }
@@ -53,7 +50,9 @@ export interface UseCaseMap {
 /** The key under which a proposed use case declares its one dataset (lib/assistant/usecase.ts). */
 export const PROPOSAL_DATASET_KEY = 'vorschlag'
 
+/** Key and route of the OWS API. */
 const API_SLUG = 'karte'
+/** Key and GeoServer name of the layer and of its style. */
 const LAYER_NAME = 'stationen'
 const STYLE_NAME = 'stationen'
 /** Around a degree's hundredth on each side: a few hundred metres of street around the outer stations. */
@@ -100,22 +99,12 @@ export function buildUseCaseMap(input: MapInput): UseCaseMap | undefined {
     const bbox = boundingBoxOf(input.stations)
 
     const files: Record<string, Record<string, unknown>> = {
-        'karte.api.json': {
-            name: `${input.title} Karte`,
-            slug: API_SLUG,
-            standard: 'OWS',
-            description: `${input.title} als Kartendienst (WMS und WFS).`,
-        },
-        'stationen.style.json': {
-            name: STYLE_NAME,
-            sldContent: pointStyle(STYLE_NAME, 'Stationen'),
-        },
+        'karte.api.json': { slug: API_SLUG, standard: 'OWS' },
+        'stationen.style.json': { sldContent: pointStyle(STYLE_NAME, 'Stationen') },
         'stationen.layer.json': {
-            layerName: LAYER_NAME,
             title: `${input.title}: Stationen`,
-            description: `Die Stationen von „${input.title}“ mit ihren Messwerten.`,
             keywords: ['stationen', 'messnetz'],
-            sinkRef: input.sinkTitle,
+            sinkRef: input.sinkKey,
             attribute: [...input.fields.map((field) => field.key), positionKey],
             geometryColumnRef: positionKey,
             defaultStyleRef: STYLE_NAME,
@@ -135,11 +124,23 @@ export function buildUseCaseMap(input: MapInput): UseCaseMap | undefined {
         positionMapping: { op: 'geoPoint', lon: `$.${lon.key}`, lat: `$.${lat.key}` },
         files,
         // The proposal has one dataset; the use case builder declares it under this key.
-        members: {
-            apis: [{ file: 'karte.api.json', dataSet: PROPOSAL_DATASET_KEY }],
-            styles: [{ file: 'stationen.style.json', dataSet: PROPOSAL_DATASET_KEY }],
-            layers: [{ file: 'stationen.layer.json', dataSet: PROPOSAL_DATASET_KEY }],
-        },
+        members: [
+            {
+                kind: 'api',
+                key: API_SLUG,
+                name: `${input.title} Karte`,
+                description: `${input.title} als Kartendienst (WMS und WFS).`,
+                dataSet: PROPOSAL_DATASET_KEY,
+            },
+            { kind: 'style', key: STYLE_NAME, name: STYLE_NAME, dataSet: PROPOSAL_DATASET_KEY },
+            {
+                kind: 'layer',
+                key: LAYER_NAME,
+                name: LAYER_NAME,
+                description: `Die Stationen von „${input.title}“ mit ihren Messwerten.`,
+                dataSet: PROPOSAL_DATASET_KEY,
+            },
+        ],
         layerName: LAYER_NAME,
         bbox,
     }
