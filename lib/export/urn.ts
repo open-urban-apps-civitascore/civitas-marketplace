@@ -72,7 +72,7 @@ export function urnSegment(value: string, fallback: string): string {
 /** The identity a share gives a data structure, the one kind of member that states its own (`$id`). */
 export function catalogUrn(
     publisher: string,
-    type: 'datastructure' | 'element',
+    type: 'datastructure',
     domain: string,
     title: string,
 ): string {

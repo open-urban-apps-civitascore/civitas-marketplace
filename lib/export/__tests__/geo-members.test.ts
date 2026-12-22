@@ -11,6 +11,8 @@ import type { InstanceSnapshot } from '@/lib/export/portal-reader'
 import { transformSnapshot, type ExportedPackage, type ExportOptions } from '@/lib/export/transform'
 import { buildInstallationRequest } from '@/lib/install-payload'
 
+import { portalModel } from './portal-structure'
+
 /**
  * Sharing a use case with a map: its named API, styles and layers travel in
  * the package, and the layer's references come out as the keys of its sink and
@@ -29,14 +31,17 @@ const snapshot: InstanceSnapshot = {
             dataStructureId: 's1',
             name: 'Baumzeile',
             modelUrn: 'urn:core:instance:stadt:datastructure:default:baumzeile:aaaaaaaaaa:1.0.0',
-            model: { type: 'object', properties: { baum_id: { type: 'string' }, lon: { type: 'number' }, lat: { type: 'number' } } },
+            model: portalModel('Baumzeile', { Zeile: { type: 'object', properties: { baum_id: { type: 'string' }, lon: { type: 'number' }, lat: { type: 'number' } } } }),
         },
         {
             versionId: 'v2',
             dataStructureId: 's2',
             name: 'Kiez-Baum',
             modelUrn: `${KIEZBAUM}:1.0.0`,
-            model: { $id: `${KIEZBAUM}:1.0.0`, title: 'Kiez-Baum', type: 'object' },
+            model: portalModel('Kiez-Baum', {
+                KiezBaum: { type: 'object', properties: { baumId: { type: 'string' }, position: { $ref: '#/$defs/Position' } } },
+                Position: { type: 'object', properties: { type: { type: 'string' }, coordinates: { type: 'array', items: { type: 'number' } } } },
+            }),
         },
     ],
     sources: [
@@ -151,6 +156,7 @@ describe('exporting a use case with a map', () => {
     })
 
     it('passes the package check', () => {
+        expect(pkg.refusals).toEqual([])
         expect(checkPackage(pkg.files)).toEqual([])
     })
 

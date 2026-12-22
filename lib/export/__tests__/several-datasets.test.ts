@@ -12,6 +12,8 @@ import { transformSnapshots, type ExportedPackage, type ExportOptions } from '@/
 import { logicalUrn } from '@/lib/export/urn'
 import { buildInstallationRequest } from '@/lib/install-payload'
 
+import { portalModel } from './portal-structure'
+
 /**
  * Datasets whose members carry the same names, which is the normal case: the portal titles every
  * mapping "source-to-target", and a FROST sink has no name at all, so the reader calls the first
@@ -34,14 +36,14 @@ function snapshotOf(topic: string): InstanceSnapshot {
                 dataStructureId: `s-message-${topic}`,
                 name: `${topic} Messung`,
                 modelUrn: message,
-                model: { type: 'object', properties: { wert: { type: 'number' } } },
+                model: portalModel(`${topic} Messung`, { Messung: { type: 'object', properties: { wert: { type: 'number' } } } }),
             },
             {
                 versionId: `v-observation-${topic}`,
                 dataStructureId: `s-observation-${topic}`,
                 name: `${topic} Beobachtung`,
                 modelUrn: observation,
-                model: { type: 'object', properties: { result: { type: 'number' } } },
+                model: portalModel(`${topic} Beobachtung`, { Beobachtung: { type: 'object', properties: { result: { type: 'number' } } } }),
             },
         ],
         sources: [
@@ -130,6 +132,7 @@ describe('several datasets with members of the same names', () => {
 
     it('passes the package check without a warning', () => {
         expect(pkg.warnings).toEqual([])
+        expect(pkg.refusals).toEqual([])
         expect(checkPackage(pkg.files)).toEqual([])
     })
 

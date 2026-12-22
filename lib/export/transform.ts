@@ -15,6 +15,7 @@ import type { BundledSimulation } from '@/lib/catalog/types'
 import { neutralizeDashboard, type SharedDashboard } from '@/lib/export/dashboards'
 import { exportMetadataSchema, type ExportMetadata } from '@/lib/export/metadata'
 import type { InstanceSnapshot, SnapshotMapping } from '@/lib/export/portal-reader'
+import { foldStructure } from '@/lib/export/structure-fold'
 import { catalogUrn, compactName, isCatalogAuthored, isCoreUrn, logicalUrn, parseCoreUrn, slugify } from '@/lib/export/urn'
 import { VALIDATE_BUNDLE_SCRIPT } from '@/lib/export/validate-bundle-script'
 
@@ -85,6 +86,8 @@ export interface ExportedPackage {
     stripped: StrippedField[]
     parameters: { file: string; fields: string[] }[]
     warnings: string[]
+    /** Why the package cannot be shared as it is; the preview shows them as errors, like the package check's. */
+    refusals: string[]
 }
 
 /** Field names that carry credentials; matched case-insensitively as substrings. */
@@ -258,6 +261,25 @@ function positionsOf(styles: Record<string, unknown> | undefined): Map<string, {
     return positions
 }
 
+/**
+ * A structure that does not fold into a $defs library is refused, never only warned about:
+ * installed as it is, it would fail late, at release, when nobody looks any more. The file still
+ * holds what the portal returned, so the person sharing it sees what the refusal is about.
+ *
+ * `problem` is the German clause the fold gives (lib/export/structure-fold.ts).
+ */
+function unfoldedStructure(
+    name: string,
+    model: Record<string, unknown>,
+    problem: string,
+    refusals: string[],
+): Record<string, unknown> {
+    refusals.push(`Datenstruktur „${name}“ lässt sich nicht teilen: ${problem}. Bitte die Struktur im Portal prüfen.`)
+    const content = { ...model }
+    delete content.description
+    return content
+}
+
 /** One dataset into one package; see transformSnapshots. */
 export function transformSnapshot(snapshot: InstanceSnapshot, options: ExportOptions): ExportedPackage {
     return transformSnapshots([snapshot], options)
@@ -303,6 +325,7 @@ export function transformSnapshots(snapshots: InstanceSnapshot[], options: Expor
     const identities: IdentityChange[] = []
     const stripped: StrippedField[] = []
     const parameters: { file: string; fields: string[] }[] = []
+    const refusals: string[] = []
     const files: Record<string, string> = {}
     const members: PackageMember[] = []
     const add = (member: PackageMember, content: unknown) => {
@@ -325,21 +348,13 @@ export function transformSnapshots(snapshots: InstanceSnapshot[], options: Expor
         structureKeyOfVersion.set(structure.versionId, key)
         identities.push({ title: structure.name, from, to, kept })
 
-        const model: Record<string, unknown> = { ...structure.model, $id: to }
+        // The portal writes a structure out in full; a package carries it as a $defs library.
+        const result = foldStructure(structure.model)
+        const content = 'folded' in result
+            ? result.folded
+            : unfoldedStructure(structure.name, structure.model, result.problem, refusals)
+        const model: Record<string, unknown> = { ...content, $id: to }
         if (typeof model.title !== 'string' || !model.title) model.title = structure.name
-        if (typeof model.description !== 'string' && structure.description) model.description = structure.description
-        // Classes inside $defs carry element identities of their own; instance-minted ones are re-identified too.
-        if (isRecord(model.$defs)) {
-            const defs: Record<string, unknown> = {}
-            for (const [defName, def] of Object.entries(model.$defs)) {
-                if (isRecord(def) && isCoreUrn(def.$id) && !isCatalogAuthored(def.$id) && parseCoreUrn(def.$id)?.type === 'element') {
-                    defs[defName] = { ...def, $id: catalogUrn(publisher, 'element', domain, `${structure.name} ${defName}`) }
-                } else {
-                    defs[defName] = def
-                }
-            }
-            model.$defs = defs
-        }
         add({ kind: 'datastructure', key }, model)
     })
     const resolveStructure = (ref: unknown, where: string): string | undefined => {
@@ -534,7 +549,7 @@ export function transformSnapshots(snapshots: InstanceSnapshot[], options: Expor
     files['ci/validate-bundle.py'] = VALIDATE_BUNDLE_SCRIPT
     files['README.md'] = readme(manifest, options, identities, parameters, stripped)
 
-    return { manifest, files, identities, stripped, parameters, warnings }
+    return { manifest, files, identities, stripped, parameters, warnings, refusals }
 }
 
 function readme(

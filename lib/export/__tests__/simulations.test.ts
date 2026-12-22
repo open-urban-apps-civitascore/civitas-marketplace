@@ -7,9 +7,11 @@ import { demoSources, draftRegistrations, generatedId, simulationMembers, simula
 import { transformSnapshot, type ExportOptions } from '@/lib/export/transform'
 import type { SimulationDetail, SimulationInput } from '@/lib/simulator/client'
 
+import { portalModel } from './portal-structure'
+
 /**
- * A Jungbaum-shaped dataset: an MQTT feed of soil moisture whose structure keeps
- * its message in $defs, and a SQL cadastre. The simulator holds streams of this
+ * A Jungbaum-shaped dataset: an MQTT feed of soil moisture whose message
+ * holds a class of its own, and a SQL cadastre. The simulator holds streams of this
  * installation, one stream of ANOTHER installation on the same topic, a stream
  * made by hand without an origin, and the cadastre's table filler.
  */
@@ -22,22 +24,17 @@ function snapshot(): InstanceSnapshot {
         structures: [
             {
                 versionId: 'v-messung', dataStructureId: 's-messung', name: 'Bodenfeuchte-Messung', modelUrn: MESSUNG,
-                model: {
-                    $id: MESSUNG, title: 'Bodenfeuchte-Messung', $ref: '#/$defs/BodenfeuchteMessung',
-                    $defs: {
-                        BodenfeuchteMessung: {
-                            type: 'object', required: ['sensorId', 'timestamp', 'feuchte'],
-                            properties: {
-                                sensorId: { type: 'string' }, timestamp: { type: 'string' },
-                                feuchte: { type: 'object', required: ['value'], properties: { value: { type: 'number' }, unit: { type: 'string' } } },
-                            },
-                        },
+                model: portalModel('Bodenfeuchte-Messung', {
+                    BodenfeuchteMessung: {
+                        type: 'object', required: ['sensorId', 'timestamp', 'feuchte'],
+                        properties: { sensorId: { type: 'string' }, timestamp: { type: 'string' }, feuchte: { $ref: '#/$defs/Messwert' } },
                     },
-                },
+                    Messwert: { type: 'object', required: ['value'], properties: { value: { type: 'number' }, unit: { type: 'string' } } },
+                }),
             },
             {
                 versionId: 'v-zeile', dataStructureId: 's-zeile', name: 'Jungbaum-Zeile', modelUrn: ZEILE,
-                model: { $id: ZEILE, title: 'Jungbaum-Zeile', type: 'object', required: ['baum_id'], properties: { baum_id: { type: 'string' }, gattung: { type: 'string' } } },
+                model: portalModel('Jungbaum-Zeile', { Zeile: { type: 'object', required: ['baum_id'], properties: { baum_id: { type: 'string' }, gattung: { type: 'string' } } } }),
             },
         ],
         sources: [
@@ -134,7 +131,7 @@ describe('simulationMembers', () => {
         expect(warnings).toEqual(['Ein gewählter Datenstrom gehört nicht (mehr) zu diesem Datensatz und fehlt im Paket: inst-original--bf-001'])
         expect(simulations).toEqual([
             {
-                sourceRef: 'src-feed', messageClass: '#/$defs/BodenfeuchteMessung', topicBase: 'openurbanapps/bodenfeuchte', intervalSeconds: 10,
+                sourceRef: 'src-feed', messageClass: '#', topicBase: 'openurbanapps/bodenfeuchte', intervalSeconds: 10,
                 streams: [
                     { name: 'bf-001', label: 'Jungbaum KB-001 (trocken)', fields: messung },
                     { name: 'zusatzsensor-am-hafenweg', label: 'Zusatzsensor am Hafenweg', fields: messung },
@@ -165,6 +162,7 @@ describe('simulationMembers', () => {
             provenance: { datasetId: 'ds-copy', datasetName: 'Jungbaum geteilt', exportedAt: '2026-10-11' },
         }
         const pkg = transformSnapshot(snapshot(), options)
+        expect(pkg.refusals).toEqual([])
         expect(membersOf(pkg.manifest, 'simulation').map(fileOf)).toEqual(['bodenfeuchte-feed.simulation.json', 'jungbaumkataster-db.simulation.json'])
         expect(JSON.parse(pkg.files['core-ir/bodenfeuchte-feed.simulation.json']).sourceRef).toBe('bodenfeuchte-feed')
         expect(JSON.parse(pkg.files['core-ir/jungbaumkataster-db.simulation.json']).sourceRef).toBe('jungbaumkataster-db')

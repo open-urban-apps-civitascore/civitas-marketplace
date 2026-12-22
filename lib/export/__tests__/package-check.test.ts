@@ -222,19 +222,30 @@ describe('checkPackage', () => {
         }
     })
 
-    describe('$defs members', () => {
-        it('reports a member that refers to another, as the install\'s limitation', () => {
+    describe('the classes of a structure', () => {
+        const withClasses = (classes: Document) => {
             const files = frostPackage()
             edit(files, 'beobachtung.datastructure.json', (structure) => {
-                structure.$defs = {
-                    Observation: { type: 'object', properties: { parameters: { $ref: '#/$defs/Parameters' } } },
-                    Parameters: { type: 'object', properties: { quelle: { type: 'string' } } },
-                }
+                structure.$defs = classes
             })
-            const errors = checkPackage(files)
-            expect(errors).toHaveLength(1)
-            expect(errors[0]).toContain("$defs member 'Observation' refers to '#/$defs/Parameters'")
-            expect(errors[0]).toContain('a limitation of the install')
+            return checkPackage(files)
+        }
+        const observation = { type: 'object', properties: { parameters: { $ref: '#/$defs/Parameters' }, more: { type: 'array', items: { $ref: '#/$defs/Parameters' } } } }
+
+        it('may refer to each other', () => {
+            expect(withClasses({ Observation: observation, Parameters: { type: 'object', properties: { quelle: { type: 'string' } } } })).toEqual([])
+        })
+
+        it('may not refer to a class the structure does not have, said once', () => {
+            expect(withClasses({ Observation: observation })).toEqual([
+                "core-ir/beobachtung.datastructure.json: '#/$defs/Parameters' names no class of the structure",
+            ])
+        })
+
+        it('are checked for the root as well', () => {
+            expect(withClasses({ Other: { type: 'object' } })).toEqual([
+                "core-ir/beobachtung.datastructure.json: '#/$defs/Observation' names no class of the structure",
+            ])
         })
     })
 

@@ -6,6 +6,8 @@ import { checkPackage } from '@/lib/export/package-check'
 import type { InstanceSnapshot } from '@/lib/export/portal-reader'
 import { transformSnapshot, type ExportOptions } from '@/lib/export/transform'
 
+import { portalModel } from './portal-structure'
+
 /**
  * A Kiez-Baumkataster as a running instance holds it: the target structure
  * came from the catalogue (scope `standard`, must be kept), the source
@@ -28,21 +30,19 @@ function snapshot(): InstanceSnapshot {
                 dataStructureId: 's-zeile',
                 name: 'Baumkataster-Zeile',
                 modelUrn: ZEILE_INSTANCE,
-                model: {
-                    $id: ZEILE_INSTANCE,
-                    type: 'object',
-                    properties: { baum_id: { type: 'string' }, lon: { type: 'number' }, lat: { type: 'number' } },
-                    $defs: {
-                        Zeile: { $id: 'urn:core:instance:musterstadt:element:default:zeile:p0o9i8u7y6:1.0.0', type: 'object' },
-                    },
-                },
+                model: portalModel('Baumkataster-Zeile', {
+                    Zeile: { type: 'object', properties: { baum_id: { type: 'string' }, lon: { type: 'number' }, lat: { type: 'number' } } },
+                }),
             },
             {
                 versionId: 'v-kiez',
                 dataStructureId: 's-kiez',
                 name: 'Kiez-Baum',
                 modelUrn: `${KIEZBAUM_CATALOG}:1.0.0`,
-                model: { $id: `${KIEZBAUM_CATALOG}:1.0.0`, title: 'Kiez-Baum', type: 'object', properties: { baumId: { type: 'string' } } },
+                model: portalModel('Kiez-Baum', {
+                    KiezBaum: { type: 'object', properties: { baumId: { type: 'string' }, position: { $ref: '#/$defs/Position' } } },
+                    Position: { type: 'object', properties: { type: { type: 'string' }, coordinates: { type: 'array', items: { type: 'number' } } } },
+                }),
             },
         ],
         sources: [
@@ -159,6 +159,7 @@ describe('transformSnapshot', () => {
     })
 
     it('passes the package validator — the round trip is installable', () => {
+        expect(pkg.refusals).toEqual([])
         expect(checkPackage(pkg.files)).toEqual([])
     })
 
@@ -181,10 +182,21 @@ describe('transformSnapshot', () => {
         expect(zeile.$id).toBe('urn:core:standard:openurbanapps:datastructure:environment:baumkatasterzeile:ny4qd9zowt')
         expect(zeile.title).toBe('Baumkataster-Zeile')
         expect(kiez.$id).toBe(KIEZBAUM_CATALOG)
-        const defs = zeile.$defs as Record<string, { $id: string }>
-        expect(defs.Zeile.$id).toMatch(/^urn:core:standard:openurbanapps:element:environment:baumkatasterzeilezeile:[0-9a-z]{10}$/)
         expect(pkg.identities.find((i) => i.title === 'Kiez-Baum')?.kept).toBe(true)
         expect(pkg.identities.find((i) => i.title === 'Baumkataster-Zeile')?.kept).toBe(false)
+    })
+
+    it('writes a structure as a library of classes that refer to each other, without the identities of the instance', () => {
+        expect(parse(pkg.files, 'core-ir/kiez-baum.datastructure.json')).toEqual({
+            $schema: 'https://json-schema.org/draft/2020-12/schema',
+            $id: KIEZBAUM_CATALOG,
+            title: 'Kiez-Baum',
+            $ref: '#/$defs/KiezBaum',
+            $defs: {
+                KiezBaum: { title: 'KiezBaum', type: 'object', properties: { baumId: { type: 'string' }, position: { $ref: '#/$defs/Position' } } },
+                Position: { title: 'Position', type: 'object', properties: { type: { type: 'string' }, coordinates: { type: 'array', items: { type: 'number' } } } },
+            },
+        })
     })
 
     it('names the structures of a mapping by key and keeps only its rules', () => {

@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:core:standard:stadt:datastructure:environment:baumzeile:isfz3b9evm",
+  "title": "Baumzeile",
+  "$ref": "#/$defs/BaumkatasterZeile",
+  "$defs": {
+    "BaumkatasterZeile": {
+      "type": "object",
+      "title": "BaumkatasterZeile",
+      "required": [
+        "lat",
+        "lon",
+        "baum_id"
+      ],
+      "properties": {
+        "lat": {
+          "type": "number",
+          "description": "Breitengrad (WGS84)."
+        },
+        "lon": {
+          "type": "number",
+          "description": "Längengrad (WGS84)."
+        },
+        "baum_id": {
+          "type": "string",
+          "description": "Eindeutige Kataster-Nummer."
+        },
+        "gattung": {
+          "type": "string",
+          "description": "Botanische Gattung, z. B. Tilia."
+        },
+        "standort": {
+          "type": "string",
+          "description": "Straße oder Lagebeschreibung."
+        },
+        "pflanzjahr": {
+          "type": "integer",
+          "description": "Pflanzjahr."
+        },
+        "art_deutsch": {
+          "type": "string",
+          "description": "Deutscher Artname, z. B. Winterlinde."
+        },
+        "stammumfang_cm": {
+          "type": "number",
+          "description": "Stammumfang in Zentimetern."
+        },
+        "kronendurchmesser_m": {
+          "type": "number",
+          "description": "Kronendurchmesser in Metern."
+        }
+      },
+      "description": "Eine Zeile der Tabelle kataster.kiez_baeume."
+    }
+  }
+}

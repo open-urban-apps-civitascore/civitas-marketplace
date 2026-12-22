@@ -1,0 +1,239 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:core:standard:stadt:datastructure:environment:luftstation:f3nz243w5g",
+  "title": "Luftstation",
+  "$ref": "#/$defs/Luftstation",
+  "$defs": {
+    "Sensor": {
+      "type": "object",
+      "title": "Sensor",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Gerätename."
+        },
+        "metadata": {
+          "type": "string",
+          "description": "Verweis auf Datenblatt oder Dokumentation."
+        },
+        "description": {
+          "type": "string",
+          "description": "Beschreibung des Geräts."
+        },
+        "encodingType": {
+          "type": "string",
+          "description": "Kodierung der metadata-Angabe."
+        }
+      },
+      "description": "SensorThings-Sensor."
+    },
+    "Einheit": {
+      "type": "object",
+      "title": "Einheit",
+      "required": [
+        "name",
+        "symbol",
+        "definition"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Name der Einheit."
+        },
+        "symbol": {
+          "type": "string",
+          "description": "Symbol der Einheit."
+        },
+        "definition": {
+          "type": "string",
+          "description": "Definitions-URI der Einheit."
+        }
+      },
+      "description": "SensorThings-unitOfMeasurement."
+    },
+    "Kennung": {
+      "type": "object",
+      "title": "Kennung",
+      "required": [
+        "reference"
+      ],
+      "properties": {
+        "reference": {
+          "type": "string",
+          "description": "Eindeutige fachliche Kennung, z. B. LS-001 oder LS-001-pm25."
+        }
+      },
+      "description": "Fachlicher Schlüssel im SensorThings-properties-Beutel."
+    },
+    "Standort": {
+      "type": "object",
+      "title": "Standort",
+      "required": [
+        "name",
+        "location"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Name des Standorts."
+        },
+        "location": {
+          "$ref": "#/$defs/StandortLocation"
+        },
+        "description": {
+          "type": "string",
+          "description": "Beschreibung des Standorts."
+        },
+        "encodingType": {
+          "type": "string",
+          "description": "Kodierung der Geometrie, für GeoJSON application/geo+json."
+        }
+      },
+      "description": "SensorThings-Location der Station."
+    },
+    "Messreihe": {
+      "type": "object",
+      "title": "Messreihe",
+      "required": [
+        "name",
+        "properties"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Anzeigename der Messreihe."
+        },
+        "Sensor": {
+          "$ref": "#/$defs/Sensor"
+        },
+        "properties": {
+          "$ref": "#/$defs/Kennung"
+        },
+        "description": {
+          "type": "string",
+          "description": "Beschreibung der Messreihe."
+        },
+        "Observations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Beobachtung"
+          }
+        },
+        "observationType": {
+          "type": "string",
+          "description": "O&M-Beobachtungstyp, für Zahlenwerte OM_Measurement."
+        },
+        "ObservedProperty": {
+          "$ref": "#/$defs/Messgroesse"
+        },
+        "unitOfMeasurement": {
+          "$ref": "#/$defs/Einheit"
+        }
+      },
+      "description": "SensorThings-Datastream."
+    },
+    "Beobachtung": {
+      "type": "object",
+      "title": "Beobachtung",
+      "required": [
+        "result",
+        "phenomenonTime"
+      ],
+      "properties": {
+        "result": {
+          "type": "number",
+          "description": "Beobachteter Wert in der Einheit der Messreihe."
+        },
+        "resultTime": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Zeitpunkt der Erfassung."
+        },
+        "phenomenonTime": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Zeitpunkt der Messung (ISO 8601)."
+        }
+      },
+      "description": "SensorThings-Observation."
+    },
+    "Luftstation": {
+      "type": "object",
+      "title": "Luftstation",
+      "required": [
+        "name",
+        "properties"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Anzeigename der Station."
+        },
+        "Locations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Standort"
+          }
+        },
+        "properties": {
+          "$ref": "#/$defs/Kennung"
+        },
+        "Datastreams": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Messreihe"
+          }
+        },
+        "description": {
+          "type": "string",
+          "description": "Beschreibung der Station."
+        }
+      },
+      "description": "Die Station als SensorThings-Thing."
+    },
+    "Messgroesse": {
+      "type": "object",
+      "title": "Messgroesse",
+      "required": [
+        "name",
+        "definition"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Name der Größe."
+        },
+        "definition": {
+          "type": "string",
+          "description": "Definitions-URI der Größe."
+        },
+        "description": {
+          "type": "string",
+          "description": "Beschreibung der Größe."
+        }
+      },
+      "description": "SensorThings-ObservedProperty."
+    },
+    "StandortLocation": {
+      "type": "object",
+      "title": "StandortLocation",
+      "properties": {
+        "type": {
+          "type": "string",
+          "description": "GeoJSON-Typ, hier Point."
+        },
+        "coordinates": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Koordinaten als [Längengrad, Breitengrad]."
+        }
+      },
+      "description": "GeoJSON-Punkt (WGS 84)."
+    }
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:core:standard:stadt:datastructure:environment:kiezbaum:ev3jmmlego",
+  "title": "Kiezbaum",
+  "$ref": "#/$defs/KiezBaum",
+  "$defs": {
+    "KiezBaum": {
+      "type": "object",
+      "title": "KiezBaum",
+      "required": [
+        "baumId",
+        "position"
+      ],
+      "properties": {
+        "baumId": {
+          "type": "string",
+          "description": "Kataster-Nummer, Primärschlüssel und UPSERT-Anker.",
+          "x-core-primaryKey": true
+        },
+        "gattung": {
+          "type": "string",
+          "description": "Botanische Gattung."
+        },
+        "position": {
+          "crs": "EPSG:4326",
+          "$ref": "https://geojson.org/schema/Point.json",
+          "description": "Standort als Point-Geometrie (WGS84), wird zur GEOMETRY-Spalte des Kartenlayers."
+        },
+        "standort": {
+          "type": "string",
+          "description": "Straße oder Lagebeschreibung."
+        },
+        "artDeutsch": {
+          "type": "string",
+          "description": "Deutscher Artname."
+        },
+        "pflanzjahr": {
+          "type": "integer",
+          "description": "Pflanzjahr."
+        },
+        "stammumfangCm": {
+          "type": "number",
+          "description": "Stammumfang in Zentimetern."
+        },
+        "kronendurchmesserM": {
+          "type": "number",
+          "description": "Kronendurchmesser in Metern."
+        }
+      },
+      "description": "Ein Baum des Katasters mit Standort als Punkt."
+    }
+  }
+}

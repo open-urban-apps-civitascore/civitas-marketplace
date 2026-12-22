@@ -17,6 +17,8 @@ import { readUseCase, type InstanceSnapshot } from '@/lib/export/portal-reader'
 import { generatedId } from '@/lib/export/simulations'
 import { deleteSimulation, fetchSample, listSimulations, registerSimulation, SimulatorError } from '@/lib/simulator/client'
 
+import { portalModel } from './portal-structure'
+
 function form(metadata: unknown, intent = 'preview') {
     const data = new FormData()
     for (const [key, value] of Object.entries({ datasetId: 'local', publisher: 'stadt', slug: 'baeume', version: '1.0.0', domain: 'environment', displayName: 'Bäume', description: 'Stadtbäume', maintainer: 'Stadt', license: 'EUPL-1.2', catalogMetadata: JSON.stringify(metadata), intent })) data.set(key, value)
@@ -45,6 +47,15 @@ describe('export action schema boundary', () => {
         expect(result.status).toBe('invalid')
         expect(result.preview?.errors).toEqual(['manifest.json: members: a use case needs at least one datastructure member'])
         expect(result.preview?.warnings.some((warning) => warning.includes('die Quelle nennt keine Struktur'))).toBe(true)
+    })
+    it('refuses a structure the package cannot carry, though its files alone would pass the check', async () => {
+        const model = portalModel('Baum', { Baum: { type: 'object', properties: { art: { type: 'string' } } } })
+        delete model.$defs
+        vi.mocked(readUseCase).mockResolvedValueOnce({ dataset: { id: 'local', name: 'Bäume' }, mappings: [], pipelines: [], sinks: [], sources: [], warnings: [],
+            structures: [{ versionId: 'version', dataStructureId: 'structure', name: 'Baum', modelUrn: 'urn:core:platform:civitas:datastructure:common:baum:1.0.0', model }] })
+        const result = await exportAction(null, form({}))
+        expect(result.status).toBe('invalid')
+        expect(result.preview?.errors).toEqual([expect.stringMatching(/„Baum“ lässt sich nicht teilen: sie hat keine Klassen/)])
     })
     it('returns only artifact names in the selection inventory', async () => {
         vi.mocked(readUseCase).mockResolvedValueOnce({ dataset: { id: 'local', name: 'Bäume' }, structures: [], mappings: [], pipelines: [], sinks: [], warnings: [],
@@ -100,7 +111,7 @@ const UNSIMULATED: InstanceSnapshot = {
     dataset: { id: 'local', name: 'Bodenfeuchte' }, mappings: [], pipelines: [], sinks: [], warnings: [],
     structures: [{
         versionId: 'v', dataStructureId: 's', name: 'Messung', modelUrn: 'urn:core:instance:stadt:datastructure:default:messung:aaaaaaaaaa:1.0.0',
-        model: { title: 'Messung', type: 'object', required: ['sensorId', 'feuchte'], properties: { sensorId: { type: 'string' }, feuchte: { type: 'number' } } },
+        model: portalModel('Messung', { Messung: { type: 'object', required: ['sensorId', 'feuchte'], properties: { sensorId: { type: 'string' }, feuchte: { type: 'number' } } } }),
     }],
     sources: [{ id: 'feed', name: 'Feed', connectorType: 'MQTT', structureVersionId: 'v', configuration: { urls: ['tcp://broker:1883'], topics: ['stadt/feuchte/+'] } }],
 }
@@ -139,6 +150,7 @@ describe('demo data drafted from the structure', () => {
         const data = form({})
         data.set('demoStreams', JSON.stringify([generatedId('feed')]))
         const result = await exportAction(null, data)
+        expect(result.preview?.errors).toEqual([])
         expect(result.preview?.demo).toEqual({ scenarios: 1, streams: 3 })
         expect(result.preview?.warnings.some((warning) => warning.includes('Demo-Daten fehlen'))).toBe(false)
         expect(listSimulations).not.toHaveBeenCalled()

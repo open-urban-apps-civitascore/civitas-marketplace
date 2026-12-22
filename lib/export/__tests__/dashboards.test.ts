@@ -10,6 +10,8 @@ import {
 } from '@/lib/export/dashboards'
 import type { InstanceSnapshot } from '@/lib/export/portal-reader'
 import { transformSnapshot, type ExportOptions } from '@/lib/export/transform'
+
+import { portalModel } from './portal-structure'
 import fixture from '@/lib/mock-catalog/luftqualitaet-sta/luftmessung.dashboard.json'
 import type { SupersetDashboardDocument } from '@/lib/superset/bundle'
 
@@ -209,7 +211,7 @@ describe('the package with a dashboard', () => {
                 dataStructureId: 's-1',
                 name: 'Luftmessung',
                 modelUrn: STRUCTURE,
-                model: { $id: STRUCTURE, type: 'object', properties: { pm25: { type: 'number' } } },
+                model: portalModel('Luftmessung', { Luftmessung: { type: 'object', properties: { pm25: { type: 'number' } } } }),
             },
         ],
         sources: [],
@@ -234,6 +236,7 @@ describe('the package with a dashboard', () => {
 
     it('carries the dashboard as a member, its database without address, and says what it removed', () => {
         const pkg = transformSnapshot(snapshot, options)
+        expect(pkg.refusals).toEqual([])
         expect(membersOf(pkg.manifest, 'dashboard')).toEqual([
             { kind: 'dashboard', key: 'testdashboard-1', dataSet: 'luftqualitaet' },
         ])

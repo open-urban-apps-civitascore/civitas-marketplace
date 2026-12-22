@@ -9,6 +9,8 @@ import { transformSnapshot, type ExportedPackage, type ExportOptions } from '@/l
 import type { InstanceSnapshot } from '@/lib/export/portal-reader'
 import { generatedId, simulationMembers } from '@/lib/export/simulations'
 
+import { portalModel } from './portal-structure'
+
 /**
  * The acceptance test that matters: an exported package must satisfy the
  * package repositories' OWN validator (`ci/validate-bundle.py`, which every
@@ -29,14 +31,18 @@ const snapshot: InstanceSnapshot = {
             dataStructureId: 's1',
             name: 'Luftmessung',
             modelUrn: 'urn:core:instance:stadt:datastructure:default:luftmessung:aaaaaaaaaa:1.0.0',
-            model: { type: 'object', properties: { pm25: { type: 'number' }, stationId: { type: 'string' } } },
+            model: portalModel('Luftmessung', { Luftmessung: { type: 'object', properties: { pm25: { type: 'number' }, stationId: { type: 'string' } } } }),
         },
         {
             versionId: 'v2',
             dataStructureId: 's2',
             name: 'Kiez-Baum',
             modelUrn: `${KIEZBAUM}:1.0.0`,
-            model: { $id: `${KIEZBAUM}:1.0.0`, title: 'Kiez-Baum', type: 'object' },
+            // A nested class, which the package carries as a reference between two classes.
+            model: portalModel('Kiez-Baum', {
+                KiezBaum: { type: 'object', properties: { baumId: { type: 'string' }, position: { $ref: '#/$defs/Position' } } },
+                Position: { type: 'object', properties: { type: { type: 'string' }, coordinates: { type: 'array', items: { type: 'number' } } } },
+            }),
         },
     ],
     sources: [
@@ -105,10 +111,7 @@ const frostSnapshot: InstanceSnapshot = {
             dataStructureId: 's3',
             name: 'Beobachtung',
             modelUrn: BEOBACHTUNG,
-            model: {
-                $ref: '#/$defs/Observation',
-                $defs: { Observation: { type: 'object', properties: { result: { type: 'number' } } } },
-            },
+            model: portalModel('Beobachtung', { Observation: { type: 'object', properties: { result: { type: 'number' } } } }),
         },
     ],
     mappings: [
@@ -186,7 +189,10 @@ function runShippedValidator(pkg: ExportedPackage): { status: number | null; out
 
 describe.skipIf(!hasPython)('exported package against the real validate-bundle.py', () => {
     it('passes the package repositories\' validator', () => {
-        const run = runShippedValidator(transformSnapshot(snapshot, options))
+        const pkg = transformSnapshot(snapshot, options)
+        expect(pkg.refusals).toEqual([])
+        const run = runShippedValidator(pkg)
+        expect(run.errors).toEqual([])
         expect(run.status).toBe(0)
         expect(run.output).toMatch(/^Package OK/)
     })
@@ -198,7 +204,7 @@ describe.skipIf(!hasPython)('exported package against the real validate-bundle.p
                 ...snapshot.structures,
                 {
                     versionId: 'v4', dataStructureId: 's4', name: 'Baumzeile', modelUrn: 'urn:core:instance:stadt:datastructure:default:baumzeile:hhhhhhhhhh:1.0.0',
-                    model: { type: 'object', required: ['baum_id'], properties: { baum_id: { type: 'string' }, lat: { type: 'number' }, lon: { type: 'number' } } },
+                    model: portalModel('Baumzeile', { Zeile: { type: 'object', required: ['baum_id'], properties: { baum_id: { type: 'string' }, lat: { type: 'number' }, lon: { type: 'number' } } } }),
                 },
             ],
             sources: [...snapshot.sources, { id: 'db', name: 'Baum-DB', connectorType: 'SQL', configuration: { table: 'baeume.zeilen' }, structureVersionId: 'v4' }],
@@ -207,6 +213,7 @@ describe.skipIf(!hasPython)('exported package against the real validate-bundle.p
         expect(warnings).toEqual([])
         expect(simulations).toHaveLength(2)
         const pkg = transformSnapshot(withTable, { ...options, simulations })
+        expect(pkg.refusals).toEqual([])
         expect(checkPackage(pkg.files)).toEqual([])
         const run = runShippedValidator(pkg)
         expect(run.errors).toEqual([])
@@ -215,6 +222,7 @@ describe.skipIf(!hasPython)('exported package against the real validate-bundle.p
 
     it('passes both checks with a mapped FROST sink', () => {
         const pkg = transformSnapshot(frostSnapshot, options)
+        expect(pkg.refusals).toEqual([])
         const sink = JSON.parse(pkg.files['core-ir/messwerte.datasink.json'])
         const mapping = JSON.parse(pkg.files['core-ir/luft-zu-beobachtung.mapping.json'])
         // The port travels, and the element names the same structure as the mapping's target.

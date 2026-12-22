@@ -36,12 +36,12 @@ const FROST_SINK_FIELDS = new Set(['$schema', 'connectionType', 'port', 'element
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value)
 
-/** Every '#/...' $ref inside a node, in document order. */
-function localRefs(node: unknown): string[] {
-    if (Array.isArray(node)) return node.flatMap(localRefs)
+/** Every '#/$defs/...' $ref inside a node, in document order. */
+function classRefs(node: unknown): string[] {
+    if (Array.isArray(node)) return node.flatMap(classRefs)
     if (!isRecord(node)) return []
-    const own = typeof node.$ref === 'string' && node.$ref.startsWith('#/') ? [node.$ref] : []
-    return [...own, ...Object.values(node).flatMap(localRefs)]
+    const own = typeof node.$ref === 'string' && node.$ref.startsWith('#/$defs/') ? [node.$ref] : []
+    return [...own, ...Object.values(node).flatMap(classRefs)]
 }
 
 /** `files` is keyed by path relative to the package directory (`core-ir/manifest.json`, …). */
@@ -105,22 +105,11 @@ function platformProblems(
     const at = (member: PackageMember) => `${CORE}/${fileOf(member)}`
 
     for (const member of membersOf(manifest, 'datastructure')) {
-        // The install gives every $defs member its own $id, and a '#/...' reference
-        // resolves against the nearest $id: inside a member it then searches only
-        // that member, and the portal refuses the import with "Invalid JSON Schema".
-        // That is a limitation of our install, not of the platform: the portal's
-        // own import accepts such a structure, so an instance can hold one. It is
-        // an error and not a warning because the script the package ships fails it
-        // too, and a merge request the repository's CI rejects helps no one.
-        const defs = contentOf(member)?.$defs
-        for (const [name, definition] of isRecord(defs) ? Object.entries(defs) : []) {
-            for (const ref of localRefs(definition)) {
-                problems.push(
-                    `${at(member)}: $defs member '${name}' refers to '${ref}'; the install gives every member ` +
-                        `its own $id, so this no longer resolves (a limitation of the install, not of the ` +
-                        `platform). Write the definition out inside '${name}'`,
-                )
-            }
+        // The classes of a structure may refer to each other, but only to classes it has.
+        const model = contentOf(member)
+        const defs = model?.$defs
+        for (const ref of new Set(classRefs(model))) {
+            if (!isRecord(defs) || !(ref.split('/')[2] in defs)) problems.push(`${at(member)}: '${ref}' names no class of the structure`)
         }
     }
 

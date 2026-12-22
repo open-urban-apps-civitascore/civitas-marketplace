@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { isSafeDatasetId, PortalReadError, readUseCase } from '@/lib/export/portal-reader'
 import { transformSnapshot, type ExportOptions } from '@/lib/export/transform'
+
+import { portalModel } from './portal-structure'
 import { logicalUrn } from '@/lib/export/urn'
 
 /**
@@ -199,7 +201,7 @@ function instanceRoutes(structures: FakeStructure[] = STRUCTURES): Record<string
             routes[`/v1/datastructures/${id}/versions/${versionId}`] = {
                 id: versionId,
                 modelUrn,
-                model: { $id: modelUrn, title: name, type: 'object' },
+                model: portalModel(name, { [key]: { type: 'object', properties: { id: { type: 'string' } } } }),
                 dataStructure: { id, name },
             }
         }
@@ -292,6 +294,7 @@ describe('readUseCase', () => {
     it('hands transform a snapshot whose FROST sinks resolve inside the package', async () => {
         fakePortal(instanceRoutes())
         const pkg = transformSnapshot(await readUseCase('token', DATASET), options)
+        expect(pkg.refusals).toEqual([])
         expect(pkg.warnings.filter((w) => w.includes('nicht Teil des Pakets'))).toEqual([])
         const beobachtung = pkg.identities.find((i) => i.from === logicalUrn(structure('bodenfeuchtebeobachtung')))
         const sink = JSON.parse(pkg.files['core-ir/sensordaten-speicher-messwerte.datasink.json']) as Record<string, unknown>

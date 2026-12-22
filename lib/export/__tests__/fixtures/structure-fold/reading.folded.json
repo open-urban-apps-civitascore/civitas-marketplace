@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:core:standard:stadt:datastructure:environment:luftmessung:wqk97m19va",
+  "title": "Luftmessung",
+  "$ref": "#/$defs/Luftmessung",
+  "$defs": {
+    "Luftmessung": {
+      "type": "object",
+      "title": "Luftmessung",
+      "required": [
+        "stationId",
+        "timestamp",
+        "pm25"
+      ],
+      "properties": {
+        "pm25": {
+          "type": "number",
+          "description": "Feinstaub PM2,5 in µg/m³."
+        },
+        "stationId": {
+          "type": "string",
+          "description": "Stations-Kennung, z. B. LS-001."
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO-8601-Zeitstempel (UTC)."
+        }
+      },
+      "description": "Ein Messzyklus einer Station."
+    }
+  }
+}

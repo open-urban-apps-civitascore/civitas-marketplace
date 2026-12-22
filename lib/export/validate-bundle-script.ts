@@ -27,8 +27,8 @@ that the package hangs together, the way an install will read it:
   - references are keys of members of the same package: element, source and
     target name a datastructure; sourceRef, mappingRef and sinkRef a sibling. A
     member of one dataset never names a member of another
-  - a structure's $defs members do not refer to each other: the install gives
-    every member its own $id, after which such a reference no longer resolves
+  - the classes of a structure ($defs) may refer to each other, but only to
+    classes the structure has
   - FROST sinks name their port; a dataset does not release without one. A
     FROST sink fed by a mapping names that mapping's target as its element; the
     release needs it for the match keys
@@ -306,17 +306,17 @@ def refer(member, field, ref, kind):
         fail(f"{at(member)}: {field} '{ref}' names a {kind} of another dataset, '{target['dataSet']}'")
 
 
-def local_refs(node):
-    """Every '#/...' $ref inside node, in document order."""
+def class_refs(node):
+    """Every '#/$defs/...' $ref inside node, in document order."""
     if isinstance(node, dict):
         ref = node.get("$ref")
-        if isinstance(ref, str) and ref.startswith("#/"):
+        if isinstance(ref, str) and ref.startswith("#/$defs/"):
             yield ref
         for value in node.values():
-            yield from local_refs(value)
+            yield from class_refs(value)
     elif isinstance(node, list):
         for value in node:
-            yield from local_refs(value)
+            yield from class_refs(value)
 
 
 def logical_urn(urn):
@@ -346,19 +346,11 @@ for member, model in of_kind("datastructure"):
             fail(f"{where}: datastructure '{owner}' has the same $id '{identity}'")
     if not is_text(model.get("title")):
         fail(f"{where}: a structure needs a title, which is its display name")
-    # The install gives every $defs member its own $id, and a '#/...' reference
-    # resolves against the nearest $id: inside a member it then searches only
-    # that member. The portal refuses the import with "Invalid JSON Schema".
-    # Only the root's $ref may point into $defs.
-    # This is a limitation of the install, not of the platform: the portal's own
-    # import accepts such a structure, so a structure exported from an instance
-    # can carry one. It still fails here, because the install would refuse it.
-    defs = model.get("$defs")
-    for name, definition in (defs.items() if isinstance(defs, dict) else ()):
-        for ref in local_refs(definition):
-            fail(f"{where}: $defs member '{name}' refers to '{ref}'; the install gives "
-                 f"every member its own $id, so this no longer resolves. Write the "
-                 f"definition out inside '{name}'")
+    classes = model.get("$defs")
+    classes = classes if isinstance(classes, dict) else {}
+    for ref in dict.fromkeys(class_refs(model)):
+        if ref.split("/")[2] not in classes:
+            fail(f"{where}: '{ref}' names no class of the structure")
 
 for member, mapping in of_kind("mapping"):
     if "fields" not in mapping:

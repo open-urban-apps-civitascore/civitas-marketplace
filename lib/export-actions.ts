@@ -278,7 +278,7 @@ function summarise(pkg: ExportedPackage, target: ExportTarget | undefined, form:
         stripped: pkg.stripped,
         parameters: pkg.parameters,
         warnings: pkg.warnings,
-        errors: checkPackage(pkg.files),
+        errors: [...pkg.refusals, ...checkPackage(pkg.files)],
         demo: {
             scenarios: simulations.length,
             streams: simulations.reduce((count, member) => {

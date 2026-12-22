@@ -10,11 +10,13 @@ import { draftSimulation } from '@/lib/export/simulation-draft'
 import { generatedId, simulationMembers } from '@/lib/export/simulations'
 import { transformSnapshot, type ExportedPackage, type ExportOptions } from '@/lib/export/transform'
 
+import { portalModel } from './portal-structure'
+
 // Every package here is also assembled with the catalogue's own checks: a draft is only worth shipping if they accept it.
 
 const VERKEHRSZAEHLUNG = JSON.parse(
     readFileSync(path.join(import.meta.dirname, '../../mock-catalog/traffic-counting/verkehrszaehlung.datastructure.json'), 'utf8'),
-) as Record<string, unknown>
+) as { title: string; $ref: string; $defs: Record<string, Record<string, unknown>> }
 
 const options: ExportOptions = {
     publisher: 'stadt',
@@ -59,6 +61,7 @@ function snapshotWith(model: Record<string, unknown>, source: { name: string; co
 function exported(snapshot: InstanceSnapshot): ExportedPackage {
     const { simulations, warnings } = simulationMembers(snapshot, [], new Set([generatedId('src')]))
     const pkg = transformSnapshot(snapshot, { ...options, simulations })
+    if (pkg.refusals.length > 0) throw new Error(pkg.refusals.join('; '))
     return { ...pkg, warnings: [...pkg.warnings, ...warnings] }
 }
 
@@ -77,13 +80,13 @@ function simulationOf(pkg: ExportedPackage): Record<string, unknown> {
 type Stream = { name: string; label: string; fields: Record<string, GeneratorSpec> }
 
 describe('a drafted MQTT simulation', () => {
-    const pkg = exported(snapshotWith(VERKEHRSZAEHLUNG, ZAEHLSTELLEN_FEED))
+    const pkg = exported(snapshotWith(portalModel(VERKEHRSZAEHLUNG.title, VERKEHRSZAEHLUNG.$defs), ZAEHLSTELLEN_FEED))
     const simulation = simulationOf(pkg)
     const streams = simulation.streams as Stream[]
 
     it('feeds the source, its message class and its subscription', () => {
         expect(simulation.sourceRef).toBe('zaehlstellen-feed')
-        expect(simulation.messageClass).toBe('#/$defs/Messung')
+        expect(simulation.messageClass).toBe('#')
         expect(simulation.topicBase).toBe('openurbanapps/verkehrszaehlung')
         expect(membersOf(pkg.manifest, 'simulation')).toEqual([{ kind: 'simulation', key: 'zaehlstellen-feed' }])
     })
@@ -111,24 +114,28 @@ describe('a drafted MQTT simulation', () => {
     })
 })
 
+it('drafts a structure in the form of a package from the class its root names', () => {
+    const draft = draftSimulation({ sourceId: 'src', title: 'Zählstellen-Feed', transport: 'mqtt', subscription: 'verkehr/+', model: VERKEHRSZAEHLUNG })
+    expect('simulation' in draft && draft.simulation.messageClass).toBe('#/$defs/Messung')
+})
+
 describe('nested measurement values', () => {
-    const structure = {
-        title: 'Bodenfeuchte-Messung',
-        type: 'object',
-        required: ['sensorId', 'timestamp', 'feuchte'],
-        properties: {
-            sensorId: { type: 'string' },
-            timestamp: { type: 'string', format: 'date-time' },
-            feuchte: { $ref: '#/$defs/Wert' },
-            bodentemperatur: { $ref: '#/$defs/Wert' },
+    const structure = portalModel('Bodenfeuchte-Messung', {
+        Messung: {
+            type: 'object',
+            required: ['sensorId', 'timestamp', 'feuchte'],
+            properties: {
+                sensorId: { type: 'string' },
+                timestamp: { type: 'string', format: 'date-time' },
+                feuchte: { $ref: '#/$defs/Wert' },
+                bodentemperatur: { $ref: '#/$defs/Wert' },
+            },
         },
-        $defs: {
-            Wert: { type: 'object', required: ['value', 'unit'], properties: { value: { type: 'number' }, unit: { type: 'string' } } },
-        },
-    }
+        Wert: { type: 'object', required: ['value', 'unit'], properties: { value: { type: 'number' }, unit: { type: 'string' } } },
+    })
     const pkg = exported(snapshotWith(structure, { name: 'Bodenfeuchte-Feed', connectorType: 'MQTT', configuration: { topics: ['stadt/bodenfeuchte'] } }))
 
-    it('walks into referenced objects with dotted paths, the parent naming the quantity', () => {
+    it('walks into nested objects with dotted paths, the parent naming the quantity', () => {
         const fields = (simulationOf(pkg).streams as Stream[])[0].fields
         expect(fields['feuchte.value']).toMatchObject({ kind: 'randomWalk', min: 10, max: 90 })
         expect(fields['feuchte.unit']).toEqual({ kind: 'constant', value: '%' })
@@ -149,18 +156,19 @@ describe('nested measurement values', () => {
 })
 
 describe('a drafted SQL simulation', () => {
-    const kataster = {
-        title: 'Baumkataster-Zeile',
-        type: 'object',
-        required: ['baum_id', 'lon', 'lat'],
-        properties: {
-            baum_id: { type: 'string' },
-            gattung: { type: 'string', examples: ['Tilia', 'Acer'] },
-            pflanzjahr: { type: 'integer', minimum: 2015, maximum: 2025 },
-            lon: { type: 'number' },
-            lat: { type: 'number' },
+    const kataster = portalModel('Baumkataster-Zeile', {
+        Zeile: {
+            type: 'object',
+            required: ['baum_id', 'lon', 'lat'],
+            properties: {
+                baum_id: { type: 'string' },
+                gattung: { type: 'string', examples: ['Tilia', 'Acer'] },
+                pflanzjahr: { type: 'integer', minimum: 2015, maximum: 2025 },
+                lon: { type: 'number' },
+                lat: { type: 'number' },
+            },
         },
-    }
+    })
     const pkg = exported(snapshotWith(kataster, { name: 'Baumkataster-DB', connectorType: 'SQL', configuration: { driver: 'postgres', table: 'kataster.baeume' } }))
     const simulation = simulationOf(pkg)
     const fields = simulation.fields as Record<string, GeneratorSpec>
@@ -190,12 +198,13 @@ describe('a drafted SQL simulation', () => {
     })
 
     it('keeps a measurement table growing, its time as timestamptz', () => {
-        const pegel = {
-            title: 'Pegelmessung',
-            type: 'object',
-            required: ['messung_id', 'zeitpunkt'],
-            properties: { messung_id: { type: 'string' }, zeitpunkt: { type: 'string', format: 'date-time' }, pegel_cm: { type: 'number' } },
-        }
+        const pegel = portalModel('Pegelmessung', {
+            Messung: {
+                type: 'object',
+                required: ['messung_id', 'zeitpunkt'],
+                properties: { messung_id: { type: 'string' }, zeitpunkt: { type: 'string', format: 'date-time' }, pegel_cm: { type: 'number' } },
+            },
+        })
         const measurements = exported(snapshotWith(pegel, { name: 'Pegel-DB', connectorType: 'SQL', configuration: { table: 'pegel.messungen' } }))
         const drafted = simulationOf(measurements)
         expect(drafted).toMatchObject({ cadence: 'interval', seedRows: 50, maxRows: 500, table: { primaryKey: 'messung_id' } })
