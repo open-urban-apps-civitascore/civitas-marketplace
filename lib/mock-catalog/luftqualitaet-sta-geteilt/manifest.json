@@ -17,8 +17,16 @@
     }
   ],
   "members": [
-    { "kind": "datastructure", "key": "luftmessung" },
-    { "kind": "datastructure", "key": "luftstation" },
+    {
+      "kind": "datastructure",
+      "key": "luftmessung",
+      "description": "Rohmessung einer Luftqualitäts-Station, publiziert über MQTT. Feinstaub (PM2,5 als Pflichtwert, PM10 optional) plus optionale Gaswerte und meteorologischer Kontext — abgestimmt auf günstige Stationshardware (SDS011-Feinstaubsensor, DHT22-Klimasensor), die keine NO₂-/CO-Messung liefert."
+    },
+    {
+      "kind": "datastructure",
+      "key": "luftstation",
+      "description": "Thing-förmiges Zielmodell für den SensorThings-Speicher: eine Station (Thing) mit Standort, PM2,5-Messreihe (Datastream samt Sensor, Messgröße und Einheit) und deren Beobachtungen. Die FROST-Senke sucht Station und Messreihe über properties.reference und legt beides beim ersten Datensatz an (find-or-create); Beobachtungen werden angehängt."
+    },
     {
       "kind": "datasource",
       "key": "luftmessungs-feed",

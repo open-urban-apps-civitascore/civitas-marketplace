@@ -113,7 +113,10 @@ The package format (`formatVersion: 4`) is defined in one place,
 `lib/catalog/package-manifest.ts`. The install, the export and its check read
 that schema; `ci/validate-bundle.py` mirrors it for the package repositories,
 which have no Node. A package in the format before it is refused, and
-`pnpm package:convert <package dir>` converts it in place.
+`pnpm package:convert <package dir>` converts it in place. A package of format 4
+whose structures still state a description in their files is refused as well; the
+same command moves the descriptions to the members in the manifest and renews
+the package's validator. Run a second time, it changes nothing.
 
 Proposing is a **two-step** flow by construction: the bundle goes as a merge
 request into a configured target repository (`EXPORT_TARGET_REPOS` — the

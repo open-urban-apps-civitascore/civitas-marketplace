@@ -12,12 +12,16 @@ import { VALIDATE_BUNDLE_SCRIPT } from '@/lib/export/validate-bundle-script'
  * (lib/catalog/package-manifest): members become one list, names and descriptions move into the
  * manifest, references become keys, and the identities that are derived now are dropped.
  *
+ * A package that already has format 4 keeps everything but one thing: a description that a
+ * structure still states in its file moves to the member in the manifest. A second run finds
+ * nothing to do.
+ *
  *   pnpm package:convert <package dir> [<package dir> ...]
  *
  * A package dir holds core-ir/manifest.json, or manifest.json itself. The result is checked with
  * the assembly of an install before anything is written, and the files are written in place, so
- * the package's git diff shows what changed. A package that already has format 4 is left alone.
- * Where the package carries its validator (ci/validate-bundle.py), it gets the current one.
+ * the package's git diff shows what changed. Where the package carries its validator
+ * (ci/validate-bundle.py), it gets the current one.
  */
 
 type Json = Record<string, unknown>
@@ -67,6 +71,31 @@ function format(value: unknown, indent = ''): string {
         : Object.entries(value).map(([field, item]) => child(item, `${JSON.stringify(field)}: `))
     const [open, close] = Array.isArray(value) ? ['[', ']'] : ['{', '}']
     return lines.length ? `${open}\n${lines.join(',\n')}\n${indent}${close}` : `${open}${close}`
+}
+
+/**
+ * The text of a file with its new content. What did not change keeps the layout it was written in,
+ * also when only the description at the top went: then its line goes, and the rest stays.
+ */
+function textOf(before: string, content: Json): string {
+    const says = (text: string) => {
+        try {
+            return JSON.stringify(JSON.parse(text)) === JSON.stringify(content)
+        } catch {
+            return false
+        }
+    }
+    return [before, before.replace(/^ {2}"description": .*\n/m, '')].find(says) ?? `${format(content)}\n`
+}
+
+/** A structure's member and content, with the description in the manifest instead of the file. */
+function described(member: Json & { kind: string; key: string }, document: Json): { member: Json; content: Json } {
+    const { description } = document
+    if (typeof description !== 'string') return { member, content: document }
+    if (member.description !== undefined && member.description !== description) {
+        throw new Error(`${fileOf(member)} and the manifest describe the structure differently`)
+    }
+    return { member: { ...member, description }, content: without(document, 'description') }
 }
 
 interface OldMember {
@@ -173,6 +202,11 @@ function convert(manifest: Json, read: (file: string) => Json): { manifest: Json
             case 'simulation':
                 contents.set(where, { ...document, ...refer(document, 'sourceRef', 'datasource') })
                 return { kind, key, ...entry }
+            case 'datastructure': {
+                const { member, content } = described({ kind, key, ...entry }, document)
+                contents.set(where, content)
+                return member
+            }
             default:
                 contents.set(where, document)
                 return { kind, key, ...entry }
@@ -196,31 +230,42 @@ function convert(manifest: Json, read: (file: string) => Json): { manifest: Json
     }
 }
 
+/** A package of format 4, with every structure described in the manifest. */
+function moveDescriptions(manifest: Json, read: (file: string) => Json): { manifest: Json; contents: Map<string, Json> } {
+    const contents = new Map<string, Json>()
+    const members = (manifest.members as (Json & { kind: string; key: string })[]).map((member) => {
+        const document = read(fileOf(member))
+        const moved = member.kind === 'datastructure' ? described(member, document) : { member, content: document }
+        contents.set(fileOf(member), moved.content)
+        return moved.member
+    })
+    return { manifest: { ...manifest, members }, contents }
+}
+
 function convertDirectory(dir: string): string {
     const core = existsSync(join(dir, 'core-ir')) ? join(dir, 'core-ir') : dir
     const readText = (file: string) => readFileSync(join(core, file), 'utf8')
     const read = (file: string) => JSON.parse(readText(file)) as Json
 
     const before = read('manifest.json')
-    if (before.formatVersion === PACKAGE_FORMAT_VERSION) return 'already format 4, nothing to do'
-    if (before.formatVersion !== undefined) throw new Error(`unknown formatVersion ${String(before.formatVersion)}`)
+    const current = before.formatVersion === PACKAGE_FORMAT_VERSION
+    if (!current && before.formatVersion !== undefined) throw new Error(`unknown formatVersion ${String(before.formatVersion)}`)
 
-    const { manifest, contents } = convert(before, read)
+    const { manifest, contents } = current ? moveDescriptions(before, read) : convert(before, read)
     assembleCatalogEntry(manifest, (file) => contents.get(file) as Json)
 
-    const texts = new Map([['manifest.json', `${format(manifest)}\n`]])
-    for (const [file, content] of contents) {
-        // A structure or a dashboard does not change, so its file keeps its own layout.
-        const unchanged = JSON.stringify(content) === JSON.stringify(read(file))
-        texts.set(file, unchanged ? readText(file) : `${format(content)}\n`)
-    }
-    for (const [file, text] of texts) writeFileSync(join(core, file), text)
+    const documents: [file: string, content: Json][] = [['manifest.json', manifest], ...contents]
+    const texts = documents.map(([file, content]): [file: string, text: string] => [file, textOf(readText(file), content)])
+    const changed = texts.filter(([file, text]) => text !== readText(file))
+    for (const [file, text] of changed) writeFileSync(join(core, file), text)
     const validator = join(dir, 'ci', 'validate-bundle.py')
-    if (existsSync(validator)) writeFileSync(validator, VALIDATE_BUNDLE_SCRIPT)
+    const outdated = existsSync(validator) && readFileSync(validator, 'utf8') !== VALIDATE_BUNDLE_SCRIPT
+    if (outdated) writeFileSync(validator, VALIDATE_BUNDLE_SCRIPT)
+    if (!changed.length && !outdated) return 'up to date, nothing to do'
 
     // What a share would refuse on top. The package could be like that before, so it is a hint.
-    const hints = checkPackage(Object.fromEntries([...texts].map(([file, text]) => [`core-ir/${file}`, text])))
-    return [`converted, ${contents.size} members`, ...hints.map((hint) => `  hint: ${hint}`)].join('\n')
+    const hints = checkPackage(Object.fromEntries(texts.map(([file, text]) => [`core-ir/${file}`, text])))
+    return [`converted, ${changed.length + Number(outdated)} files written`, ...hints.map((hint) => `  hint: ${hint}`)].join('\n')
 }
 
 const directories = process.argv.slice(2)

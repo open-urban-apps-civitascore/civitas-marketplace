@@ -90,6 +90,11 @@ describe('readPackageManifest', () => {
         expect(problemsOf(manifest({ members: [{ ...STRUCTURE, dataSet: 'luft' }] }))).toHaveLength(1)
     })
 
+    it('takes a description for a structure, but no name: that is the title in its file', () => {
+        expect(problemsOf(manifest({ members: [{ ...STRUCTURE, description: 'Eine Messung je Station.' }] }))).toEqual([])
+        expect(problemsOf(manifest({ members: [{ ...STRUCTURE, name: 'Messung' }] }))).toHaveLength(1)
+    })
+
     it('wants a structure in every use case, and nothing but one in a data structure package', () => {
         expect(problemsOf(manifest({ members: [] }))).toEqual(['members: a use case needs at least one datastructure member'])
         const structure = manifest({ type: 'datastructure', id: 'urn:core:standard:x:datastructure:d:n:0000000000' })

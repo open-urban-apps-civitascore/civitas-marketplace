@@ -23,7 +23,7 @@ that the package hangs together, the way an install will read it:
     its file, and no other JSON file lies in core-ir/
   - the content: no name, description or identity in the file (the manifest says
     them, or they are derived), except for a data structure, which states its
-    own $id and title
+    own $id and title, but not its description
   - references are keys of members of the same package: element, source and
     target name a datastructure; sourceRef, mappingRef and sinkRef a sibling. A
     member of one dataset never names a member of another
@@ -53,7 +53,7 @@ LABEL_MAX = 80
 
 # What a member states in the manifest besides its kind and key: required, optional.
 MEMBER_FIELDS = {
-    "datastructure": ((), ()),
+    "datastructure": ((), ("description",)),
     "datasource": (("name",), ("description", "parameters")),
     "simulation": ((), ()),
     "mapping": (("name", "dataSet"), ("description",)),
@@ -66,6 +66,7 @@ MEMBER_FIELDS = {
 }
 # What a member file must not state, because the manifest does or it is derived.
 FIELDS_OF_THE_MANIFEST = {
+    "datastructure": ("description",),
     "datasource": ("id", "title", "description"),
     "datasink": ("id", "title", "description"),
     "mapping": ("id", "mappingUrn", "name", "title", "description"),

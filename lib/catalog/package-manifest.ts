@@ -19,6 +19,8 @@ import { compactName } from '@/lib/export/names'
  *   names a mapping, `element` a data structure. Names are for people and may repeat.
  * - Name and description stand here, and the member file holds the content only. Three kinds name
  *   themselves in their content: a data structure (`title`), a simulation (`label`) and a dashboard.
+ *   The description of a data structure stands here all the same: the platform keeps it next to the
+ *   model, and at the top of a model it reads as the description of the root class.
  * - A package states one kind of identity itself: the `$id` of a data structure, because structures
  *   refer to each other by it. Every other identity is derived from the package id, the kind and
  *   the key (`memberUrn` in lib/export/urn). So a key must not change once published.
@@ -75,7 +77,7 @@ const parameters = { parameters: z.array(installParameterSchema).optional() }
 const packageMemberSchema = z.discriminatedUnion(
     'kind',
     [
-        selfNamed('datastructure'),
+        selfNamed('datastructure').extend({ description: z.string().optional() }),
         named('datasource').extend(parameters),
         selfNamed('simulation'),
         named('mapping').extend(inDataSet),
@@ -182,6 +184,7 @@ export function membersOf<K extends MemberKind>(manifest: PackageManifest, kind:
  * `title` is not among them: it is what a map shows, next to the layer's technical name.
  */
 export const FIELDS_OF_THE_MANIFEST: Partial<Record<MemberKind, readonly string[]>> = {
+    datastructure: ['description'],
     datasource: ['id', 'title', 'description'],
     datasink: ['id', 'title', 'description'],
     mapping: ['id', 'mappingUrn', 'name', 'title', 'description'],

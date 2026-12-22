@@ -140,7 +140,6 @@ export function proposalToEntry(proposal: StructureProposal, now = Date.now()): 
             $schema: 'https://json-schema.org/draft/2020-12/schema',
             $id: urn,
             title: proposal.title,
-            description: proposal.description,
             $defs: defs,
         },
     }

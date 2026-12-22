@@ -17,8 +17,16 @@
     }
   ],
   "members": [
-    { "kind": "datastructure", "key": "baumkataster-zeile" },
-    { "kind": "datastructure", "key": "kiez-baum" },
+    {
+      "kind": "datastructure",
+      "key": "baumkataster-zeile",
+      "description": "Eine Zeile der Kataster-Tabelle des Fachverfahrens: snake_case-Spalten, Koordinaten als getrennte lon/lat-Werte (WGS84). Die Pipeline liest die Tabelle per Cron vollständig — Dedup übernimmt der UPSERT der Senke."
+    },
+    {
+      "kind": "datastructure",
+      "key": "kiez-baum",
+      "description": "Normalisierter Baum mit Geometrie: sprechende Feldnamen, baumId als Primärschlüssel (UPSERT-Anker, da die SQL-Quelle je Lauf die ganze Tabelle liest) und position als Point-Geometrie — die Datenbasis des Karten-Layers."
+    },
     {
       "kind": "datasource",
       "key": "baumkataster-db",

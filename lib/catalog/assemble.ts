@@ -394,7 +394,8 @@ export function assembleCatalogEntry(value: unknown, readMember: MemberReader): 
     }
 
     if (manifest.type === 'datastructure') {
-        const artifact = read(manifest.members[0])
+        const [member] = membersOf(manifest, 'datastructure')
+        const artifact = read(member)
         // Identity crosscheck: for a datastructure entry the catalogue id IS
         // the artifact's CORE URN — a file whose $id says otherwise is the
         // wrong file, however it got there.
@@ -403,7 +404,7 @@ export function assembleCatalogEntry(value: unknown, readMember: MemberReader): 
                 `${manifest.id}: artifact $id '${String(artifact.$id)}' does not match the entry id`,
             )
         }
-        return { manifest, artifact }
+        return { manifest, artifact, ...(member.description !== undefined ? { description: member.description } : {}) }
     }
     return { manifest, bundle: assembleBundle(manifest, read) }
 }
@@ -414,8 +415,8 @@ function assembleBundle(
 ): UseCaseEntry['bundle'] {
     const at = (member: PackageMember) => `${manifest.id}: ${member.kind} '${member.key}'`
 
-    // A structure's name, description and identity live in the schema itself:
-    // structures refer to each other by $id, so the file has to state it.
+    // A structure's name and identity live in the schema itself: structures
+    // refer to each other by $id, so the file has to state it.
     const structureUrns = new Map<string, string>() // key → $id
     const dataStructures = membersOf(manifest, 'datastructure').map((member) => {
         const model = read(member)
@@ -433,7 +434,7 @@ function assembleBundle(
             key: member.key,
             urn,
             name: requireString(model, 'title', at(member)),
-            description: typeof model.description === 'string' ? model.description : undefined,
+            description: member.description,
             model,
         }
     })

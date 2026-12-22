@@ -30,6 +30,7 @@ const snapshot: InstanceSnapshot = {
             versionId: 'v1',
             dataStructureId: 's1',
             name: 'Luftmessung',
+            description: 'Feinstaub je Station',
             modelUrn: 'urn:core:instance:stadt:datastructure:default:luftmessung:aaaaaaaaaa:1.0.0',
             model: portalModel('Luftmessung', { Luftmessung: { type: 'object', properties: { pm25: { type: 'number' }, stationId: { type: 'string' } } } }),
         },
@@ -232,6 +233,19 @@ describe.skipIf(!hasPython)('exported package against the real validate-bundle.p
         expect(run.status).toBe(0)
         expect(run.output).toMatch(/^Package OK/)
         expect(checkPackage(pkg.files)).toEqual([])
+    })
+
+    it('fails both checks when a structure states its description in the file', () => {
+        const pkg = transformSnapshot(snapshot, options)
+        const file = 'core-ir/luftmessung.datastructure.json'
+        pkg.files[file] = JSON.stringify({ ...JSON.parse(pkg.files[file]), description: 'Feinstaub je Station' })
+        const run = runShippedValidator(pkg)
+        expect(run.status).toBe(1)
+        expect(run.errors).toEqual([`${file} states 'description', which belongs in the manifest or is derived`])
+        expect(checkPackage(pkg.files)).toEqual([
+            `Die Installation würde das Paket ablehnen: urn:stadt:usecase:luft-und-baeume: ` +
+                `datastructure 'luftmessung' states 'description' in its file, which belongs in the manifest or is derived`,
+        ])
     })
 
     it('fails both checks when the FROST sink\'s structure is missing from the snapshot', () => {

@@ -2,7 +2,6 @@
   "$id": "urn:core:standard:openurbanapps:datastructure:environment:luftmessung:8vuby3re7d",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Luftmessung",
-  "description": "Rohmessung einer Luftqualitäts-Station, publiziert über MQTT. Feinstaub (PM2,5 als Pflichtwert, PM10 optional) plus optionale Gaswerte und meteorologischer Kontext — abgestimmt auf günstige Stationshardware (SDS011-Feinstaubsensor, DHT22-Klimasensor), die keine NO₂-/CO-Messung liefert.",
   "$ref": "#/$defs/Luftmessung",
   "$defs": {
     "Luftmessung": {

@@ -2,7 +2,6 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:core:standard:openurbanapps:datastructure:environment:jungbaumzeile:5tzfr2fcdq",
   "title": "Jungbaum-Zeile (Fachverfahren)",
-  "description": "Eine Zeile des Baumkatasters, so wie sie im Fachverfahren steht: snake_case, Koordinaten als zwei Spalten, Sensorkennung nur bei den überwachten Jungbäumen. Quellformat — das Zielformat ist 'Jungbaum'.",
   "$ref": "#/$defs/JungbaumZeile",
   "$defs": {
     "JungbaumZeile": {

@@ -269,6 +269,36 @@ describe('readUseCase', () => {
         expect(snapshot.mappings).toHaveLength(4)
     })
 
+    it('describes a structure by its own description, and by the note on its version without one', async () => {
+        const routes = instanceRoutes()
+        const note = (id: string, versionId: string, description: string) => {
+            const path = `/v1/datastructures/${id}/versions/${versionId}`
+            routes[path] = { ...(routes[path] as Record<string, unknown>), description }
+        }
+        routes['/v1/datastructures/s-jungbaum'] = { id: 's-jungbaum', name: 'Jungbaum', description: 'Ein Jungbaum und sein Standort.' }
+        note('s-jungbaum', 'v-jungbaum', 'Erste Version')
+        note('s-wert', 'v-wert', 'Wert je Baum')
+        const calls = fakePortal(routes)
+        const snapshot = await readUseCase('token', DATASET)
+        const descriptions = Object.fromEntries(snapshot.structures.map((s) => [s.dataStructureId, s.description]))
+        expect(descriptions).toMatchObject({ 's-jungbaum': 'Ein Jungbaum und sein Standort.', 's-wert': 'Wert je Baum' })
+        expect(descriptions['s-zeile']).toBeUndefined()
+        expect(snapshot.warnings).toEqual([])
+        // One read per structure of the use case, and none for those the search only opened.
+        const reads = calls.filter((url) => /\/v1\/datastructures\/[^/?]+$/.test(url))
+        expect(reads).toHaveLength(6)
+        expect(reads.some((url) => url.endsWith('/s-fremd-neu'))).toBe(false)
+    })
+
+    it('warns about a description it cannot read, and still exports the structure', async () => {
+        const routes = instanceRoutes()
+        routes['/v1/datastructures/s-jungbaum'] = problem(500, 'Interner Fehler')
+        fakePortal(routes)
+        const snapshot = await readUseCase('token', DATASET)
+        expect(snapshot.structures).toHaveLength(6)
+        expect(snapshot.warnings).toEqual(['Beschreibung der Datenstruktur „Jungbaum“ konnte nicht gelesen werden: Interner Fehler'])
+    })
+
     it("keeps a mapping's content and leaves the instance's identities and positions out", async () => {
         fakePortal(instanceRoutes())
         const snapshot = await readUseCase('token', DATASET)

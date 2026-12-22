@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
 import { assembleCatalogEntry } from '@/lib/catalog/assemble'
-import { fileOf } from '@/lib/catalog/package-manifest'
 import { isDataStructureEntry, type CatalogEntry, type UseCaseEntry } from '@/lib/catalog/types'
 import { isCoreUrn, logicalUrn } from '@/lib/export/urn'
 import { mockPackages } from '@/lib/mock-catalog'
@@ -26,8 +25,7 @@ function shippedDescriptions(): { where: string; text: unknown }[] {
         { where: `${pkg.manifest.id} (manifest)`, text: pkg.manifest.description },
         ...pkg.manifest.members.map((member) => ({
             where: `${pkg.manifest.id} → ${member.kind} '${member.key}'`,
-            // A structure describes itself, every other member is described in the manifest.
-            text: member.kind === 'datastructure' ? pkg.files[fileOf(member)].description : 'description' in member ? member.description : undefined,
+            text: 'description' in member ? member.description : undefined,
         })),
     ])
 }
@@ -294,6 +292,17 @@ describe('buildInstallationRequest', () => {
         expect(membersOf(request, 'datasource')[0].description).toBe(provenance)
     })
 
+    it('says the description of a structure once: with the member, not in its model', () => {
+        for (const entry of shippedUseCases()) {
+            for (const member of membersOf(buildInstallationRequest(entry, POOL), 'datastructure')) {
+                expect(member.content, `${entry.manifest.id}: ${member.name}`).not.toHaveProperty('description')
+            }
+        }
+        const entry = bundleOf(TRAFFIC)
+        entry.bundle.dataStructures[0].description = 'Eine Zählung je Zählstelle.'
+        expect(membersOf(buildInstallationRequest(entry, POOL), 'datastructure')[0].description).toBe('Eine Zählung je Zählstelle.')
+    })
+
     it('sends the same request for the same package, every time', () => {
         expect(buildInstallationRequest(bundleOf(TRAFFIC), POOL)).toEqual(
             buildInstallationRequest(bundleOf(TRAFFIC), POOL),
@@ -313,6 +322,16 @@ describe('buildInstallationRequest', () => {
             urn: pkg.manifest.id,
             name: pkg.manifest.displayName,
         })
+    })
+
+    it('describes a structure entry by its own description, and by the one of the package without it', () => {
+        const pkg = mockPackages.find((candidate) => candidate.manifest.type === 'datastructure')!
+        const entry = entryOf(pkg.manifest.id)
+        if (!isDataStructureEntry(entry)) throw new Error('expected a structure')
+        const descriptionOf = (description?: string) =>
+            buildInstallationRequest({ ...entry, description }).package.members[0].description
+        expect(descriptionOf('Messstationen und ihre Werte.')).toBe('Messstationen und ihre Werte.')
+        expect(descriptionOf()).toBe(clampDescription(pkg.manifest.description))
     })
 })
 

@@ -28,10 +28,10 @@ export const DESCRIPTION_MAX_LENGTH = 150
 /**
  * Fits a catalogue description into the portal's description field.
  *
- * The catalogue's own text is the right length for the catalogue — the package page shows it in
- * full, and the schema keeps it verbatim inside the imported model. Shortening the fixtures to
- * suit one downstream field would degrade the place the text was written for, so the cut happens
- * here, at the seam where catalogue form is translated into portal wire form.
+ * The catalogue's own text is the right length for the catalogue, and the package's manifest keeps
+ * it in full. Shortening the fixtures to suit one downstream field would degrade the place the
+ * text was written for, so the cut happens here, at the seam where catalogue form is translated
+ * into portal wire form.
  *
  * A non-string description is dropped rather than coerced: the connector documents are untyped
  * JSON, and a number or object in that slot is an authoring error, not a description.
@@ -43,7 +43,7 @@ export function clampDescription(text: unknown): string | undefined {
     if (trimmed.length <= DESCRIPTION_MAX_LENGTH) return trimmed
 
     // The ellipsis counts toward the limit — it is what tells the reader the text continues
-    // somewhere (in the catalogue, and in the model's own description).
+    // somewhere (in the package's manifest).
     const head = trimmed.slice(0, DESCRIPTION_MAX_LENGTH - 1)
     const lastSpace = head.lastIndexOf(' ')
     // Cutting mid-word reads like corruption; cutting at a word boundary reads like an excerpt.
@@ -294,7 +294,8 @@ export function buildInstallationRequest(
 
     if (isDataStructureEntry(entry)) {
         // A structure on its own belongs to no datapool, so none is sent even if one was chosen.
-        const { id, displayName, description } = entry.manifest
+        const { id, displayName } = entry.manifest
+        const description = entry.description ?? entry.manifest.description
         return {
             package: {
                 ...header,

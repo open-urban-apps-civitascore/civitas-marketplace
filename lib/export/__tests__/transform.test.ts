@@ -29,6 +29,7 @@ function snapshot(): InstanceSnapshot {
                 versionId: 'v-zeile',
                 dataStructureId: 's-zeile',
                 name: 'Baumkataster-Zeile',
+                description: 'Eine Zeile des Katasters',
                 modelUrn: ZEILE_INSTANCE,
                 model: portalModel('Baumkataster-Zeile', {
                     Zeile: { type: 'object', properties: { baum_id: { type: 'string' }, lon: { type: 'number' }, lat: { type: 'number' } } },
@@ -197,6 +198,14 @@ describe('transformSnapshot', () => {
                 Position: { title: 'Position', type: 'object', properties: { type: { type: 'string' }, coordinates: { type: 'array', items: { type: 'number' } } } },
             },
         })
+    })
+
+    it('describes a structure in the manifest, and one without a description not at all', () => {
+        expect(membersOf(pkg.manifest, 'datastructure')).toEqual([
+            { kind: 'datastructure', key: 'baumkataster-zeile', description: 'Eine Zeile des Katasters' },
+            { kind: 'datastructure', key: 'kiez-baum' },
+        ])
+        expect(parse(pkg.files, 'core-ir/baumkataster-zeile.datastructure.json')).not.toHaveProperty('description')
     })
 
     it('names the structures of a mapping by key and keeps only its rules', () => {

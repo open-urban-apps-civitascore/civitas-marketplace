@@ -17,8 +17,16 @@
     }
   ],
   "members": [
-    { "kind": "datastructure", "key": "verkehrszaehlung" },
-    { "kind": "datastructure", "key": "verkehrsmessung" },
+    {
+      "kind": "datastructure",
+      "key": "verkehrszaehlung",
+      "description": "Zählstellen und ihre Zählungen. Die Feldnamen entsprechen dem Geräteformat des Datenquellen-Simulators, damit der Passthrough-Pfad (PostGIS-Senke) ohne Mapping funktioniert."
+    },
+    {
+      "kind": "datastructure",
+      "key": "verkehrsmessung",
+      "description": "Normalisierte Einzelmessung: sprechende Feldnamen und echte Typen statt Geräteformat. Das ist die Struktur, gegen die Auswertungen und Dashboards geschrieben werden — das Mapping übersetzt das Geräteformat der Zählstellen hierher. Stammdaten der Zählstelle (Name, Koordinaten) bleiben in der Quellstruktur und werden erst mit dem Pipeline-Inkrement zugeführt."
+    },
     {
       "kind": "datasource",
       "key": "zaehlstellen-feed",

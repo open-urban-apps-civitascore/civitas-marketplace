@@ -73,7 +73,7 @@ export interface BundledDataSet extends DataSetDeclaration {
     urn: string
 }
 
-/** A bundled data structure: the opaque artifact, named by its own `title`. */
+/** A bundled data structure: the opaque artifact, named by its own `title` and described by the manifest. */
 export interface BundledDataStructure extends BundledMember {
     model: Record<string, unknown>
 }
@@ -250,6 +250,8 @@ export function fedSource(
 export interface DataStructureEntry {
     manifest: CatalogManifest & { type: 'datastructure' }
     artifact: Record<string, unknown>
+    /** What the manifest says about the structure itself. Without it, the package's description stands for both. */
+    description?: string
 }
 
 /** A bundled dashboard: the member file as read. Its shape is checked when it is imported. */

@@ -355,7 +355,7 @@ export function transformSnapshots(snapshots: InstanceSnapshot[], options: Expor
             : unfoldedStructure(structure.name, structure.model, result.problem, refusals)
         const model: Record<string, unknown> = { ...content, $id: to }
         if (typeof model.title !== 'string' || !model.title) model.title = structure.name
-        add({ kind: 'datastructure', key }, model)
+        add({ kind: 'datastructure', key, ...(structure.description ? { description: structure.description } : {}) }, model)
     })
     const resolveStructure = (ref: unknown, where: string): string | undefined => {
         if (!isCoreUrn(ref)) return undefined

@@ -2,7 +2,6 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:core:standard:openurbanapps:datastructure:environment:bodenfeuchtewert:g3b4znbtw9",
   "title": "Bodenfeuchte-Wert (Zielformat)",
-  "description": "Eine flache Messzeile für die Auswertung: ein Wert je Sensor und Zeitpunkt, verschachtelte Messwerte auf Spalten gezogen. Bewusst OHNE Primärschlüssel — eine Messreihe wächst, sie wird nicht überschrieben.",
   "$ref": "#/$defs/BodenfeuchteWert",
   "$defs": {
     "BodenfeuchteWert": {

@@ -270,7 +270,6 @@ export function buildUseCasePackage(proposal: UseCaseProposal, now = Date.now())
 
     const structure = (
         structureTitle: string,
-        description: string,
         property: (field: Field) => Record<string, unknown>,
         id: string,
         extra: Record<string, Record<string, unknown>> = {},
@@ -278,7 +277,6 @@ export function buildUseCasePackage(proposal: UseCaseProposal, now = Date.now())
         $schema: 'https://json-schema.org/draft/2020-12/schema',
         $id: id,
         title: structureTitle,
-        description,
         $defs: {
             [messageDef]: {
                 type: 'object',
@@ -300,8 +298,8 @@ export function buildUseCasePackage(proposal: UseCaseProposal, now = Date.now())
     const positionProperty: Record<string, Record<string, unknown>> = map ? { [map.positionKey]: map.positionProperty } : {}
 
     const files: Record<string, Record<string, unknown>> = {
-        'rohformat.datastructure.json': structure(rawTitle, `Nachricht, wie die Geräte sie senden: ${proposal.description}`, rawProperty, structureUrn(rawTitle)),
-        'zielformat.datastructure.json': structure(title, proposal.description, targetProperty, structureUrn(title), positionProperty),
+        'rohformat.datastructure.json': structure(rawTitle, rawProperty, structureUrn(rawTitle)),
+        'zielformat.datastructure.json': structure(title, targetProperty, structureUrn(title), positionProperty),
         'feed.datasource.json': {
             connectionType: 'mqtt',
             element: 'rohformat',
@@ -374,8 +372,8 @@ export function buildUseCasePackage(proposal: UseCaseProposal, now = Date.now())
         domain,
         dataSets: [{ key: PROPOSAL_DATASET_KEY, name: title, description: proposal.description }],
         members: [
-            { kind: 'datastructure', key: 'rohformat' },
-            { kind: 'datastructure', key: 'zielformat' },
+            { kind: 'datastructure', key: 'rohformat', description: `Nachricht, wie die Geräte sie senden: ${proposal.description}` },
+            { kind: 'datastructure', key: 'zielformat', description: proposal.description },
             {
                 kind: 'datasource',
                 key: 'feed',

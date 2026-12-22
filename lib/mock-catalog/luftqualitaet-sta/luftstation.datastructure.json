@@ -2,7 +2,6 @@
   "$id": "urn:core:standard:openurbanapps:datastructure:environment:luftstation:v6lve8eqmu",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Luftstation",
-  "description": "Thing-förmiges Zielmodell für den SensorThings-Speicher: eine Station (Thing) mit Standort, PM2,5-Messreihe (Datastream samt Sensor, Messgröße und Einheit) und deren Beobachtungen. Die FROST-Senke sucht Station und Messreihe über properties.reference und legt beides beim ersten Datensatz an (find-or-create); Beobachtungen werden angehängt.",
   "$ref": "#/$defs/Luftstation",
   "$defs": {
     "Luftstation": {

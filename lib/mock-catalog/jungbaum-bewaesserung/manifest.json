@@ -17,10 +17,26 @@
     }
   ],
   "members": [
-    { "kind": "datastructure", "key": "jungbaum-zeile" },
-    { "kind": "datastructure", "key": "jungbaum" },
-    { "kind": "datastructure", "key": "bodenfeuchte-messung" },
-    { "kind": "datastructure", "key": "bodenfeuchte-wert" },
+    {
+      "kind": "datastructure",
+      "key": "jungbaum-zeile",
+      "description": "Eine Zeile des Baumkatasters, so wie sie im Fachverfahren steht: snake_case, Koordinaten als zwei Spalten, Sensorkennung nur bei den überwachten Jungbäumen. Quellformat — das Zielformat ist 'Jungbaum'."
+    },
+    {
+      "kind": "datastructure",
+      "key": "jungbaum",
+      "description": "Normalisierter Baum mit Geometrie: sprechende Feldnamen, baumId als Primärschlüssel (UPSERT-Anker, da die SQL-Quelle je Lauf die ganze Tabelle liest) und position als Point-Geometrie — die Datenbasis des Karten-Layers."
+    },
+    {
+      "kind": "datastructure",
+      "key": "bodenfeuchte-messung",
+      "description": "Rohmessung eines Bodenfeuchte-Sensors am Jungbaum, publiziert über MQTT. Feuchte als Pflichtwert, Bodentemperatur und Batteriestand optional — abgestimmt auf günstige LoRaWAN-/WLAN-Sensorik, wie sie Kommunen im Gießbetrieb einsetzen."
+    },
+    {
+      "kind": "datastructure",
+      "key": "bodenfeuchte-wert",
+      "description": "Eine flache Messzeile für die Auswertung: ein Wert je Sensor und Zeitpunkt, verschachtelte Messwerte auf Spalten gezogen. Bewusst OHNE Primärschlüssel — eine Messreihe wächst, sie wird nicht überschrieben."
+    },
     {
       "kind": "datasource",
       "key": "jungbaumkataster-db",

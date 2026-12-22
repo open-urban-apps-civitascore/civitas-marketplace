@@ -36,6 +36,19 @@ describe('assembleCatalogEntry', () => {
         }
     })
 
+    it('takes the description of a structure from its member', () => {
+        const traffic = mockPackages.find((pkg) => pkg.manifest.id === 'urn:openurbanapps:usecase:verkehrszaehlung')!
+        const withDescriptions = (members: typeof traffic.manifest.members) =>
+            members.map((member) => (member.kind === 'datastructure' ? { ...member, description: `Zu ${member.key}` } : member))
+        const useCase = assembleCatalogEntry({ ...traffic.manifest, members: withDescriptions(traffic.manifest.members) }, readerFor(traffic.files))
+        if (isDataStructureEntry(useCase)) throw new Error('expected a use case')
+        expect(useCase.bundle.dataStructures.map((structure) => structure.description)).toEqual(['Zu verkehrszaehlung', 'Zu verkehrsmessung'])
+
+        const airQuality = mockPackages.find((pkg) => pkg.manifest.type === 'datastructure')!
+        const structure = assembleCatalogEntry({ ...airQuality.manifest, members: withDescriptions(airQuality.manifest.members) }, readerFor(airQuality.files))
+        expect(structure).toMatchObject({ description: 'Zu air-quality-station' })
+    })
+
     it('refuses a datastructure entry whose artifact $id does not match the entry id', () => {
         const airQuality = mockPackages.find((pkg) => pkg.manifest.type === 'datastructure')!
         const files = structuredClone(airQuality.files)
@@ -118,6 +131,9 @@ describe('references between members', () => {
     it('leave no second place for a name or an identity: the file must not state them', () => {
         expect(() => assembleWith((files) => { files[PIPELINE].name = 'Anderer Name' })).toThrow(/states 'name' in its file/)
         expect(() => assembleWith((files) => { files['zaehlstellen-feed.datasource.json'].id = 'urn:x' })).toThrow(/states 'id' in its file/)
+        expect(() => assembleWith((files) => { files['verkehrszaehlung.datastructure.json'].description = 'Zählungen' })).toThrow(
+            /datastructure 'verkehrszaehlung' states 'description' in its file/,
+        )
     })
 
     it('need structures with an identity of their own', () => {

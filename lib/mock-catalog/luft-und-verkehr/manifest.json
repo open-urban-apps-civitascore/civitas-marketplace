@@ -22,10 +22,26 @@
     }
   ],
   "members": [
-    { "kind": "datastructure", "key": "luftmessung" },
-    { "kind": "datastructure", "key": "luftstation" },
-    { "kind": "datastructure", "key": "verkehrszaehlung" },
-    { "kind": "datastructure", "key": "verkehrsmessung" },
+    {
+      "kind": "datastructure",
+      "key": "luftmessung",
+      "description": "Rohmessung einer Luftqualitäts-Station, publiziert über MQTT. Feinstaub (PM2,5 als Pflichtwert, PM10 optional) plus optionale Gaswerte und meteorologischer Kontext — abgestimmt auf günstige Stationshardware (SDS011-Feinstaubsensor, DHT22-Klimasensor), die keine NO₂-/CO-Messung liefert."
+    },
+    {
+      "kind": "datastructure",
+      "key": "luftstation",
+      "description": "Thing-förmiges Zielmodell für den SensorThings-Speicher: eine Station (Thing) mit Standort, PM2,5-Messreihe (Datastream samt Sensor, Messgröße und Einheit) und deren Beobachtungen. Die FROST-Senke sucht Station und Messreihe über properties.reference und legt beides beim ersten Datensatz an (find-or-create); Beobachtungen werden angehängt."
+    },
+    {
+      "kind": "datastructure",
+      "key": "verkehrszaehlung",
+      "description": "Zählstellen und ihre Zählungen. Die Feldnamen entsprechen dem Geräteformat des Datenquellen-Simulators, damit der Passthrough-Pfad (PostGIS-Senke) ohne Mapping funktioniert."
+    },
+    {
+      "kind": "datastructure",
+      "key": "verkehrsmessung",
+      "description": "Normalisierte Einzelmessung: sprechende Feldnamen und echte Typen statt Geräteformat. Das ist die Struktur, gegen die Auswertungen und Dashboards geschrieben werden — das Mapping übersetzt das Geräteformat der Zählstellen hierher. Stammdaten der Zählstelle (Name, Koordinaten) bleiben in der Quellstruktur und werden erst mit dem Pipeline-Inkrement zugeführt."
+    },
     {
       "kind": "datasource",
       "key": "luftmessungs-feed",

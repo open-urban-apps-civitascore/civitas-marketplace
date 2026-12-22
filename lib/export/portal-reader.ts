@@ -242,10 +242,39 @@ async function readStructureVersion(
             (typeof dto.modelName === 'string' && dto.modelName) ||
             (typeof model.title === 'string' && model.title) ||
             'Struktur',
-        description: typeof dto.description === 'string' ? dto.description : undefined,
+        description: optionalString(dto.description),
         modelUrn: dto.modelUrn,
         model,
     }
+}
+
+/**
+ * The structures with the description the portal shows for each: the structure's own, which the
+ * output of a version leaves out. What a version says is a note on that version, so it only stands
+ * in for a missing one. Read once per structure and for the finished inventory only, because the
+ * search opens many versions that the export never uses.
+ */
+async function withDescriptions(
+    accessToken: string,
+    structures: SnapshotStructure[],
+    warnings: string[],
+): Promise<SnapshotStructure[]> {
+    const own = new Map<string, string | undefined>() // structure id → its own description
+    for (const { dataStructureId, name } of structures) {
+        if (own.has(dataStructureId)) continue
+        own.set(dataStructureId, undefined)
+        try {
+            const dto = await getJson<Record<string, unknown>>(accessToken, `/v1/datastructures/${dataStructureId}`)
+            own.set(dataStructureId, optionalString(dto?.description))
+        } catch (error) {
+            if (!(error instanceof PortalReadError)) throw error
+            warnings.push(`Beschreibung der Datenstruktur „${name}“ konnte nicht gelesen werden: ${error.message}`)
+        }
+    }
+    return structures.map((structure) => ({
+        ...structure,
+        description: own.get(structure.dataStructureId) ?? structure.description,
+    }))
 }
 
 /** A structure the search should find, and every place that needs it, so a miss is reported where it matters. */
@@ -621,6 +650,7 @@ export async function readUseCase(accessToken: string, datasetId: string): Promi
         connector.structureVersionId = knownStructure(ref)?.versionId
     }
 
+    const describedStructures = await withDescriptions(accessToken, [...structures.values()], warnings)
     const { styles, layers } = await readGeoMembers(accessToken, datasetId, warnings)
 
     return {
@@ -632,7 +662,7 @@ export async function readUseCase(accessToken: string, datasetId: string): Promi
         pipelines,
         sources,
         sinks,
-        structures: [...structures.values()],
+        structures: describedStructures,
         mappings,
         apis: namedApisOf(dataset),
         styles,

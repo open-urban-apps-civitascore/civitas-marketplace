@@ -2,7 +2,6 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:core:standard:openurbanapps:datastructure:environment:bodenfeuchtemessung:gpslwk9jh7",
   "title": "Bodenfeuchte-Messung",
-  "description": "Rohmessung eines Bodenfeuchte-Sensors am Jungbaum, publiziert über MQTT. Feuchte als Pflichtwert, Bodentemperatur und Batteriestand optional — abgestimmt auf günstige LoRaWAN-/WLAN-Sensorik, wie sie Kommunen im Gießbetrieb einsetzen.",
   "$ref": "#/$defs/BodenfeuchteMessung",
   "$defs": {
     "BodenfeuchteMessung": {
