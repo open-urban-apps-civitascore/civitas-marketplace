@@ -1,7 +1,3 @@
-import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { assembleCatalogEntry } from '@/lib/catalog/assemble'
@@ -12,11 +8,12 @@ import { transformSnapshot, type ExportedPackage, type ExportOptions } from '@/l
 import { buildInstallationRequest } from '@/lib/install-payload'
 
 import { portalModel } from './portal-structure'
+import { hasPython, runShippedValidator } from './shipped-validator'
 
 /**
  * Sharing a use case with a map: its named API, styles and layers travel in
- * the package, and the layer's references come out as the keys of its sink and
- * its styles. The proof is the way back: the
+ * the package, and the layer's references come out as the keys of its sink,
+ * its table and its styles. The proof is the way back: the
  * exported package passes the package check, the shipped validator, and the
  * install's own reference resolution.
  */
@@ -70,9 +67,8 @@ const snapshot: InstanceSnapshot = {
             id: 'sink',
             name: 'Baum-Tabelle',
             dataSinkType: 'POSTGIS',
-            configuration: { tableName: 'baeume', element: `${KIEZBAUM}:1.0.0` },
             configurationUrn: 'urn:core:instance:stadt:datasink:default:baumtabelle:dddddddddd:1.0.0',
-            structureVersionId: 'v2',
+            tables: [{ id: 'table', name: 'baeume', element: `${KIEZBAUM}:1.0.0`, structureVersionId: 'v2' }],
         },
     ],
     pipelines: [
@@ -83,7 +79,7 @@ const snapshot: InstanceSnapshot = {
                 nodes: [
                     { id: 'a', kind: 'source', sourceRef: 'urn:core:instance:stadt:datasource:default:baumfeed:bbbbbbbbbb:1.0.0' },
                     { id: 'b', kind: 'mapping', mappingRef: 'urn:core:instance:stadt:mapping:default:zeilezubaum:cccccccccc:1.0.0' },
-                    { id: 'c', kind: 'sink', sinkRef: 'urn:core:instance:stadt:datasink:default:baumtabelle:dddddddddd:1.0.0' },
+                    { id: 'c', kind: 'sink', sinkRef: 'urn:core:instance:stadt:datasink:default:baumtabelle:dddddddddd:1.0.0', tableId: 'table' },
                 ],
                 edges: [],
             },
@@ -104,7 +100,7 @@ const snapshot: InstanceSnapshot = {
             keywords: ['baum'],
             attribute: ['baumId', 'position'],
             geometryColumnRef: 'position',
-            dataSinkId: 'sink',
+            tableId: 'table',
             defaultStyleId: 'style-gruen',
             alternativeStyleIds: ['style-orange'],
             crs: 'EPSG:4326',
@@ -145,12 +141,12 @@ describe('exporting a use case with a map', () => {
         expect(fileJson(pkg, 'core-ir/karte.api.json')).toEqual({ slug: 'karte', standard: 'OWS' })
     })
 
-    it("names the layer's sink and styles by their keys, and drops the instance ids", () => {
+    it("names the layer's sink, table and styles by their keys, and drops the instance ids", () => {
         const layer = fileJson(pkg, 'core-ir/baeume.layer.json')
-        expect(layer.sinkRef).toBe('baum-tabelle')
+        expect(layer).toMatchObject({ sinkRef: 'baum-tabelle', tableRef: 'baeume' })
         expect(layer.defaultStyleRef).toBe('baeume-gruen')
         expect(layer.alternativeStyleRefs).toEqual(['baeume-orange'])
-        expect(layer).not.toHaveProperty('dataSinkId')
+        expect(layer).not.toHaveProperty('tableId')
         expect(layer).not.toHaveProperty('defaultStyleId')
         expect(layer).not.toHaveProperty('id')
     })
@@ -167,13 +163,13 @@ describe('exporting a use case with a map', () => {
         expect(request).toContain('"alternativeStyleRefs":["urn:')
     })
 
-    it('leaves out a layer whose sink is not part of the package, and says so', () => {
+    it('leaves out a layer whose table is not part of the package, and says so', () => {
         const orphan = transformSnapshot(
-            { ...snapshot, layers: [{ ...snapshot.layers![0], dataSinkId: 'elsewhere' }] },
+            { ...snapshot, layers: [{ ...snapshot.layers![0], tableId: 'elsewhere' }] },
             options,
         )
         expect(membersOf(orphan.manifest, 'layer')).toEqual([])
-        expect(orphan.warnings.some((warning) => warning.includes('Kartenebene baeume'))).toBe(true)
+        expect(orphan.warnings).toEqual(['Kartenebene baeume: ihre Tabelle ist nicht Teil des Pakets, die Ebene wird ausgelassen'])
     })
 
     it('adds no geo members to a package without a map', () => {
@@ -183,21 +179,10 @@ describe('exporting a use case with a map', () => {
     })
 })
 
-const hasPython = spawnSync('python3', ['--version']).status === 0
-
 describe.skipIf(!hasPython)('exported package with a map against the shipped validate-bundle.py', () => {
     it("passes the package repositories' validator", () => {
         const pkg = transformSnapshot(snapshot, options)
-        const dir = mkdtempSync(join(tmpdir(), 'export-geo-'))
-        try {
-            for (const [path, content] of Object.entries(pkg.files)) {
-                mkdirSync(dirname(join(dir, path)), { recursive: true })
-                writeFileSync(join(dir, path), content)
-            }
-            const run = spawnSync('python3', ['ci/validate-bundle.py'], { cwd: dir, encoding: 'utf8' })
-            expect(run.status, `${run.stdout}${run.stderr}`).toBe(0)
-        } finally {
-            rmSync(dir, { recursive: true, force: true })
-        }
+        const run = runShippedValidator(pkg.files)
+        expect(run.status, run.output).toBe(0)
     })
 })

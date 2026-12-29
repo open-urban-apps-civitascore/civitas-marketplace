@@ -25,7 +25,11 @@ interface InstalledArtifactRow {
         | 'MAPPING'
         | 'DATA_SET'
         | 'DATA_SINK'
+        | 'DATA_SINK_TABLE'
         | 'PIPELINE'
+        | 'NAMED_API'
+        | 'STYLE'
+        | 'LAYER'
         | string
     name?: string
     shellId?: string
@@ -55,7 +59,11 @@ const ARTIFACT_TYPE_LABELS: Record<string, string> = {
     MAPPING: 'Mapping',
     DATA_SET: 'Dataset',
     DATA_SINK: 'Datensenke',
+    DATA_SINK_TABLE: 'Tabelle',
     PIPELINE: 'Pipeline',
+    NAMED_API: 'API',
+    STYLE: 'Stil',
+    LAYER: 'Kartenebene',
 }
 
 const ACTION_LABELS: Record<string, string> = {

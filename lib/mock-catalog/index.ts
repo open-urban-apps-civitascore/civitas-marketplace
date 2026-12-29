@@ -42,8 +42,7 @@ import wateringSourceDb from './jungbaum-bewaesserung/jungbaumkataster-db.dataso
 import wateringSourceFeed from './jungbaum-bewaesserung/bodenfeuchte-feed.datasource.json'
 import wateringTreeMapping from './jungbaum-bewaesserung/kataster-zu-jungbaum.mapping.json'
 import wateringValueMapping from './jungbaum-bewaesserung/messung-zu-feuchtewert.mapping.json'
-import wateringTreeSink from './jungbaum-bewaesserung/jungbaeume-tabelle.datasink.json'
-import wateringValueSink from './jungbaum-bewaesserung/bodenfeuchte-tabelle.datasink.json'
+import wateringStorage from './jungbaum-bewaesserung/geodaten-speicher.datasink.json'
 import wateringTreePipeline from './jungbaum-bewaesserung/kataster-import.pipeline.json'
 import wateringValuePipeline from './jungbaum-bewaesserung/bodenfeuchte-import.pipeline.json'
 import wateringRegisterSimulation from './jungbaum-bewaesserung/jungbaumkataster.simulation.json'
@@ -153,8 +152,7 @@ export const mockPackages: MockPackage[] = [
             'bodenfeuchte-feed.datasource.json': wateringSourceFeed,
             'kataster-zu-jungbaum.mapping.json': wateringTreeMapping,
             'messung-zu-feuchtewert.mapping.json': wateringValueMapping,
-            'jungbaeume-tabelle.datasink.json': wateringTreeSink,
-            'bodenfeuchte-tabelle.datasink.json': wateringValueSink,
+            'geodaten-speicher.datasink.json': wateringStorage,
             'kataster-import.pipeline.json': wateringTreePipeline,
             'bodenfeuchte-import.pipeline.json': wateringValuePipeline,
             'jungbaumkataster.simulation.json': wateringRegisterSimulation,

@@ -29,8 +29,8 @@ import { VALIDATE_BUNDLE_SCRIPT } from '@/lib/export/validate-bundle-script'
  *   - identity: a structure's instance-minted URN becomes a catalogue URN
  *     (derived, stable); a catalogue-authored one (scope `standard`) travels
  *     unchanged. No other member states an identity, see memberUrn
- *   - references: every member gets a key, and the ids and URNs the instance
- *     refers by become the key of the member they mean
+ *   - references: every member gets a key, and so does every table of a sink.
+ *     The ids and URNs the instance refers by become the key of what they mean
  *   - secrets: never leave the instance — stripped and declared as install
  *     parameters instead, so the receiving instance asks for its own
  *   - addresses: the instance's broker and database hosts give way to the
@@ -117,13 +117,8 @@ function neutralAddresses(connectionType: string, configuration: Record<string, 
 
 /** Connector fields the package says elsewhere, or that only the instance knows: not settings. */
 const CONNECTOR_META = new Set(['$schema', 'id', 'title', 'description', 'connectionType', 'element', 'dataStructureVersion'])
-/**
- * The platform's sink output labels its configuration with the sink kind (`type`: FROST or
- * POSTGIS, a JSON subtype tag of the read API, not a setting). The package says the kind as
- * `connectionType`, and a FROST sink carrying `type` is refused at install: "FROST sinks
- * accept only a port and an optional element URN".
- */
-const SINK_OUTPUT_ONLY = new Set(['type'])
+/** The types of sink a package can have. The platform installs no other. */
+const SINK_TYPES = ['postgis', 'frost']
 
 const PARAMETER_LABELS: Record<string, InstallParameter> = {
     urls: { field: 'urls', label: 'Broker-URL(s)', description: 'Der Broker, den diese Instanz erreicht.' },
@@ -152,6 +147,11 @@ export function mappingTitle(mapping: SnapshotMapping, index: number): string {
 /** Whether a mapping has no title of its own and gets the made-up one. */
 export function isUnnamedMapping(mapping: SnapshotMapping): boolean {
     return stringOr(mapping.document.title, '') === ''
+}
+
+/** The nodes of a pipeline graph. */
+function nodesOf(model: Record<string, unknown>): Record<string, unknown>[] {
+    return Array.isArray(model.nodes) ? model.nodes.filter(isRecord) : []
 }
 
 function json(value: unknown): string {
@@ -237,6 +237,28 @@ function stripSecrets(
         clean[key] = value
     }
     return clean
+}
+
+/**
+ * An HTTP source without the structures of its API calls. A call names its structure by the id of
+ * the version on this instance. No other instance knows that id, so the install refuses it.
+ */
+function withoutCallStructures(
+    configuration: Record<string, unknown>,
+    file: string,
+    warnings: string[],
+): Record<string, unknown> {
+    if (!Array.isArray(configuration.apiCalls)) return configuration
+    const apiCalls = configuration.apiCalls.map((call: unknown) => {
+        if (!isRecord(call)) return call
+        const { dataStructureVersionId, ...portable } = call
+        if (dataStructureVersionId) {
+            const name = stringOr(call.name, 'ohne Namen')
+            warnings.push(`${file}: der API-Aufruf ${name} verliert seine Datenstruktur, nach der Installation muss sie neu gewählt werden`)
+        }
+        return portable
+    })
+    return { ...configuration, apiCalls }
 }
 
 function installParameters(
@@ -337,11 +359,13 @@ export function transformSnapshots(snapshots: InstanceSnapshot[], options: Expor
     // A mapping from one version to another would name the same structure on both sides once its
     // references are keys, and nothing in the files would show it. So the references are asked, not
     // only the structures: the reader looks a structure up without its version, and never reads a
-    // second one that only a mapping or a sink names.
+    // second one that only a mapping, a table or a node names.
     const namedStructures = snapshots.flatMap((snapshot) => [
         ...snapshot.structures.map((structure) => structure.modelUrn),
         ...snapshot.mappings.flatMap(({ document }) => [document.source, document.target]),
-        ...[...snapshot.sources, ...snapshot.sinks].map(({ configuration }) => configuration.element),
+        ...snapshot.sources.map(({ configuration }) => configuration.element),
+        ...snapshot.sinks.flatMap(({ tables }) => tables.map(({ element }) => element)),
+        ...snapshot.pipelines.flatMap(({ model }) => nodesOf(model).map(({ element }) => element)),
     ])
     for (const [urn, versions] of severalVersions(namedStructures.filter(isCoreUrn))) {
         const name = structures.find((structure) => logicalUrn(structure.modelUrn) === urn)?.name ?? urn
@@ -393,11 +417,11 @@ export function transformSnapshots(snapshots: InstanceSnapshot[], options: Expor
         sourceKeys.set(source.id, key)
         if (source.configurationUrn) sourceKeys.set(logicalUrn(source.configurationUrn), key)
         const connectionType = source.connectorType.toLowerCase()
-        const configuration = neutralAddresses(connectionType, stripSecrets(
-            Object.fromEntries(Object.entries(source.configuration).filter(([field]) => !CONNECTOR_META.has(field))),
-            file,
-            stripped,
-        ))
+        const settings = Object.fromEntries(Object.entries(source.configuration).filter(([field]) => !CONNECTOR_META.has(field)))
+        const configuration = neutralAddresses(
+            connectionType,
+            withoutCallStructures(stripSecrets(settings, file, stripped), file, warnings),
+        )
         const element = structureKeyOfVersion.get(source.structureVersionId ?? '') ?? resolveStructure(source.configuration.element, file)
         if (!element) warnings.push(`${file}: die Quelle nennt keine Struktur - element fehlt`)
         const document: Record<string, unknown> = { connectionType, ...(element ? { element } : {}), ...configuration }
@@ -430,26 +454,31 @@ export function transformSnapshots(snapshots: InstanceSnapshot[], options: Expor
         add({ kind: 'mapping', key, name, ...(typeof description === 'string' ? { description } : {}), dataSet }, document)
     }
 
-    // ── Sinks ──
+    // ── Sinks: a storage, and in PostGIS its tables ──
     const sinkKeys = new Map<string, string>() // platform id or configuration URN → key
+    const tableRefs = new Map<string, { sinkRef: string; tableRef: string }>() // platform id of a table → its place in the package
     for (const { item: sink, name, key, dataSet } of owned((snapshot) => snapshot.sinks, (sink) => sink.name)) {
         const file = fileOf({ kind: 'datasink', key })
         sinkKeys.set(sink.id, key)
         if (sink.configurationUrn) sinkKeys.set(logicalUrn(sink.configurationUrn), key)
         const connectionType = sink.dataSinkType.toLowerCase()
-        const configuration = stripSecrets(
-            Object.fromEntries(
-                Object.entries(sink.configuration).filter(([field]) => !CONNECTOR_META.has(field) && !SINK_OUTPUT_ONLY.has(field)),
-            ),
-            file,
-            stripped,
+        if (!SINK_TYPES.includes(connectionType)) {
+            refusals.push(
+                `Datensenke „${name}“ lässt sich nicht teilen: Ein Paket kann nur nach PostGIS und FROST schreiben, ` +
+                    `diese Senke ist vom Typ ${sink.dataSinkType}.`,
+            )
+        }
+        const tableKeys = keysOf(sink.tables)
+        const tables = sink.tables.map((table, index) => {
+            tableRefs.set(table.id, { sinkRef: key, tableRef: tableKeys[index] })
+            const element = resolveStructure(table.element, file) ?? structureKeyOfVersion.get(table.structureVersionId ?? '')
+            if (!element) warnings.push(`${file}: die Tabelle ${table.name} nennt keine Struktur - element fehlt`)
+            return { key: tableKeys[index], name: table.name, ...(element ? { element } : {}) }
+        })
+        add(
+            { kind: 'datasink', key, name, ...(sink.description ? { description: sink.description } : {}), dataSet },
+            { connectionType, ...(connectionType === 'postgis' ? { tables } : {}) },
         )
-        const element = resolveStructure(sink.configuration.element, file) ?? structureKeyOfVersion.get(sink.structureVersionId ?? '')
-        if (!element) warnings.push(`${file}: die Senke nennt keine Zielstruktur - element fehlt`)
-        const document: Record<string, unknown> = { connectionType, ...configuration, ...(element ? { element } : {}) }
-        const params = installParameters(connectionType, document, stripped.filter((s) => s.file === file).map((s) => s.field))
-        if (params.length) parameters.push({ file, fields: params.map((p) => p.field) })
-        add({ kind: 'datasink', key, name, dataSet, ...(params.length ? { parameters: params } : {}) }, document)
     }
 
     // ── Pipelines: the graph names its siblings by key ──
@@ -465,14 +494,23 @@ export function transformSnapshots(snapshots: InstanceSnapshot[], options: Expor
         const nodes = Array.isArray(model.nodes) ? model.nodes : []
         model.nodes = nodes.map((node) => {
             if (!isRecord(node)) return node
-            const copy: Record<string, unknown> = { ...node }
+            const { tableId, ...copy } = node
             for (const [field, kind] of NODE_REFERENCES) {
                 const reference = copy[field]
                 if (!isCoreUrn(reference)) continue
+                if (kind === 'datastructure') {
+                    copy[field] = resolveStructure(reference, file)
+                    continue
+                }
                 const { keys, missing } = siblings[kind]
                 const sibling = keys.get(logicalUrn(reference)) ?? keys.get(platformIdOf(reference, kind) ?? '')
                 if (sibling) copy[field] = sibling
                 else warnings.push(`${file}: ${field} ${reference} gehört zu ${missing} des Pakets`)
+            }
+            if (typeof tableId === 'string') {
+                const table = tableRefs.get(tableId)
+                if (table) copy.tableRef = table.tableRef
+                else warnings.push(`${file}: die Tabelle ${tableId} gehört zu keiner Senke des Pakets`)
             }
             const position = typeof copy.id === 'string' ? positions.get(copy.id) : undefined
             if (position && !('x-ui-position' in copy)) copy['x-ui-position'] = position
@@ -503,7 +541,7 @@ export function transformSnapshots(snapshots: InstanceSnapshot[], options: Expor
         if (credentialRemoved) stripped.push({ file: fileOf(member), field: 'databases: sqlalchemy_uri', reason: 'credential-in-url' })
     })
 
-    // ── Geo members: named APIs, styles, and the layers that publish a sink ──
+    // ── Geo members: named APIs, styles, and the layers that publish a table ──
     for (const { item: api, key, dataSet } of owned((snapshot) => snapshot.apis, (api) => api.slug)) {
         add(
             { kind: 'api', key, name: api.name, ...(api.description ? { description: api.description } : {}), dataSet },
@@ -517,10 +555,10 @@ export function transformSnapshots(snapshots: InstanceSnapshot[], options: Expor
     }
     for (const { item: layer, name, key, dataSet } of owned((snapshot) => snapshot.layers, (layer) => layer.layerName)) {
         const file = fileOf({ kind: 'layer', key })
-        const sinkRef = layer.dataSinkId ? sinkKeys.get(layer.dataSinkId) : undefined
-        if (!sinkRef) {
-            // The install refuses a layer without its sink, so it stays home and says why.
-            warnings.push(`Kartenebene ${name}: ihre Senke ist nicht Teil des Pakets, die Ebene wird ausgelassen`)
+        const table = tableRefs.get(layer.tableId ?? '')
+        if (!table) {
+            // The install refuses a layer without its table, so it stays home and says why.
+            warnings.push(`Kartenebene ${name}: ihre Tabelle ist nicht Teil des Pakets, die Ebene wird ausgelassen`)
             continue
         }
         const styleRef = (id: string) => {
@@ -535,7 +573,7 @@ export function transformSnapshots(snapshots: InstanceSnapshot[], options: Expor
             {
                 ...(layer.title ? { title: layer.title } : {}),
                 ...(layer.keywords.length ? { keywords: layer.keywords } : {}),
-                sinkRef,
+                ...table,
                 ...(layer.attribute.length ? { attribute: layer.attribute } : {}),
                 ...(layer.geometryColumnRef ? { geometryColumnRef: layer.geometryColumnRef } : {}),
                 ...(layer.cqlFilter ? { cqlFilter: layer.cqlFilter } : {}),

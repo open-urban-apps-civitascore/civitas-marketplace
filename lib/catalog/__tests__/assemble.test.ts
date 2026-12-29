@@ -70,6 +70,17 @@ describe('assembleCatalogEntry', () => {
         )
     })
 
+    it('refuses a mapping whose rules are no object', () => {
+        const traffic = mockPackages.find((pkg) => pkg.manifest.id === 'urn:openurbanapps:usecase:verkehrszaehlung')!
+        for (const fields of [undefined, []]) {
+            const files = structuredClone(traffic.files)
+            files['zaehlung-zu-messung.mapping.json'].fields = fields
+            expect(() => assembleCatalogEntry(traffic.manifest, readerFor(files))).toThrow(
+                /mapping 'zaehlung-zu-messung': field 'fields' is missing or not an object/,
+            )
+        }
+    })
+
     it('assembles dashboard members when present in the manifest', () => {
         const traffic = mockPackages.find(
             (pkg) => pkg.manifest.id === 'urn:openurbanapps:usecase:verkehrszaehlung',
@@ -87,7 +98,10 @@ describe('references between members', () => {
     const traffic = mockPackages.find(
         (pkg) => pkg.manifest.id === 'urn:openurbanapps:usecase:verkehrszaehlung',
     )!
+    const twoDataSets = mockPackages.find((pkg) => pkg.manifest.id === 'urn:openurbanapps:usecase:luft-und-verkehr')!
     const PIPELINE = 'zaehlung-zu-messung.pipeline.json'
+    const SINK = 'verkehrsmessung-tabelle.datasink.json'
+    const tableOf = (sink: Record<string, unknown>) => (sink.tables as Record<string, unknown>[])[0]
     const nodeOf = (model: Record<string, unknown>, kind: string) =>
         (model.nodes as Record<string, unknown>[]).find((node) => node.kind === kind)!
 
@@ -109,7 +123,8 @@ describe('references between members', () => {
         expect(nodeOf(model, 'mapping').mappingRef).toBe(mapping.urn)
         expect(nodeOf(model, 'sink').sinkRef).toBe(sink.urn)
         expect([source.document.element, mapping.document.source]).toEqual([bundle.dataStructures[0].urn, bundle.dataStructures[0].urn])
-        expect([sink.document.element, mapping.document.target]).toEqual([bundle.dataStructures[1].urn, bundle.dataStructures[1].urn])
+        const [table] = sink.document.tables as Record<string, unknown>[]
+        expect([table.element, mapping.document.target]).toEqual([bundle.dataStructures[1].urn, bundle.dataStructures[1].urn])
         for (const { urn } of [source, mapping, sink, bundle.pipelines[0]]) expect(urn).toMatch(/^urn:core:standard:openurbanapps:/)
     })
 
@@ -120,12 +135,37 @@ describe('references between members', () => {
     })
 
     it('are refused when they lead into another dataset', () => {
-        const twoDataSets = mockPackages.find((pkg) => pkg.manifest.id === 'urn:openurbanapps:usecase:luft-und-verkehr')!
         const files = structuredClone(twoDataSets.files)
         nodeOf(files[PIPELINE], 'sink').sinkRef = 'frost-observations'
         expect(() => assembleCatalogEntry(twoDataSets.manifest, readerFor(files))).toThrow(
             /'frost-observations' names a datasink of another dataset, 'luftqualitaet'/,
         )
+    })
+
+    it('name a table inside the storage they name, and nowhere else', () => {
+        const { bundle } = assembleWith(() => {})
+        const [table] = bundle.dataSinks[0].document.tables as Record<string, unknown>[]
+        expect(nodeOf(bundle.pipelines[0].model, 'sink').tableRef).toBe(table.key)
+
+        expect(() => assembleWith((files) => { nodeOf(files[PIPELINE], 'sink').tableRef = 'andere' })).toThrow(
+            /pipeline 'zaehlung-zu-messung': tableRef 'andere' names no table of datasink 'verkehrsmessung-tabelle'/,
+        )
+        const files = structuredClone(twoDataSets.files)
+        nodeOf(files['luftqualitaets-import.pipeline.json'], 'sink').tableRef = table.key
+        expect(() => assembleCatalogEntry(twoDataSets.manifest, readerFor(files))).toThrow(
+            /tableRef 'verkehrsmessung' names no table of datasink 'frost-observations'/,
+        )
+    })
+
+    it('are resolved in the table of a storage and at the node that writes to FROST', () => {
+        expect(() => assembleWith((files) => { tableOf(files[SINK]).element = 'gibt-es-nicht' })).toThrow(
+            /datasink 'verkehrsmessung-tabelle': element 'gibt-es-nicht' names no datastructure of the package/,
+        )
+        const entry = assembleCatalogEntry(twoDataSets.manifest, readerFor(twoDataSets.files))
+        if (isDataStructureEntry(entry)) throw new Error('expected a use case')
+        const air = entry.bundle.pipelines.find((pipeline) => pipeline.dataSet === 'luftqualitaet')!
+        const station = entry.bundle.dataStructures.find((structure) => structure.key === 'luftstation')!
+        expect(nodeOf(air.model, 'sink')).toMatchObject({ port: 'ThingTree', element: station.urn })
     })
 
     it('leave no second place for a name or an identity: the file must not state them', () => {
@@ -144,6 +184,29 @@ describe('references between members', () => {
         ).toThrow(/datastructure 'verkehrszaehlung' has the same \$id/)
         expect(() => assembleWith((files) => { files['verkehrsmessung.datastructure.json'].$id = 'verkehrsmessung' })).toThrow(
             /is not a CORE URN/,
+        )
+    })
+})
+
+describe('data sinks', () => {
+    const watering = mockPackages.find((pkg) => pkg.manifest.id === 'urn:openurbanapps:usecase:jungbaum-bewaesserung')!
+    const member = (key: string) => ({ kind: 'datasink' as const, key, name: 'Zweiter Speicher', dataSet: 'jungbaumbewaesserung' })
+    const assembleWithSink = (key: string, content: Record<string, unknown>) =>
+        assembleCatalogEntry(
+            { ...watering.manifest, members: [...watering.manifest.members, member(key)] },
+            readerFor({ ...watering.files, [`${key}.datasink.json`]: content }),
+        )
+
+    it('are one of a type in a dataset, however many tables they hold', () => {
+        expect(() => assembleWithSink('messreihen', { connectionType: 'frost' })).not.toThrow()
+        expect(() => assembleWithSink('zweite-datenbank', { connectionType: 'postgis', tables: [] })).toThrow(
+            /datasink 'zweite-datenbank': dataset 'jungbaumbewaesserung' has a postgis datasink already, 'geodaten-speicher'/,
+        )
+    })
+
+    it('are refused with everything that is wrong in their file', () => {
+        expect(() => assembleWithSink('messreihen', { connectionType: 'frost', port: 'Observations' })).toThrow(
+            /datasink 'messreihen': Unrecognized key: "port"/,
         )
     })
 })

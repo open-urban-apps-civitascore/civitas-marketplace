@@ -1,5 +1,5 @@
 {
-  "formatVersion": 4,
+  "formatVersion": 5,
   "id": "urn:openurbanapps:usecase:luft-und-verkehr",
   "type": "usecase",
   "displayName": "Luft und Verkehr",
@@ -94,14 +94,7 @@
       "key": "verkehrsmessung-tabelle",
       "name": "Verkehrsmessung-Tabelle",
       "description": "Schreibt die normalisierten Messungen in eine PostGIS-Tabelle der Instanz.",
-      "dataSet": "verkehrszaehlung",
-      "parameters": [
-        {
-          "field": "tableName",
-          "label": "PostGIS-Tabellenname",
-          "description": "Name der Zieltabelle in der PostGIS-Datenbank der Instanz."
-        }
-      ]
+      "dataSet": "verkehrszaehlung"
     },
     {
       "kind": "pipeline",

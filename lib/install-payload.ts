@@ -266,6 +266,24 @@ export function dataSetIdentity(entry: UseCaseEntry, key: string): string {
 }
 
 /**
+ * A table goes by its key in the package. In the request that key is an id: `id` at the storage,
+ * `tableId` at the node and the layer that name it. The platform gives the table an id of its own
+ * and binds the ones that name it.
+ */
+const withTableId = ({ tableRef, ...content }: Record<string, unknown>): Record<string, unknown> =>
+    tableRef === undefined ? content : { ...content, tableId: tableRef }
+
+function sinkContent({ tables, ...content }: Record<string, unknown>): Record<string, unknown> {
+    if (!Array.isArray(tables)) return content
+    return { ...content, tables: tables.map(({ key, ...table }: Record<string, unknown>) => ({ id: key, ...table })) }
+}
+
+function pipelineContent(model: Record<string, unknown>): Record<string, unknown> {
+    if (!Array.isArray(model.nodes)) return model
+    return { ...model, nodes: model.nodes.map((node: unknown) => (isRecord(node) ? withTableId(node) : node)) }
+}
+
+/**
  * Translates a catalogue entry into the platform's installation request.
  *
  * The assembly (lib/catalog/assemble) has checked the package and resolved it: every member carries
@@ -328,10 +346,10 @@ export function buildInstallationRequest(
         ...bundle.dataSets.map((dataSet) => shared('dataset', dataSet, { openDataAccess: false })),
         ...(bundle.apis ?? []).map((api) => owned('api', api, api.document)),
         ...bundle.mappings.map((mapping) => owned('mapping', mapping, mapping.document)),
-        ...bundle.dataSinks.map((sink) => owned('datasink', sink, sink.document)),
-        ...bundle.pipelines.map((pipeline) => owned('pipeline', pipeline, pipeline.model)),
+        ...bundle.dataSinks.map((sink) => owned('datasink', sink, sinkContent(sink.document))),
+        ...bundle.pipelines.map((pipeline) => owned('pipeline', pipeline, pipelineContent(pipeline.model))),
         ...(bundle.styles ?? []).map((style) => owned('style', style, style.document)),
-        ...(bundle.layers ?? []).map((layer) => owned('layer', layer, layer.document)),
+        ...(bundle.layers ?? []).map((layer) => owned('layer', layer, withTableId(layer.document))),
     ]
     return { ...(datapoolId ? { datapoolId } : {}), package: { ...header, members } }
 }
@@ -360,24 +378,24 @@ export interface InstalledArtifactLine {
     action?: string
 }
 
-const SUMMARY_KINDS: [artifactType: string, label: string][] = [
-    ['DATA_STRUCTURE', 'Struktur(en)'],
-    ['DATA_SOURCE', 'Quelle(n)'],
-    ['MAPPING', 'Mapping(s)'],
-    ['DATA_SINK', 'Senke(n)'],
-    ['PIPELINE', 'Pipeline(s)'],
-]
-
-const GEO_SUMMARY_KINDS: [artifactType: string, label: string][] = [
-    ['NAMED_API', 'API(s)'],
-    ['STYLE', 'Stil(e)'],
-    ['LAYER', 'Kartenebene(n)'],
+const SUMMARY_KINDS: [artifactType: string, label: string, always: boolean][] = [
+    ['DATA_STRUCTURE', 'Struktur(en)', true],
+    ['DATA_SOURCE', 'Quelle(n)', true],
+    ['MAPPING', 'Mapping(s)', true],
+    ['DATA_SINK', 'Senke(n)', true],
+    ['DATA_SINK_TABLE', 'Tabelle(n)', false],
+    ['PIPELINE', 'Pipeline(s)', true],
+    ['NAMED_API', 'API(s)', false],
+    ['STYLE', 'Stil(e)', false],
+    ['LAYER', 'Kartenebene(n)', false],
 ]
 
 /**
- * The install feedback, counted from the artifact lines the platform recorded. Every kind is
+ * The install feedback, counted from the artifact lines the platform recorded. Every core kind is
  * named, including the ones that came out as zero: a summary that reports three kinds reads as
  * full success while staying silent about the two that decide whether a release deploys anything.
+ * Tables and the kinds of a map only where a package has them: many have none, and four zeros
+ * would read as something missing.
  */
 export function summarizeInstallation(receipt: InstallationReceipt, fallbackName: string): string {
     const lines = receipt.artifacts ?? []
@@ -389,16 +407,13 @@ export function summarizeInstallation(receipt: InstallationReceipt, fallbackName
         const urn = structure?.urn ? ` · ${structure.urn}` : ''
         return `Datenstruktur „${structure?.name ?? fallbackName}“ angelegt${urn}`
     }
-    const counts = SUMMARY_KINDS.map(([type, label]) => `${count(type)} ${label}`).join(' · ')
-    // The geo kinds only where a package has them: most packages ship no map, and three zeros
-    // would read as something missing.
-    const geo = GEO_SUMMARY_KINDS.filter(([type]) => count(type) > 0)
-        .map(([type, label]) => ` · ${count(type)} ${label}`)
-        .join('')
+    const counts = SUMMARY_KINDS.filter(([type, , always]) => always || count(type) > 0)
+        .map(([type, label]) => `${count(type)} ${label}`)
+        .join(' · ')
     const dataSets = installedDataSets(lines)
     const names = dataSets.map((dataSet) => `„${dataSet.name ?? fallbackName}“`).join(', ')
     const head = dataSets.length === 1 ? `Dataset ${names}` : `${dataSets.length} Datasets ${names}`
-    return `${head} als Entwurf angelegt · ${counts}${geo}`
+    return `${head} als Entwurf angelegt · ${counts}`
 }
 
 /** What an install made, one entry per kind, for the success view. */
@@ -414,6 +429,7 @@ const COUNTED_KINDS: [artifactType: string, singular: string, plural: string, al
     ['DATA_SOURCE', 'Quelle', 'Quellen', true],
     ['MAPPING', 'Mapping', 'Mappings', true],
     ['DATA_SINK', 'Senke', 'Senken', true],
+    ['DATA_SINK_TABLE', 'Tabelle', 'Tabellen', false],
     ['PIPELINE', 'Pipeline', 'Pipelines', true],
     ['NAMED_API', 'API', 'APIs', false],
     ['STYLE', 'Stil', 'Stile', false],
@@ -422,7 +438,7 @@ const COUNTED_KINDS: [artifactType: string, singular: string, plural: string, al
 
 /**
  * The same counting as summarizeInstallation, as data: the core kinds always
- * (a zero there is news), the geo kinds only where the package has them.
+ * (a zero there is news), tables and the kinds of a map only where there are some.
  */
 export function artifactCounts(receipt: InstallationReceipt): ArtifactCount[] {
     const lines = receipt.artifacts ?? []

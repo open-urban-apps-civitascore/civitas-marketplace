@@ -93,6 +93,7 @@ import { scenarioOf } from '@/lib/simulator/registration'
 import { simulationEditUiHref, simulatorUiUrl } from '@/lib/simulator/ui-links'
 import { getAccessToken, requireSession } from '@/lib/session'
 import { fetchShareRight, proposerName, shareRefusal } from '@/lib/export/share-permission'
+import { tableNames } from '@/lib/ui/table-names'
 
 export type ExportIntent = 'preview' | 'bundle' | 'catalog' | 'status'
 
@@ -969,7 +970,7 @@ export interface InventoryArtifact {
 const PORTAL_DEFAULT_PIPELINE_NAMES: ReadonlySet<string> = new Set(['Untitled Pipeline', 'Pipeline ohne Namen'])
 
 function mapArtifacts(snapshot: InstanceSnapshot): InventoryArtifact[] {
-    const sinkNames = new Map(snapshot.sinks.map((sink) => [sink.id, sink.name]))
+    const tables = new Map(snapshot.sinks.flatMap((sink) => sink.tables.map((table) => [table.id, table.name] as const)))
     const styles = new Map((snapshot.styles ?? []).map((style) => [style.id, style]))
     const used = new Set<string>()
     const rows: InventoryArtifact[] = (snapshot.apis ?? []).map((api): InventoryArtifact => ({
@@ -980,14 +981,14 @@ function mapArtifacts(snapshot: InstanceSnapshot): InventoryArtifact[] {
         standard: api.standard,
     }))
     for (const layer of snapshot.layers ?? []) {
-        const sink = layer.dataSinkId ? sinkNames.get(layer.dataSinkId) : undefined
+        const table = tables.get(layer.tableId ?? '')
         rows.push({
             type: 'layer',
             kind: 'Kartenebene',
             name: layer.title ?? layer.layerName,
             group: 'map',
             depth: 1,
-            detail: sink ? `zeigt Senke ${sink}` : 'ihre Senke gehört nicht zum Datensatz, die Ebene wird nicht geteilt',
+            detail: table ? `zeigt Tabelle ${table}` : 'ihre Tabelle gehört nicht zum Datensatz, die Ebene wird nicht geteilt',
         })
         for (const id of [layer.defaultStyleId, ...layer.alternativeStyleIds]) {
             const style = id ? styles.get(id) : undefined
@@ -1033,7 +1034,7 @@ export async function inspectExportSource(datasetId: string): Promise<{
                 ...snapshot.mappings.map((row, index) => ({
                     type: 'mapping' as const, kind: 'Mapping', name: mappingTitle(row, index), ...(isUnnamedMapping(row) ? { unnamed: true } : {}),
                 })),
-                ...snapshot.sinks.map((row) => ({ type: 'sink' as const, kind: 'Datensenke', name: row.name, ...(row.unnamed ? { unnamed: true } : {}) })),
+                ...snapshot.sinks.map((row) => ({ type: 'sink' as const, kind: 'Datensenke', name: row.name, detail: tableNames(row.tables) })),
                 ...snapshot.pipelines.map((row) => ({
                     type: 'pipeline' as const, kind: 'Pipeline', name: row.name,
                     ...(row.unnamed || PORTAL_DEFAULT_PIPELINE_NAMES.has(row.name) ? { unnamed: true } : {}),

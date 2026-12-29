@@ -33,6 +33,7 @@
       "kind": "sink",
       "label": "Kiez-Bäume-Tabelle",
       "sinkRef": "kiez-baeume-tabelle",
+      "tableRef": "kiez-baeume",
       "x-ui-position": { "x": 520, "y": 120 }
     },
     {

@@ -21,12 +21,15 @@ import { compactName } from '@/lib/export/names'
  *   themselves in their content: a data structure (`title`), a simulation (`label`) and a dashboard.
  *   The description of a data structure stands here all the same: the platform keeps it next to the
  *   model, and at the top of a model it reads as the description of the root class.
+ * - A dataset has at most one storage (data sink) of a type. A PostGIS storage lists its tables, and
+ *   a pipeline node or a layer names one of them by its key: `tableRef`, next to `sinkRef`. A FROST
+ *   storage states nothing else: `port` and `element` belong to the pipeline node that writes to it.
  * - A package states one kind of identity itself: the `$id` of a data structure, because structures
  *   refer to each other by it. Every other identity is derived from the package id, the kind and
  *   the key (`memberUrn` in lib/export/urn). So a key must not change once published.
  */
 
-export const PACKAGE_FORMAT_VERSION = 4
+export const PACKAGE_FORMAT_VERSION = 5
 
 const SLUG = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/
 
@@ -46,7 +49,7 @@ export const MEMBER_KEY_MAX = 64
 const text = z.string().refine((value) => value.trim().length > 0, 'must not be empty')
 
 /**
- * One field of a connector whose value belongs to the receiving instance (broker URL, table name)
+ * One field of a source whose value belongs to the receiving instance (broker URL, database address)
  * and not to the portable content. The member file carries the default, and the install may
  * override exactly the declared fields.
  */
@@ -81,7 +84,7 @@ const packageMemberSchema = z.discriminatedUnion(
         named('datasource').extend(parameters),
         selfNamed('simulation'),
         named('mapping').extend(inDataSet),
-        named('datasink').extend({ ...inDataSet, ...parameters }),
+        named('datasink').extend(inDataSet),
         named('pipeline').extend(inDataSet),
         named('api').extend(inDataSet),
         selfNamed('style').extend({ name: text, ...inDataSet }),
@@ -200,16 +203,65 @@ export const NODE_REFERENCES = [
     ['lookupSourceRef', 'datasource'],
     ['mappingRef', 'mapping'],
     ['sinkRef', 'datasink'],
+    ['element', 'datastructure'],
 ] as const
+
+const sinkTableSchema = z.strictObject({
+    key: keySchema(MEMBER_KEY_MAX),
+    /** The name in the database. */
+    name: z
+        .string()
+        .max(63, 'must have at most 63 characters')
+        .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'must start with a letter or underscore, followed by letters, digits and underscores'),
+    /** The key of the data structure that its rows follow. */
+    element: text,
+})
+
+const sinkShape = { $schema: z.string().optional() }
+
+/** The content of a data sink's file. */
+const dataSinkContentSchema = z
+    .discriminatedUnion(
+        'connectionType',
+        [
+            z.strictObject({
+                ...sinkShape,
+                connectionType: z.literal('postgis'),
+                tables: z.array(sinkTableSchema, { error: 'must be a list' }),
+            }),
+            z.strictObject({ ...sinkShape, connectionType: z.literal('frost') }),
+        ],
+        { error: "must be 'postgis' or 'frost'" },
+    )
+    .check((ctx) => {
+        const sink = ctx.value
+        if (sink.connectionType !== 'postgis') return
+        const report = (index: number, field: 'key' | 'name', message: string) =>
+            ctx.issues.push({ code: 'custom', input: sink, path: ['tables', index, field], message })
+        sink.tables.forEach(({ key, name }, index) => {
+            const before = sink.tables.slice(0, index)
+            if (before.some((table) => table.key === key)) report(index, 'key', `'${key}' is used twice`)
+            if (before.some((table) => table.name.toLowerCase() === name.toLowerCase())) {
+                report(index, 'name', `'${name}' is used twice, the database ignores the case`)
+            }
+        })
+    })
+
+export type DataSinkContent = z.infer<typeof dataSinkContentSchema>
 
 /** `members[3].dataSet` */
 function pathText(path: PropertyKey[]): string {
     return path.map((part, index) => (typeof part === 'number' ? `[${part}]` : `${index ? '.' : ''}${String(part)}`)).join('')
 }
 
+const problemsOf = (error: z.ZodError): string[] =>
+    error.issues.map((issue) => (issue.path.length ? `${pathText(issue.path)}: ${issue.message}` : issue.message))
+
+const isObject = (value: unknown): boolean => typeof value === 'object' && value !== null && !Array.isArray(value)
+
 /** Reads an untyped JSON value as a package document: the manifest, or everything that is wrong with it. */
 export function readPackageManifest(value: unknown): { manifest: PackageManifest } | { problems: string[] } {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) return { problems: ['the manifest is not an object'] }
+    if (!isObject(value)) return { problems: ['the manifest is not an object'] }
     // First and alone: a manifest in another format would fail every other rule as well.
     const { formatVersion } = value as Record<string, unknown>
     if (formatVersion !== PACKAGE_FORMAT_VERSION) {
@@ -217,8 +269,12 @@ export function readPackageManifest(value: unknown): { manifest: PackageManifest
         return { problems: [`the package ${found}, but this marketplace reads packages of format ${PACKAGE_FORMAT_VERSION} only`] }
     }
     const parsed = packageManifestSchema.safeParse(value)
-    if (parsed.success) return { manifest: parsed.data }
-    return {
-        problems: parsed.error.issues.map((issue) => (issue.path.length ? `${pathText(issue.path)}: ${issue.message}` : issue.message)),
-    }
+    return parsed.success ? { manifest: parsed.data } : { problems: problemsOf(parsed.error) }
+}
+
+/** Reads an untyped JSON value as the content of a data sink's file, or everything that is wrong with it. */
+export function readDataSinkContent(value: unknown): { content: DataSinkContent } | { problems: string[] } {
+    if (!isObject(value)) return { problems: ['must be an object'] }
+    const parsed = dataSinkContentSchema.safeParse(value)
+    return parsed.success ? { content: parsed.data } : { problems: problemsOf(parsed.error) }
 }

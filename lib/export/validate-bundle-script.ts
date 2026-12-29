@@ -11,7 +11,7 @@
  * No `${` and no backtick in the script: it is a template literal here.
  */
 export const VALIDATE_BUNDLE_SCRIPT = String.raw`#!/usr/bin/env python3
-"""CORE-IR package validator (catalogue format v4).
+"""CORE-IR package validator (catalogue format v5).
 
 The package document is core-ir/manifest.json: what the package is, which
 datasets it declares and which members it consists of. This validator checks
@@ -25,15 +25,20 @@ that the package hangs together, the way an install will read it:
     them, or they are derived), except for a data structure, which states its
     own $id and title, but not its description
   - references are keys of members of the same package: element, source and
-    target name a datastructure; sourceRef, mappingRef and sinkRef a sibling. A
-    member of one dataset never names a member of another
-  - every source node of a pipeline has its sourceRef; without one the pipeline
-    would have nothing to read
+    target name a datastructure; sourceRef, mappingRef and sinkRef a sibling;
+    tableRef a table of the datasink that sinkRef names next to it. A member of
+    one dataset never names a member of another
+  - a datasink is a storage: PostGIS with its tables, or FROST. A dataset has
+    one of each type at most
+  - every source node of a pipeline has its sourceRef and every sink node its
+    sinkRef; without them the pipeline would have nothing to read or no place to
+    write. A sink node names its table of PostGIS or its port of FROST; a
+    dataset does not release without. After a mapping, a node that writes to
+    FROST names the mapping's target as its element; the release needs it for
+    the match keys
   - the classes of a structure ($defs) may refer to each other, but only to
-    classes the structure has
-  - FROST sinks name their port; a dataset does not release without one. A
-    FROST sink fed by a mapping names that mapping's target as its element; the
-    release needs it for the match keys
+    classes the structure has. A structure refers to no other structure, and an
+    API call of a source to no structure version: an install binds neither
   - demo data (simulation) fits the structure and the address of its source
   - geo members, per dataset: an OWS api needs a postgis sink, an STA api a
     frost sink, and layers an OWS api (the checks a release would fail on)
@@ -45,7 +50,7 @@ import sys
 
 CORE = "core-ir"
 MANIFEST = f"{CORE}/manifest.json"
-FORMAT_VERSION = 4
+FORMAT_VERSION = 5
 SLUG = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?")
 USE_CASE_ID = re.compile(r"urn:[a-z0-9]{2,40}:usecase:[a-z0-9-]+")
 DOMAIN = re.compile(r"[a-z0-9]{1,40}")
@@ -59,7 +64,7 @@ MEMBER_FIELDS = {
     "datasource": (("name",), ("description", "parameters")),
     "simulation": ((), ()),
     "mapping": (("name", "dataSet"), ("description",)),
-    "datasink": (("name", "dataSet"), ("description", "parameters")),
+    "datasink": (("name", "dataSet"), ("description",)),
     "pipeline": (("name", "dataSet"), ("description",)),
     "api": (("name", "dataSet"), ("description",)),
     "style": (("name", "dataSet"), ()),
@@ -82,11 +87,14 @@ NODE_REFERENCES = (
     ("lookupSourceRef", "datasource"),
     ("mappingRef", "mapping"),
     ("sinkRef", "datasink"),
+    ("element", "datastructure"),
 )
 RESERVED_API_SLUGS = ("apis", "usable-datasources", "api", "v1", "admin")
 API_STANDARDS = ("OWS", "STA", "CUSTOM")
 LAYER_NAME = re.compile(r"[A-Za-z_-][A-Za-z0-9_-]*")
 STYLE_NAME = re.compile(r"[A-Za-z0-9_-]+")
+TABLE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+TABLE_NAME_MAX = 63
 GENERATOR_KINDS = {
     "constant": (),
     "now": (),
@@ -96,19 +104,19 @@ GENERATOR_KINDS = {
     "sequence": (),
     "jitter": ("center", "spread"),
 }
-# The structures the platform publishes for its FROST sink ports, by port. A
-# package cannot reference them yet: the portal creates a sink only for an
-# element in its own structure list, where these are missing, and refuses the
-# install with "Referenced DataStructure is not available". A package bundles a
-# copy of the one it needs instead.
+# The structures the platform publishes for its FROST ports, by port. A package
+# cannot name one: an install binds a reference only to a member of the package.
+# A package bundles a copy of the one it needs instead.
 FROST_PORT_STRUCTURES = {
-    "Things": "urn:core:platform:civitas:datastructure:frost:Things:4eg5hgeyxv",
-    "Observations": "urn:core:platform:civitas:datastructure:frost:Observations:4sntm03fzg",
-    "ThingTree": "urn:core:platform:civitas:datastructure:frost:ThingTree:r32e0hmgn1",
+    "Things": "urn:core:platform:civitas:datastructure:frost:09846bf2-00d1-8ef2-bede-0e5936586b89",
+    "Observations": "urn:core:platform:civitas:datastructure:frost:59fe166d-a32b-8cc8-87f1-73a72615f3e8",
+    "Datastream": "urn:core:platform:civitas:datastructure:frost:e5f8dfd5-3482-83f6-acfb-a9b26efbd6a7",
+    "ThingTree": "urn:core:platform:civitas:datastructure:frost:d1f142c1-f55e-808b-a287-8a25201fa2d4",
 }
-# A FROST sink's content: the only two settings the platform accepts, and what
-# says that it is one.
-FROST_SINK_FIELDS = {"$schema", "connectionType", "port", "element"}
+# Where in its storage a node writes: the fields that say it, and which of them
+# a type of storage takes.
+SINK_NODE_FIELDS = ("tableRef", "tableId", "port", "element", "entityTypeId")
+FIELDS_OF_STORAGE = {"postgis": ("tableRef",), "frost": ("port", "element")}
 
 errors = []
 
@@ -322,9 +330,26 @@ def class_refs(node):
             yield from class_refs(value)
 
 
+def urns_in(node):
+    """Every URN inside node. An $id says what a node is and refers to nothing; the styles only place the diagram."""
+    if isinstance(node, str):
+        if node.startswith("urn:"):
+            yield node
+    elif isinstance(node, list):
+        for value in node:
+            yield from urns_in(value)
+    elif isinstance(node, dict):
+        for name, value in node.items():
+            if name != "x-ui-styles" and not (name == "$id" and isinstance(value, str)):
+                yield from urns_in(value)
+
+
 def logical_urn(urn):
-    """A CORE URN without its version: urn:core:scope:owner:type:domain:name:disambiguator[:version]."""
-    return ":".join(urn.split(":")[:8])
+    """A CORE URN without its version: urn:core:scope:owner:type:domain:name:disambiguator[:version].
+    One that a platform minted has no disambiguator."""
+    parts = urn.split(":")
+    versioned = len(parts) == 9 or (len(parts) == 8 and parts[2] == "platform")
+    return ":".join(parts[:-1]) if versioned else urn
 
 
 def is_core_urn(value):
@@ -336,6 +361,13 @@ for (kind, key), content in contents.items():
     for field in FIELDS_OF_THE_MANIFEST.get(kind, ()):
         if field in content:
             fail(f"{CORE}/{key}.{kind}.json states '{field}', which belongs in the manifest or is derived")
+
+identities = set()  # the logical $id of every structure and of each of its classes
+for _, model in of_kind("datastructure"):
+    classes = model.get("$defs")
+    for node in [model, *(classes.values() if isinstance(classes, dict) else ())]:
+        if isinstance(node, dict) and isinstance(node.get("$id"), str):
+            identities.add(logical_urn(node["$id"]))
 
 structure_owners = {}  # logical $id -> the key of the first structure that states it
 for member, model in of_kind("datastructure"):
@@ -354,51 +386,134 @@ for member, model in of_kind("datastructure"):
     for ref in dict.fromkeys(class_refs(model)):
         if ref.split("/")[2] not in classes:
             fail(f"{where}: '{ref}' names no class of the structure")
+    # The copy of a structure gets an identity of its own, and an install refuses a
+    # package in which this reference would go on naming the original.
+    for ref in dict.fromkeys(urns_in(model)):
+        if logical_urn(ref.split("#")[0]) in identities:
+            fail(f"{where}: '{ref}' names a structure of the package, but an install binds no reference inside a structure")
 
 for member, mapping in of_kind("mapping"):
-    if "fields" not in mapping:
-        fail(f"{at(member)}: field 'fields' is missing")
+    if not isinstance(mapping.get("fields"), dict):
+        fail(f"{at(member)}: field 'fields' is missing or not an object")
     for side in ("source", "target"):
         refer(member, side, mapping.get(side), "datastructure")
 
-for member, connector in of_kind("datasource") + of_kind("datasink"):
+for member, source in of_kind("datasource"):
     where = at(member)
-    if not is_text(connector.get("connectionType")):
+    if not is_text(source.get("connectionType")):
         fail(f"{where}: field 'connectionType' is missing")
-    if "element" in connector:
-        refer(member, "element", connector["element"], "datastructure")
-    if member["kind"] == "datasink" and connector.get("connectionType") == "frost":
-        if connector.get("port") not in tuple(FROST_PORT_STRUCTURES):
-            fail(f"{where}: a FROST sink needs a port, one of {', '.join(FROST_PORT_STRUCTURES)}")
-        # The platform refuses any other setting on a FROST sink at install.
-        extra = sorted(set(connector) - FROST_SINK_FIELDS)
-        if extra:
-            fail(f"{where}: a FROST sink takes only a port and an element, not {', '.join(extra)}")
+    if "element" in source:
+        refer(member, "element", source["element"], "datastructure")
+    for index, call in enumerate(as_list(source.get("apiCalls"))):
+        if isinstance(call, dict) and call.get("dataStructureVersionId"):
+            fail(f"{where}: apiCalls[{index}] names a structure version by its id on one instance; take its dataStructureVersionId out")
+
+
+def check_table(member, table, place, keys, names):
+    for field in sorted(set(table) - {"key", "name", "element"}):
+        fail(f"{place}: unknown field '{field}'")
+    key, name = table.get("key"), table.get("name")
+    if not isinstance(key, str) or len(key) > MEMBER_KEY_MAX or not SLUG.fullmatch(key):
+        fail(f"{place}.key: must be lowercase letters and digits with inner hyphens, at most {MEMBER_KEY_MAX} characters")
+    elif key in keys:
+        fail(f"{place}.key: '{key}' is used twice")
+    if not isinstance(name, str) or not TABLE_NAME.fullmatch(name):
+        fail(f"{place}.name: must start with a letter or underscore, followed by letters, digits and underscores")
+    elif len(name) > TABLE_NAME_MAX:
+        fail(f"{place}.name: must have at most {TABLE_NAME_MAX} characters")
+    elif name.lower() in names:
+        fail(f"{place}.name: '{name}' is used twice, the database ignores the case")
+    if is_text(table.get("element")):
+        refer(member, "element", table["element"], "datastructure")
+    else:
+        fail(f"{place}.element: must be text")
+    keys.append(key)
+    names.append(str(name).lower())
+
+
+storage_types = {}  # key of a datasink -> its type of storage
+table_keys = {}  # key of a datasink -> the keys of its tables
+storage_owners = {}  # (dataset, type of storage) -> the key of the first datasink of it
+for member, sink in of_kind("datasink"):
+    where, storage = at(member), sink.get("connectionType")
+    if storage not in tuple(FIELDS_OF_STORAGE):
+        fail(f"{where}: connectionType: must be 'postgis' or 'frost'")
+        continue
+    known = {"$schema", "connectionType", *FIELDS_OF_THE_MANIFEST["datasink"], *(("tables",) if storage == "postgis" else ())}
+    for field in sorted(set(sink) - known):
+        fail(f"{where}: unknown field '{field}'")
+    # The platform keeps one storage of a type per dataset and refuses a package with a second one.
+    owner = storage_owners.setdefault((member["dataSet"], storage), member["key"])
+    if owner != member["key"]:
+        fail(f"{where}: dataset '{member['dataSet']}' has a {storage} datasink already, '{owner}'")
+    storage_types[member["key"]] = storage
+    keys, names = table_keys.setdefault(member["key"], []), []
+    if storage == "postgis" and not isinstance(sink.get("tables"), list):
+        fail(f"{where}: tables: must be a list")
+    for index, table in enumerate(as_list(sink.get("tables")) if storage == "postgis" else []):
+        if isinstance(table, dict):
+            check_table(member, table, f"{where}: tables[{index}]", keys, names)
+        else:
+            fail(f"{where}: tables[{index}]: must be an object")
+
+
+def require_table(member, holder):
+    """A table is named by its key inside the datasink that sinkRef names next to it."""
+    sink_ref = str(holder.get("sinkRef"))
+    # A datasink that is not in the package, or that cannot be read, is reported already.
+    if sink_ref in table_keys and holder["tableRef"] not in table_keys[sink_ref]:
+        fail(f"{at(member)}: tableRef '{holder['tableRef']}' names no table of datasink '{sink_ref}'")
+
+
+def check_sink_node(member, node, target):
+    """Where a node writes. target: what the last mapping before it writes, if there is one."""
+    where = f"{at(member)}: sink node '{node.get('label') or node.get('id')}'"
+    if not node.get("sinkRef"):
+        fail(f"{where} names no data sink, its sinkRef is missing")
+    storage = storage_types.get(str(node.get("sinkRef")))
+    if storage is None:
+        return
+    extra = [field for field in SINK_NODE_FIELDS if node.get(field) and field not in FIELDS_OF_STORAGE[storage]]
+    if extra:
+        fail(f"{where} states {', '.join(extra)}, which a {storage} data sink does not take")
+    # A dataset does not release with a node that leaves open where it writes.
+    if storage == "postgis" and node.get("tableRef"):
+        require_table(member, node)
+    elif storage == "postgis":
+        fail(f"{where} names no table, its tableRef is missing")
+    elif node.get("port") not in tuple(FROST_PORT_STRUCTURES):
+        fail(f"{where} needs a port for FROST, one of {', '.join(FROST_PORT_STRUCTURES)}")
+    # A mapped flow takes its match keys from the element, so it must be what the last mapping writes.
+    if storage == "frost" and target and node.get("element") != target:
+        fail(f"{where} must name the last mapping's target '{target}' as its element, or the release cannot find the match keys")
+
 
 for member, model in of_kind("pipeline"):
     if not isinstance(model.get("nodes"), list):
         fail(f"{at(member)}: field 'nodes' is not a list")
         continue
     nodes = [node for node in model["nodes"] if isinstance(node, dict)]
+    # Pipelines are linear, so the last mapping in the list is the last one the data passes.
+    mapping_refs = [node.get("mappingRef") for node in nodes if node.get("kind") == "mapping"]
+    last = mapping_refs[-1] if mapping_refs else None
+    target = contents.get(("mapping", last), {}).get("target") if isinstance(last, str) else None
     for node in nodes:
         for field, kind in NODE_REFERENCES:
             if node.get(field):
                 refer(member, field, node[field], kind)
         if node.get("kind") == "source" and not node.get("sourceRef"):
             fail(f"{at(member)}: source node '{node.get('label') or node.get('id')}' names no data source, its sourceRef is missing")
-    # A mapped FROST flow takes its match keys from the sink's element, so it
-    # must be the structure the last mapping writes (pipelines are linear).
-    sink_ref = next((node.get("sinkRef") for node in nodes if node.get("kind") == "sink"), None)
-    mapping_refs = [node.get("mappingRef") for node in nodes if node.get("kind") == "mapping"]
-    sink = contents.get(("datasink", sink_ref)) if isinstance(sink_ref, str) else None
-    last = mapping_refs[-1] if mapping_refs else None
-    target = contents.get(("mapping", last), {}).get("target") if isinstance(last, str) else None
-    if sink is not None and sink.get("connectionType") == "frost" and target and sink.get("element") != target:
-        fail(f"{at(member)}: FROST sink '{sink_ref}' must name the last mapping's target "
-             f"'{target}' as its element, or the release cannot find the match keys")
+        if node.get("kind") == "sink":
+            check_sink_node(member, node, target)
 
 
 # --- Geo members, per dataset, the way a release checks them ------------------
+
+
+def check_text(content, field, where, longest=None):
+    """An optional field that has to be text if it is there."""
+    if field in content and not (isinstance(content[field], str) and (longest is None or len(content[field]) <= longest)):
+        fail(f"{where}: {field} must be text" + (f" of at most {longest} characters" if longest else ""))
 
 
 def check_unique_name(member, pattern, taken, rule):
@@ -426,10 +541,8 @@ for member, api in of_kind("api"):
         fail(f"{where}: standard must be one of {', '.join(API_STANDARDS)}")
     else:
         standards.setdefault(member["dataSet"], []).append(standard.upper())
-    if len(member.get("description", "")) > 150:
-        fail(f"{where}: description must be text of at most 150 characters")
-    if "version" in api and (not isinstance(api["version"], str) or len(api["version"]) > 32):
-        fail(f"{where}: version must be text of at most 32 characters")
+    check_text(member, "description", where, 150)
+    check_text(api, "version", where, 32)
 
 for member, style in of_kind("style"):
     check_unique_name(member, STYLE_NAME, names, "may contain only letters, digits, underscores and hyphens")
@@ -441,6 +554,13 @@ for member, layer in of_kind("layer"):
     where = at(member)
     check_unique_name(member, LAYER_NAME, names, "may contain only letters, digits, underscores and hyphens and must not start with a digit")
     refer(member, "sinkRef", layer.get("sinkRef"), "datasink")
+    if "tableRef" in layer:
+        require_table(member, layer)
+    else:
+        fail(f"{where} names no table, its tableRef is missing")
+    for field in ("title", "geometryColumnRef", "crs"):
+        check_text(layer, field, where)
+    check_text(layer, "cqlFilter", where, 500)
     if "defaultStyleRef" in layer:
         refer(member, "defaultStyleRef", layer["defaultStyleRef"], "style")
     for field in ("alternativeStyleRefs", "attribute", "keywords"):
@@ -450,6 +570,9 @@ for member, layer in of_kind("layer"):
         elif field == "alternativeStyleRefs":
             for value in values:
                 refer(member, field, value, "style")
+    for field in ("nativeBoundingBox", "latLonBoundingBox"):
+        if field in layer and not isinstance(layer[field], dict):
+            fail(f"{where}: {field} must be an object")
     if ("nativeBoundingBox" in layer) != ("latLonBoundingBox" in layer):
         fail(f"{where}: nativeBoundingBox and latLonBoundingBox must be set together or both be left out")
 

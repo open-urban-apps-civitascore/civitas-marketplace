@@ -22,7 +22,7 @@ describe('summarisePackage', () => {
             ['Mappings', 2],
             ['Datenstrukturen', 4],
             ['Pipelines', 2],
-            ['Datensenken', 2],
+            ['Datensenke', 1],
         ])
         expect(contents.parts.every((part) => part.names.every((name) => name.length > 0))).toBe(true)
     })

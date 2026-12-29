@@ -4,7 +4,7 @@ import type { PackageMember } from '@/lib/catalog/package-manifest'
  * The map of a generated use case, after the pattern of Kiez-Baumkataster
  * 1.1.0: the target structure gains a point geometry, the mapping builds it
  * from the station's coordinates with `geoPoint`, and the package brings an
- * OWS API, a style and a layer that publish the sink's table. The install
+ * OWS API, a style and a layer that publish the table. The install
  * path binds these like any catalogue package's.
  *
  * The bounding box comes from the coordinates the demo data send, so the map
@@ -20,8 +20,9 @@ export interface MapField {
 
 export interface MapInput {
     title: string
-    /** The key of the data sink whose table the layer shows. */
+    /** The keys of the data sink and of the table in it that the layer shows. */
     sinkKey: string
+    tableKey: string
     fields: MapField[]
     /** Each station's coordinates exactly as the demo data send them. */
     stations: { lat: number; lon: number }[]
@@ -105,6 +106,7 @@ export function buildUseCaseMap(input: MapInput): UseCaseMap | undefined {
             title: `${input.title}: Stationen`,
             keywords: ['stationen', 'messnetz'],
             sinkRef: input.sinkKey,
+            tableRef: input.tableKey,
             attribute: [...input.fields.map((field) => field.key), positionKey],
             geometryColumnRef: positionKey,
             defaultStyleRef: STYLE_NAME,

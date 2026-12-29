@@ -1,25 +1,18 @@
-import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { checkPackage } from '@/lib/export/package-check'
-import { transformSnapshot, type ExportedPackage, type ExportOptions } from '@/lib/export/transform'
+import { transformSnapshot, type ExportOptions } from '@/lib/export/transform'
 import type { InstanceSnapshot } from '@/lib/export/portal-reader'
 import { generatedId, simulationMembers } from '@/lib/export/simulations'
 
 import { portalModel } from './portal-structure'
+import { hasPython, runShippedValidator } from './shipped-validator'
 
 /**
  * The acceptance test that matters: an exported package must satisfy the
  * package repositories' OWN validator (`ci/validate-bundle.py`, which every
- * export ships), not only our TypeScript port of it. Runs the real script
- * against a package written to a temp directory; skipped where python3 is
- * not installed, so CI without Python still passes the rest.
+ * export ships), not only our TypeScript port of it.
  */
-const python = spawnSync('python3', ['--version'])
-const hasPython = python.status === 0
 
 const KIEZBAUM = 'urn:core:standard:openurbanapps:datastructure:environment:kiezbaum:f1i2sjhgvq'
 
@@ -72,9 +65,8 @@ const snapshot: InstanceSnapshot = {
             id: 'sink',
             name: 'Baum-Tabelle',
             dataSinkType: 'POSTGIS',
-            configuration: { tableName: 'baeume', element: `${KIEZBAUM}:1.0.0` },
             configurationUrn: 'urn:core:instance:stadt:datasink:default:baumtabelle:dddddddddd:1.0.0',
-            structureVersionId: 'v2',
+            tables: [{ id: 'table', name: 'baeume', element: `${KIEZBAUM}:1.0.0`, structureVersionId: 'v2' }],
         },
     ],
     pipelines: [
@@ -85,7 +77,7 @@ const snapshot: InstanceSnapshot = {
                 nodes: [
                     { id: 'a', kind: 'source', sourceRef: 'urn:core:instance:stadt:datasource:default:luftmessungsfeed:bbbbbbbbbb:1.0.0' },
                     { id: 'b', kind: 'mapping', mappingRef: 'urn:core:instance:stadt:mapping:default:luftzubaum:cccccccccc:1.0.0' },
-                    { id: 'c', kind: 'sink', sinkRef: 'urn:core:instance:stadt:datasink:default:baumtabelle:dddddddddd:1.0.0' },
+                    { id: 'c', kind: 'sink', sinkRef: 'urn:core:instance:stadt:datasink:default:baumtabelle:dddddddddd:1.0.0', tableId: 'table' },
                 ],
                 edges: [],
             },
@@ -99,9 +91,9 @@ const snapshot: InstanceSnapshot = {
 const BEOBACHTUNG = 'urn:core:instance:stadt:datastructure:default:beobachtung:eeeeeeeeee:1.0.0'
 
 /**
- * The same dataset with a FROST flow as the platform stores it: the sink's
- * configuration names only its port and the mapping target's versioned URN,
- * and the structure behind that URN is part of the snapshot.
+ * The same dataset with a FROST flow as the platform stores it: the node that
+ * writes names its port and the mapping target's versioned URN, and the
+ * structure behind that URN is part of the snapshot.
  */
 const frostSnapshot: InstanceSnapshot = {
     ...snapshot,
@@ -133,8 +125,8 @@ const frostSnapshot: InstanceSnapshot = {
             id: 'frost',
             name: 'Messwerte',
             dataSinkType: 'FROST',
-            configuration: { port: 'Observations', element: BEOBACHTUNG },
             configurationUrn: 'urn:core:instance:stadt:datasink:default:messwerte:ffffffffff:1.0.0',
+            tables: [],
         },
     ],
     pipelines: [
@@ -146,7 +138,7 @@ const frostSnapshot: InstanceSnapshot = {
                 nodes: [
                     { id: 'a', kind: 'source', sourceRef: 'urn:core:instance:stadt:datasource:default:luftmessungsfeed:bbbbbbbbbb:1.0.0' },
                     { id: 'b', kind: 'mapping', mappingRef: 'urn:core:instance:stadt:mapping:default:luftzubeobachtung:gggggggggg:1.0.0' },
-                    { id: 'c', kind: 'sink', sinkRef: 'urn:core:instance:stadt:datasink:default:messwerte:ffffffffff:1.0.0' },
+                    { id: 'c', kind: 'sink', sinkRef: 'urn:core:instance:stadt:datasink:default:messwerte:ffffffffff:1.0.0', port: 'Observations', element: BEOBACHTUNG },
                 ],
                 edges: [],
             },
@@ -169,30 +161,11 @@ const options: ExportOptions = {
     provenance: { datasetId: 'ds', datasetName: 'Luft und Bäume', exportedAt: '2026-09-08' },
 }
 
-/** Writes the package to a temp directory and runs the script it ships; status 0 means it passed. */
-function runShippedValidator(pkg: ExportedPackage): { status: number | null; output: string; errors: string[] } {
-    const dir = mkdtempSync(join(tmpdir(), 'export-roundtrip-'))
-    try {
-        for (const [path, content] of Object.entries(pkg.files)) {
-            mkdirSync(dirname(join(dir, path)), { recursive: true })
-            writeFileSync(join(dir, path), content)
-        }
-        const run = spawnSync('python3', ['ci/validate-bundle.py'], { cwd: dir, encoding: 'utf8' })
-        const errors = run.stdout
-            .split('\n')
-            .filter((line) => line.startsWith('  - '))
-            .map((line) => line.slice(4))
-        return { status: run.status, output: `${run.stdout}${run.stderr}`, errors }
-    } finally {
-        rmSync(dir, { recursive: true, force: true })
-    }
-}
-
 describe.skipIf(!hasPython)('exported package against the real validate-bundle.py', () => {
     it('passes the package repositories\' validator', () => {
         const pkg = transformSnapshot(snapshot, options)
         expect(pkg.refusals).toEqual([])
-        const run = runShippedValidator(pkg)
+        const run = runShippedValidator(pkg.files)
         expect(run.errors).toEqual([])
         expect(run.status).toBe(0)
         expect(run.output).toMatch(/^Package OK/)
@@ -216,20 +189,20 @@ describe.skipIf(!hasPython)('exported package against the real validate-bundle.p
         const pkg = transformSnapshot(withTable, { ...options, simulations })
         expect(pkg.refusals).toEqual([])
         expect(checkPackage(pkg.files)).toEqual([])
-        const run = runShippedValidator(pkg)
+        const run = runShippedValidator(pkg.files)
         expect(run.errors).toEqual([])
         expect(run.status).toBe(0)
     })
 
-    it('passes both checks with a mapped FROST sink', () => {
+    it('passes both checks with a mapped flow into FROST', () => {
         const pkg = transformSnapshot(frostSnapshot, options)
         expect(pkg.refusals).toEqual([])
-        const sink = JSON.parse(pkg.files['core-ir/messwerte.datasink.json'])
+        const { nodes } = JSON.parse(pkg.files['core-ir/luft-sensorik.pipeline.json'])
         const mapping = JSON.parse(pkg.files['core-ir/luft-zu-beobachtung.mapping.json'])
         // The port travels, and the element names the same structure as the mapping's target.
-        expect(sink.port).toBe('Observations')
-        expect([sink.element, mapping.target]).toEqual(['beobachtung', 'beobachtung'])
-        const run = runShippedValidator(pkg)
+        expect(nodes[2].port).toBe('Observations')
+        expect([nodes[2].element, mapping.target]).toEqual(['beobachtung', 'beobachtung'])
+        const run = runShippedValidator(pkg.files)
         expect(run.status).toBe(0)
         expect(run.output).toMatch(/^Package OK/)
         expect(checkPackage(pkg.files)).toEqual([])
@@ -239,7 +212,7 @@ describe.skipIf(!hasPython)('exported package against the real validate-bundle.p
         const pkg = transformSnapshot(snapshot, options)
         const file = 'core-ir/luftmessung.datastructure.json'
         pkg.files[file] = JSON.stringify({ ...JSON.parse(pkg.files[file]), description: 'Feinstaub je Station' })
-        const run = runShippedValidator(pkg)
+        const run = runShippedValidator(pkg.files)
         expect(run.status).toBe(1)
         expect(run.errors).toEqual([`${file} states 'description', which belongs in the manifest or is derived`])
         expect(checkPackage(pkg.files)).toEqual([
@@ -254,25 +227,25 @@ describe.skipIf(!hasPython)('exported package against the real validate-bundle.p
         const nodes = [{ id: 'a', kind: 'source', label: 'Data source' }, ...others]
         const pkg = transformSnapshot({ ...snapshot, pipelines: [{ ...pipeline, model: { ...pipeline.model, nodes } }] }, options)
         const problem = "core-ir/luft-import.pipeline.json: source node 'Data source' names no data source, its sourceRef is missing"
-        const run = runShippedValidator(pkg)
+        const run = runShippedValidator(pkg.files)
         expect(run.status).toBe(1)
         expect(run.errors).toEqual([problem])
         expect(checkPackage(pkg.files)).toEqual([problem])
     })
 
-    it('fails both checks when the FROST sink\'s structure is missing from the snapshot', () => {
-        // The state the export is in when the reader cannot find the structure a
-        // FROST sink names: the references stay instance URNs.
+    it('fails both checks when the structure written to FROST is missing from the snapshot', () => {
+        // The state the export is in when the reader cannot find the structure:
+        // the references stay instance URNs.
         const pkg = transformSnapshot(
             { ...frostSnapshot, structures: snapshot.structures, warnings: [] },
             options,
         )
-        const run = runShippedValidator(pkg)
+        const run = runShippedValidator(pkg.files)
         const logical = BEOBACHTUNG.slice(0, BEOBACHTUNG.lastIndexOf(':'))
         expect(run.status).toBe(1)
         expect(run.errors).toEqual([
             `core-ir/luft-zu-beobachtung.mapping.json: target '${logical}' names no datastructure of the package`,
-            `core-ir/messwerte.datasink.json: element '${logical}' names no datastructure of the package`,
+            `core-ir/luft-sensorik.pipeline.json: element '${logical}' names no datastructure of the package`,
         ])
         // The install's own assembly stops at the first of them, and so does the check that uses it.
         expect(checkPackage(pkg.files)).toEqual([

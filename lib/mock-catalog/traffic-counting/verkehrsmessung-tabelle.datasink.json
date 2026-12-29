@@ -1,5 +1,6 @@
 {
   "connectionType": "postgis",
-  "tableName": "verkehrsmessung",
-  "element": "verkehrsmessung"
+  "tables": [
+    { "key": "verkehrsmessung", "name": "verkehrsmessung", "element": "verkehrsmessung" }
+  ]
 }

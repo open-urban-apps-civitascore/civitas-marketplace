@@ -25,6 +25,7 @@
       "kind": "sink",
       "label": "Verkehrsmessung-Tabelle",
       "sinkRef": "verkehrsmessung-tabelle",
+      "tableRef": "verkehrsmessung",
       "x-ui-position": { "x": 520, "y": 120 }
     },
     {

@@ -102,21 +102,25 @@ leaves the instance:
    with the disambiguator derived exactly as Model Forge does (SHA-256 over
    `<publisher>#<name>`). No other member states an identity: it follows from
    the package id, the kind and the key, so every instance computes the same one.
-2. **References.** Every member gets a key that is unique for its kind, and the
-   ids and URNs the instance refers by become the key of the member they mean.
-   Names are for people and may repeat.
+2. **References.** Every member gets a key that is unique for its kind, and
+   every table one that is unique in its data sink. The ids and URNs the
+   instance refers by become the key of what they mean. Names are for people and
+   may repeat.
 3. **Credentials never travel.** Fields whose name says secret, values the
    platform masked on read, and passwords inside URL-shaped values are
    stripped and declared as install parameters instead.
 
-The package format (`formatVersion: 4`) is defined in one place,
+The package format (`formatVersion: 5`) is defined in one place,
 `lib/catalog/package-manifest.ts`. The install, the export and its check read
 that schema; `ci/validate-bundle.py` mirrors it for the package repositories,
-which have no Node. A package in the format before it is refused, and
-`pnpm package:convert <package dir>` converts it in place. A package of format 4
-whose structures still state a description in their files is refused as well; the
-same command moves the descriptions to the members in the manifest and renews
-the package's validator. Run a second time, it changes nothing.
+which have no Node. A package in an older format is refused, and
+`pnpm package:convert <package dir>` converts it in place and renews the
+package's validator. Run a second time, it changes nothing.
+
+A dataset has at most one data sink of each type, as on the platform. A PostGIS
+sink lists its tables, and every pipeline node and map layer names its table
+(`tableRef`) next to the sink (`sinkRef`). A FROST sink has no settings: the
+node that writes to it names the `port` and the structure (`element`).
 
 Proposing is a **two-step** flow by construction: the bundle goes as a merge
 request into a configured target repository (`EXPORT_TARGET_REPOS` — the

@@ -1,7 +1,3 @@
-import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { assembleCatalogEntry } from '@/lib/catalog/assemble'
@@ -13,15 +9,21 @@ import { logicalUrn } from '@/lib/export/urn'
 import { buildInstallationRequest } from '@/lib/install-payload'
 
 import { portalModel } from './portal-structure'
+import { hasPython, runShippedValidator } from './shipped-validator'
 
 /**
  * Datasets whose members carry the same names, which is the normal case: the portal titles every
- * mapping "source-to-target", and a FROST sink has no name at all, so the reader calls the first
- * one of every dataset "Senke 1". Names may repeat, keys may not, and every pipeline must come out
- * bound to the members of its own dataset.
+ * mapping "source-to-target", and nobody makes up a name of its own for each FROST storage. Names
+ * may repeat, keys may not, and every pipeline must come out bound to the members of its own
+ * dataset.
  */
 const platformUrn = (type: string, name: string, id: string, version = '1.0.0') =>
     `urn:core:platform:civitas:${type}:common:${name}:${id}:${version}`
+
+const sinkUrn = (topic: string) => `urn:core:platform:civitas:datasink:common:sink-${topic}:latest`
+
+/** The node that writes, the last one of the only pipeline. */
+const sinkNodeOf = (snapshot: InstanceSnapshot) => (snapshot.pipelines[0].model.nodes as Record<string, unknown>[])[2]
 
 function snapshotOf(topic: string): InstanceSnapshot {
     const id = topic.padEnd(10, 'x')
@@ -65,9 +67,8 @@ function snapshotOf(topic: string): InstanceSnapshot {
             {
                 id: `sink-${topic}`,
                 name: 'Senke 1',
-                unnamed: true,
                 dataSinkType: 'FROST',
-                configuration: { type: 'FROST', port: 'Observations', element: observation },
+                tables: [],
             },
         ],
         pipelines: [
@@ -79,7 +80,7 @@ function snapshotOf(topic: string): InstanceSnapshot {
                     nodes: [
                         { id: 'a', kind: 'source', sourceRef: `urn:core:platform:civitas:datasource:common:src-${topic}:latest` },
                         { id: 'b', kind: 'mapping', mappingRef: mapping },
-                        { id: 'c', kind: 'sink', sinkRef: `urn:core:platform:civitas:datasink:common:sink-${topic}:1.0.0` },
+                        { id: 'c', kind: 'sink', sinkRef: sinkUrn(topic), port: 'Observations', element: observation },
                     ],
                     edges: [],
                 },
@@ -120,7 +121,7 @@ function flowOf(pkg: ExportedPackage, dataSet: string) {
     return {
         own: { mapping: mapping.key, sink: sink.key, pipeline: pipeline.key },
         named: { source: nodes[0].sourceRef, mapping: nodes[1].mappingRef, sink: nodes[2].sinkRef },
-        structures: { source: mapping.content.source, target: mapping.content.target, element: sink.content.element },
+        structures: { source: mapping.content.source, target: mapping.content.target, element: nodes[2].element },
     }
 }
 
@@ -204,13 +205,14 @@ describe('one dataset with members of the same names', () => {
     it('numbers the ones its own key does not tell apart', () => {
         const luft = snapshotOf('luft')
         const wasser = snapshotOf('wasser')
+        // A dataset has one FROST storage, which all of its pipelines write to.
+        sinkNodeOf(wasser).sinkRef = sinkUrn('luft')
         const pkg = transformSnapshots(
             [{
                 ...luft,
                 structures: [...luft.structures, ...wasser.structures],
                 sources: [...luft.sources, ...wasser.sources],
                 mappings: [...luft.mappings, ...wasser.mappings],
-                sinks: [...luft.sinks, ...wasser.sinks],
                 pipelines: [...luft.pipelines, ...wasser.pipelines],
             }],
             options,
@@ -228,10 +230,10 @@ describe('one structure in two versions', () => {
         'Ein Paket enthält jede Struktur in genau einer Version, Migrationen lassen sich deshalb nicht teilen. ' +
         'Teilen Sie den Datensatz mit der Zielversion.'
 
-    it('is refused when only a mapping and its sink name the second one, which the files cannot show', () => {
+    it('is refused when only a mapping and the node after it name the second one, which the files cannot show', () => {
         const luft = snapshotOf('luft')
         luft.mappings[0].document.target = second
-        luft.sinks[0].configuration.element = second
+        sinkNodeOf(luft).element = second
         const pkg = transformSnapshots([luft], options)
         expect(pkg.refusals).toEqual([refusal])
         // Both sides of the mapping became the same key, so the files look sound.
@@ -253,21 +255,10 @@ describe('one structure in two versions', () => {
     })
 })
 
-const hasPython = spawnSync('python3', ['--version']).status === 0
-
 describe.skipIf(!hasPython)('several datasets against the shipped validate-bundle.py', () => {
     it("passes the package repositories' validator", () => {
         const pkg = transformSnapshots([snapshotOf('luft'), snapshotOf('wasser')], options)
-        const dir = mkdtempSync(join(tmpdir(), 'export-datasets-'))
-        try {
-            for (const [path, content] of Object.entries(pkg.files)) {
-                mkdirSync(dirname(join(dir, path)), { recursive: true })
-                writeFileSync(join(dir, path), content)
-            }
-            const run = spawnSync('python3', ['ci/validate-bundle.py'], { cwd: dir, encoding: 'utf8' })
-            expect(run.status, `${run.stdout}${run.stderr}`).toBe(0)
-        } finally {
-            rmSync(dir, { recursive: true, force: true })
-        }
+        const run = runShippedValidator(pkg.files)
+        expect(run.status, run.output).toBe(0)
     })
 })

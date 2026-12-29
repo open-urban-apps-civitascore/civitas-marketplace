@@ -1,5 +1,5 @@
 {
-  "formatVersion": 4,
+  "formatVersion": 5,
   "id": "urn:openurbanapps:usecase:kiez-baumkataster",
   "type": "usecase",
   "displayName": "Kiez-Baumkataster",
@@ -45,14 +45,7 @@
       "key": "kiez-baeume-tabelle",
       "name": "Kiez-Bäume-Tabelle",
       "description": "Schreibt die Bäume per UPSERT (Schlüssel baumId) in eine PostGIS-Tabelle mit Geometriespalte — die Datenbasis des Karten-Layers.",
-      "dataSet": "kiez-baumkataster",
-      "parameters": [
-        {
-          "field": "tableName",
-          "label": "PostGIS-Tabellenname",
-          "description": "Name der Zieltabelle in der PostGIS-Datenbank der Instanz."
-        }
-      ]
+      "dataSet": "kiez-baumkataster"
     },
     {
       "kind": "pipeline",

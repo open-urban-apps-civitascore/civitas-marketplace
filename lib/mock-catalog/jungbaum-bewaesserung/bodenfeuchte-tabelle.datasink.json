@@ -1,5 +1,0 @@
-{
-  "connectionType": "postgis",
-  "tableName": "bodenfeuchte",
-  "element": "bodenfeuchte-wert"
-}

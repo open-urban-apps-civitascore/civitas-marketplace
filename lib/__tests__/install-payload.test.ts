@@ -147,6 +147,11 @@ function nodesOf(member: PackageMemberRequest): Record<string, unknown>[] {
     return member.content.nodes as Record<string, unknown>[]
 }
 
+/** The tables of a storage; a FROST storage has none. */
+function tablesOf(member: PackageMemberRequest): Record<string, unknown>[] {
+    return (member.content.tables ?? []) as Record<string, unknown>[]
+}
+
 /** Every URN a member uses to point at another artifact. */
 function referencesOf(member: PackageMemberRequest): string[] {
     const fields: unknown[] =
@@ -156,12 +161,15 @@ function referencesOf(member: PackageMemberRequest): string[] {
                   node.lookupSourceRef,
                   node.mappingRef,
                   node.sinkRef,
+                  node.element,
               ])
             : member.kind === 'mapping'
               ? [member.content.source, member.content.target]
-              : member.kind === 'datasource' || member.kind === 'datasink'
+              : member.kind === 'datasource'
                 ? [member.content.element]
-                : []
+                : member.kind === 'datasink'
+                  ? tablesOf(member).map((table) => table.element)
+                  : []
     return fields.filter((value): value is string => typeof value === 'string')
 }
 
@@ -213,11 +221,56 @@ describe('buildInstallationRequest', () => {
         expect(byId['n-mapping'].mappingRef).toBe(membersOf(request, 'mapping')[0].urn)
     })
 
+    it('gives a table the id the platform knows it by: at the storage, the node and the layer', () => {
+        const request = buildInstallationRequest(bundleOf('urn:openurbanapps:usecase:kiez-baumkataster'), POOL)
+        const [sink] = membersOf(request, 'datasink')
+        const [, tree] = membersOf(request, 'datastructure')
+        const [pipeline] = membersOf(request, 'pipeline')
+        const [layer] = membersOf(request, 'layer')
+        // The whole content: the platform refuses a storage with a field it does not know.
+        expect(sink.content).toEqual({
+            connectionType: 'postgis',
+            tables: [{ id: 'kiez-baeume', name: 'kiez_baeume', element: tree.urn }],
+        })
+        for (const user of [nodesOf(pipeline).find((node) => node.kind === 'sink')!, layer.content]) {
+            expect(user).toMatchObject({ sinkRef: sink.urn, tableId: 'kiez-baeume' })
+            expect(user).not.toHaveProperty('tableRef')
+        }
+    })
+
+    it('leaves port and structure at the node that writes to FROST, and its storage without either', () => {
+        const request = buildInstallationRequest(bundleOf('urn:openurbanapps:usecase:luftqualitaet-sta'), POOL)
+        const [sink] = membersOf(request, 'datasink')
+        const [, station] = membersOf(request, 'datastructure')
+        const node = nodesOf(membersOf(request, 'pipeline')[0]).find((candidate) => candidate.kind === 'sink')
+        expect(sink.content).toEqual({ connectionType: 'frost' })
+        expect(node).toMatchObject({ sinkRef: sink.urn, port: 'ThingTree', element: station.urn })
+        expect(node).not.toHaveProperty('tableId')
+    })
+
+    it('lets every node and layer of every shipped package name a table of the storage next to it', () => {
+        for (const entry of shippedUseCases()) {
+            const request = buildInstallationRequest(entry, POOL)
+            const sinks = membersOf(request, 'datasink')
+            const users = [
+                ...membersOf(request, 'pipeline').flatMap(nodesOf).filter((node) => node.kind === 'sink'),
+                ...membersOf(request, 'layer').map((layer) => layer.content),
+            ]
+            for (const { sinkRef, tableId } of users) {
+                const sink = sinks.find((candidate) => candidate.urn === sinkRef)!
+                const where = `${entry.manifest.id}: ${sink.name}`
+                expect(typeof tableId, where).toBe(sink.content.connectionType === 'postgis' ? 'string' : 'undefined')
+                if (tableId !== undefined) expect(tablesOf(sink).map((table) => table.id), where).toContain(tableId)
+            }
+        }
+    })
+
     it('leaves the package it was given untouched', () => {
-        const entry = bundleOf(TRAFFIC)
-        const before = structuredClone(entry)
-        buildInstallationRequest(entry, POOL)
-        expect(entry).toEqual(before)
+        for (const entry of shippedUseCases()) {
+            const before = structuredClone(entry)
+            buildInstallationRequest(entry, POOL)
+            expect(entry).toEqual(before)
+        }
     })
 
     it('carries the rest of the graph as authored', () => {
@@ -348,13 +401,15 @@ describe('summarizeInstallation', () => {
                     line('DATA_SET', 'Verkehrszählung'),
                     line('MAPPING'),
                     line('DATA_SINK'),
+                    line('DATA_SINK_TABLE'),
+                    line('DATA_SINK_TABLE'),
                     line('PIPELINE'),
                 ],
             },
             'Paketname',
         )
         expect(summary).toBe(
-            'Dataset „Verkehrszählung“ als Entwurf angelegt · 2 Struktur(en) · 1 Quelle(n) · 1 Mapping(s) · 1 Senke(n) · 1 Pipeline(s)',
+            'Dataset „Verkehrszählung“ als Entwurf angelegt · 2 Struktur(en) · 1 Quelle(n) · 1 Mapping(s) · 1 Senke(n) · 2 Tabelle(n) · 1 Pipeline(s)',
         )
     })
 
@@ -367,6 +422,8 @@ describe('summarizeInstallation', () => {
         expect(summary).toContain('Dataset „Paketname“')
         expect(summary).toContain('0 Senke(n)')
         expect(summary).toContain('0 Pipeline(s)')
+        // Only PostGIS has tables, so none is nothing to report.
+        expect(summary).not.toContain('Tabelle')
     })
 
     it('reports a structure on its own by name and URN', () => {

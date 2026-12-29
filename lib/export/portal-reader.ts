@@ -49,19 +49,25 @@ export interface SnapshotSource {
     structureVersionId?: string
 }
 
+/** A storage. Where in it a pipeline writes, its nodes say: a table by its id, or a port of FROST. */
 export interface SnapshotSink {
     id: string
     name: string
+    description?: string
     dataSinkType: string
-    configuration: Record<string, unknown>
     configurationUrn?: string
-    /**
-     * The structure the sink's `element` references: from the version summary a
-     * PostGIS output embeds, or found by URN for a FROST output, which names only `element`.
-     */
+    /** The tables of a PostGIS storage; empty for every other type. */
+    tables: SnapshotTable[]
+}
+
+export interface SnapshotTable {
+    id: string
+    /** The name in the database. */
+    name: string
+    /** The versioned URN of the structure that its rows follow. */
+    element?: string
+    /** The version `element` pins: from the summary the output embeds, or found by the URN. */
     structureVersionId?: string
-    /** The platform had no name for it: `name` was made up here ("Senke 2") and travels as such. */
-    unnamed?: boolean
 }
 
 export interface SnapshotPipeline {
@@ -97,7 +103,7 @@ export interface SnapshotStyle {
     sldContent: string
 }
 
-/** A map layer as the platform returns it: its sink and styles by id, which the package names by key. */
+/** A map layer as the platform returns it: its table and styles by id, which the package names by key. */
 export interface SnapshotLayer {
     id: string
     layerName: string
@@ -107,7 +113,7 @@ export interface SnapshotLayer {
     attribute: string[]
     geometryColumnRef?: string
     cqlFilter?: string
-    dataSinkId?: string
+    tableId?: string
     defaultStyleId?: string
     alternativeStyleIds: string[]
     crs?: string
@@ -191,27 +197,6 @@ export async function listExportInstallations(accessToken: string): Promise<Expo
     return listPages<ExportInstallation>(accessToken, '/v1/use-cases')
 }
 
-/**
- * The names active installations gave their copies of one kind, by the portal
- * id of the copy: the titles of the package members. Empty when the
- * installations cannot be read; a made-up name is the fallback then.
- */
-async function installedNames(accessToken: string, artifactType: string): Promise<Map<string, string>> {
-    try {
-        const installations = await listExportInstallations(accessToken)
-        return new Map(
-            installations
-                .filter((installation) => !installation.uninstalledAt)
-                .flatMap((installation) => installation.artifacts ?? [])
-                .flatMap((line) =>
-                    line.artifactType === artifactType && line.shellId && line.name ? [[line.shellId, line.name] as const] : [],
-                ),
-        )
-    } catch {
-        return new Map()
-    }
-}
-
 export async function listDatasets(accessToken: string): Promise<DatasetListing[]> {
     const rows = await listPages<Record<string, unknown>>(accessToken, '/v1/datasets')
     return rows.map((row) => ({
@@ -288,9 +273,9 @@ interface StructureWant {
 const MAX_SEARCH_READS = 300
 
 /**
- * Finds the versions pinning model URNs that no connector summary resolved:
- * the `element` of a FROST sink, whose output carries no version summary, and
- * mapping sides. The platform has no lookup by URN and refuses the list of a
+ * Finds the versions pinning model URNs that no version summary resolved: what
+ * a node writes to FROST, mapping sides, and a source or table whose output
+ * names no version. The platform has no lookup by URN and refuses the list of a
  * structure's versions with 405, so this walks the structure list and reads
  * the versions its rows name one by one, checking each against every wanted
  * URN at once and stopping when all are found. `attempted` spans the whole
@@ -377,7 +362,7 @@ async function searchStructures(
 }
 
 /**
- * A DataStructureVersionSummaryDTO as the source and sink outputs embed it. Usable
+ * A DataStructureVersionSummaryDTO as the outputs of sources and tables embed it. Usable
  * only with its parent id, because a version is read under its structure's path.
  */
 function versionSummary(value: unknown): { versionId: string; dataStructureId: string } | undefined {
@@ -451,7 +436,7 @@ async function readGeoMembers(
                 attribute: stringList(dto.attribute),
                 geometryColumnRef: optionalString(dto.geometryColumnRef),
                 cqlFilter: optionalString(dto.cqlFilter),
-                dataSinkId: optionalString(dto.dataSinkId),
+                tableId: optionalString(dto.tableId),
                 defaultStyleId: optionalString(dto.defaultStyleId),
                 alternativeStyleIds: stringList(dto.alternativeStyleIds),
                 crs: optionalString(dto.crs),
@@ -504,44 +489,43 @@ export async function readUseCase(accessToken: string, datasetId: string): Promi
         })
     }
 
-    // Structure versions to read, collected from the summaries the connector outputs embed.
+    // Structure versions to read, collected from the summaries that sources and tables embed.
     const wantedVersions = new Map<string, string>() // versionId → parent id
-    // Connectors that name their structure only by URN; they get their version once the search has found it.
-    const byElement: { connector: { structureVersionId?: string }; ref: string; where: string }[] = []
+    // Sources and tables that name their structure only by URN; they get their version once the search has found it.
+    const byElement: { holder: { structureVersionId?: string }; ref: string; where: string }[] = []
 
     const sinkPage = await getJson<Page<Record<string, unknown>>>(
         accessToken,
         `/v1/datasets/${datasetId}/datasinks?size=100`,
     )
-    const sinkRows = sinkPage?.content ?? []
-    const nameOf = (dto: Record<string, unknown>): string | undefined => {
-        const configuration = isRecord(dto.configuration) ? dto.configuration : {}
-        return (typeof dto.name === 'string' && dto.name) || (typeof configuration.tableName === 'string' && configuration.tableName) || undefined
-    }
-    // A FROST sink has no name on the platform. An installed one takes the title
-    // its package gave it, from the installation's record.
-    const installedSinkNames = sinkRows.some((dto) => !nameOf(dto))
-        ? await installedNames(accessToken, 'DATA_SINK')
-        : new Map<string, string>()
-    const sinks: SnapshotSink[] = sinkRows.map((dto, index) => {
-        const configuration = isRecord(dto.configuration) ? dto.configuration : {}
-        const summary = versionSummary(configuration.dataStructureVersion)
-        if (summary) wantedVersions.set(summary.versionId, summary.dataStructureId)
-        const given = nameOf(dto) ?? installedSinkNames.get(String(dto.id))
-        const sink: SnapshotSink = {
+    // What is scheduled for deletion is listed until the next release has removed it. It is no
+    // part of the dataset any more, so it does not travel.
+    const active = (rows: unknown): Record<string, unknown>[] =>
+        (Array.isArray(rows) ? rows : []).filter(isRecord).filter((row) => row.status !== 'SCHEDULED_FOR_DELETION')
+    const sinks = active(sinkPage?.content).map((dto, index): SnapshotSink => {
+        const name = optionalString(dto.name) ?? `Senke ${index + 1}`
+        const tables = active(isRecord(dto.configuration) ? dto.configuration.tables : undefined).map((row): SnapshotTable => {
+            const summary = versionSummary(row.dataStructureVersion)
+            if (summary) wantedVersions.set(summary.versionId, summary.dataStructureId)
+            const table: SnapshotTable = {
+                id: String(row.id),
+                name: String(row.name),
+                element: optionalString(row.element),
+                structureVersionId: summary?.versionId,
+            }
+            if (!summary && isCoreUrn(table.element)) {
+                byElement.push({ holder: table, ref: table.element, where: `Datensenke ${name}, Tabelle ${table.name}` })
+            }
+            return table
+        })
+        return {
             id: String(dto.id),
-            name: given || `Senke ${index + 1}`,
-            ...(given ? {} : { unnamed: true }),
-            dataSinkType: typeof dto.dataSinkType === 'string' ? dto.dataSinkType : 'POSTGIS',
-            configuration,
-            configurationUrn: typeof dto.configurationUrn === 'string' ? dto.configurationUrn : undefined,
-            structureVersionId: summary?.versionId,
+            name,
+            description: optionalString(dto.description),
+            dataSinkType: optionalString(dto.dataSinkType) ?? 'POSTGIS',
+            configurationUrn: optionalString(dto.configurationUrn),
+            tables,
         }
-        // The FROST output carries only `element`; the platform resolves the version for PostGIS alone.
-        if (!summary && isCoreUrn(configuration.element)) {
-            byElement.push({ connector: sink, ref: configuration.element, where: `Senke ${sink.name}` })
-        }
-        return sink
     })
 
     const sourceIds = new Set(pipelines.flatMap((pipeline) => pipeline.dataSourceIds))
@@ -555,7 +539,7 @@ export async function readUseCase(accessToken: string, datasetId: string): Promi
         const summary = versionSummary(dto.dataStructureVersion)
         if (summary) wantedVersions.set(summary.versionId, summary.dataStructureId)
         // The platform nests a source's settings in `connector`, its kind inside as
-        // `connectorType` (DataSourceOutputDTO, ConnectorConfiguration). Sinks keep `configuration`.
+        // `connectorType` (DataSourceOutputDTO, ConnectorConfiguration).
         const connector: Record<string, unknown> = isRecord(dto.connector) ? dto.connector : {}
         const { connectorType, ...configuration } = connector
         const source: SnapshotSource = {
@@ -569,7 +553,7 @@ export async function readUseCase(accessToken: string, datasetId: string): Promi
         }
         // The output has no `element` field of its own, but an unlinked source may still name one in its document.
         if (!summary && isCoreUrn(configuration.element)) {
-            byElement.push({ connector: source, ref: configuration.element, where: `Datenquelle ${source.name}` })
+            byElement.push({ holder: source, ref: configuration.element, where: `Datenquelle ${source.name}` })
         }
         sources.push(source)
     }
@@ -606,12 +590,13 @@ export async function readUseCase(accessToken: string, datasetId: string): Promi
     }
     for (const { ref, where } of byElement) wantStructure(ref, where)
 
-    // Mappings: whatever the pipeline graphs reference by URN.
+    // What the pipeline graphs name by URN: the mappings, and the structures written to FROST.
     const mappingUrns = new Set<string>()
     for (const pipeline of pipelines) {
         const nodes = Array.isArray(pipeline.model.nodes) ? pipeline.model.nodes : []
-        for (const node of nodes) {
-            if (isRecord(node) && isCoreUrn(node.mappingRef)) mappingUrns.add(node.mappingRef)
+        for (const node of nodes.filter(isRecord)) {
+            if (isCoreUrn(node.mappingRef)) mappingUrns.add(node.mappingRef)
+            if (isCoreUrn(node.element)) wantStructure(node.element, `Pipeline ${pipeline.name}`)
         }
     }
     // The platform lists a dataset's mappings with their logical URN and serves the content of
@@ -637,7 +622,7 @@ export async function readUseCase(accessToken: string, datasetId: string): Promi
         }
         const document = mappingDocument(output)
         mappings.push({ urn: logicalUrn(urn), document })
-        // A mapping may name a structure no source or sink of this dataset references.
+        // A mapping may name a structure that no source, table or node of this dataset references.
         for (const side of ['source', 'target'] as const) {
             const ref = document[side]
             if (isCoreUrn(ref)) wantStructure(ref, `Mapping ${urn}`)
@@ -646,8 +631,8 @@ export async function readUseCase(accessToken: string, datasetId: string): Promi
 
     const searched = await searchStructures(accessToken, wantedStructures, attempted, warnings)
     for (const structure of searched.values()) structures.set(structure.versionId, structure)
-    for (const { connector, ref } of byElement) {
-        connector.structureVersionId = knownStructure(ref)?.versionId
+    for (const { holder, ref } of byElement) {
+        holder.structureVersionId = knownStructure(ref)?.versionId
     }
 
     const describedStructures = await withDescriptions(accessToken, [...structures.values()], warnings)

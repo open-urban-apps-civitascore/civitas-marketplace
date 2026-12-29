@@ -1,5 +1,3 @@
 {
-  "connectionType": "frost",
-  "element": "luftstation",
-  "port": "ThingTree"
+  "connectionType": "frost"
 }

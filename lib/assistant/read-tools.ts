@@ -6,6 +6,7 @@ import { installedDataSet } from '@/lib/installation-dataset'
 import { partitionInstallations, readAllInstallations } from '@/lib/installation-list'
 import type { InstallationReceipt } from '@/lib/install-payload'
 import { getAccessToken } from '@/lib/session'
+import { tableNames } from '@/lib/ui/table-names'
 
 /**
  * What the assistant may look up before it answers: catalogue content, and
@@ -83,7 +84,10 @@ function describeEntry(entry: CatalogEntry): string {
     if (bundle.dataSinks.length) {
         lines.push(
             'Datensenken:',
-            ...bundle.dataSinks.map(({ name, document }) => `  - „${name}“: ${String(document.connectionType)}${typeof document.tableName === 'string' ? `, Tabelle ${document.tableName}` : ''}`),
+            ...bundle.dataSinks.map(({ name, document }) => {
+                const tables = tableNames(Array.isArray(document.tables) ? document.tables : [])
+                return `  - „${name}“: ${String(document.connectionType)}${tables ? `, ${tables}` : ''}`
+            }),
         )
     }
     if (bundle.pipelines.length) lines.push(`Pipelines: ${bundle.pipelines.map((pipeline) => `„${pipeline.name}“`).join(', ')}`)

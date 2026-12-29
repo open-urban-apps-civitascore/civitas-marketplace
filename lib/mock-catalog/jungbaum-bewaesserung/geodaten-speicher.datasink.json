@@ -1,0 +1,7 @@
+{
+  "connectionType": "postgis",
+  "tables": [
+    { "key": "jungbaeume", "name": "jungbaeume", "element": "jungbaum" },
+    { "key": "bodenfeuchte", "name": "bodenfeuchte", "element": "bodenfeuchte-wert" }
+  ]
+}

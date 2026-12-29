@@ -1,20 +1,23 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { assembleCatalogEntry } from '@/lib/catalog/assemble'
 import { fileOf, NODE_REFERENCES, PACKAGE_FORMAT_VERSION, type MemberKind } from '@/lib/catalog/package-manifest'
+import { slugify } from '@/lib/export/names'
 import { checkPackage } from '@/lib/export/package-check'
 import { logicalUrn, parseCoreUrn } from '@/lib/export/urn'
 import { VALIDATE_BUNDLE_SCRIPT } from '@/lib/export/validate-bundle-script'
 
 /**
- * Converts packages of the format without a `formatVersion` to format 4
- * (lib/catalog/package-manifest): members become one list, names and descriptions move into the
- * manifest, references become keys, and the identities that are derived now are dropped.
+ * Converts packages of an older format to the current one (lib/catalog/package-manifest), step by
+ * step. A second run finds nothing to do.
  *
- * A package that already has format 4 keeps everything but one thing: a description that a
- * structure still states in its file moves to the member in the manifest. A second run finds
- * nothing to do.
+ * - The format without a `formatVersion`: members become one list, names and descriptions move into
+ *   the manifest, references become keys, and the identities that are derived now are dropped.
+ * - Format 4: a description that a structure still states in its file moves to its member. The data
+ *   sinks of one type and dataset become one storage. A PostGIS storage lists its tables, and every
+ *   node and layer names its table; port and structure of a FROST storage move to the node. The
+ *   install parameters of a data sink go, because a table name has no meaning to an operator.
  *
  *   pnpm package:convert <package dir> [<package dir> ...]
  *
@@ -25,6 +28,13 @@ import { VALIDATE_BUNDLE_SCRIPT } from '@/lib/export/validate-bundle-script'
  */
 
 type Json = Record<string, unknown>
+type Member = Json & { kind: string; key: string }
+
+interface Package {
+    manifest: Json
+    /** File name → content, of every member. */
+    contents: Map<string, Json>
+}
 
 /** The old manifest's lists, in the order the new one names the members. */
 const KINDS: [list: string, kind: MemberKind][] = [
@@ -89,7 +99,7 @@ function textOf(before: string, content: Json): string {
 }
 
 /** A structure's member and content, with the description in the manifest instead of the file. */
-function described(member: Json & { kind: string; key: string }, document: Json): { member: Json; content: Json } {
+function described(member: Member, document: Json): { member: Json; content: Json } {
     const { description } = document
     if (typeof description !== 'string') return { member, content: document }
     if (member.description !== undefined && member.description !== description) {
@@ -123,7 +133,8 @@ function oldNames({ kind, document }: OldMember): unknown[] {
     }
 }
 
-function convert(manifest: Json, read: (file: string) => Json): { manifest: Json; contents: Map<string, Json> } {
+/** The format without a `formatVersion` → format 4. */
+function nameByKey(manifest: Json, read: (file: string) => Json): Package {
     const lists = isRecord(manifest.members) ? manifest.members : {}
     const old = KINDS.flatMap(([list, kind]) =>
         ((lists[list] as Json[] | undefined) ?? []).map((entry): OldMember => {
@@ -218,7 +229,7 @@ function convert(manifest: Json, read: (file: string) => Json): { manifest: Json
     const { id, type, dependencies, ...rest } = without(manifest, 'members')
     return {
         manifest: {
-            formatVersion: PACKAGE_FORMAT_VERSION,
+            formatVersion: 4,
             id,
             type,
             ...rest,
@@ -231,9 +242,9 @@ function convert(manifest: Json, read: (file: string) => Json): { manifest: Json
 }
 
 /** A package of format 4, with every structure described in the manifest. */
-function moveDescriptions(manifest: Json, read: (file: string) => Json): { manifest: Json; contents: Map<string, Json> } {
+function moveDescriptions(manifest: Json, read: (file: string) => Json): Package {
     const contents = new Map<string, Json>()
-    const members = (manifest.members as (Json & { kind: string; key: string })[]).map((member) => {
+    const members = (manifest.members as Member[]).map((member) => {
         const document = read(fileOf(member))
         const moved = member.kind === 'datastructure' ? described(member, document) : { member, content: document }
         contents.set(fileOf(member), moved.content)
@@ -242,22 +253,103 @@ function moveDescriptions(manifest: Json, read: (file: string) => Json): { manif
     return { manifest: { ...manifest, members }, contents }
 }
 
+/** What several storages of one type are called once they are one: none of the old names fits it. */
+const MERGED_STORAGE: Record<string, string> = { postgis: 'Geodaten-Speicher', frost: 'Sensordaten-Speicher' }
+
+/** Format 4 → format 5: one storage per type and dataset. */
+function mergeStorages({ manifest, contents }: Package): Package {
+    const members = manifest.members as Member[]
+    const sinks = members.filter((member) => member.kind === 'datasink')
+    const contentOf = (sink: Member) => contents.get(fileOf(sink)) as Json
+    /** What a storage says besides its type, which an older export states twice. */
+    const settingsOf = (sink: Member) => without(contentOf(sink), '$schema', 'connectionType', 'type')
+    const groups: Member[][] = []
+    for (const sink of sinks) {
+        const others = Object.keys(without(settingsOf(sink), 'tableName', 'element', 'port'))
+        if (others.length) throw new Error(`${fileOf(sink)} states ${others.join(', ')}, which format 5 has no place for`)
+        const alike = ([first]: Member[]) =>
+            first.dataSet === sink.dataSet && contentOf(first).connectionType === contentOf(sink).connectionType
+        const group = groups.find(alike)
+        if (group) group.push(sink)
+        else groups.push([sink])
+    }
+
+    const merged = new Map([...contents].filter(([file]) => !sinks.some((sink) => fileOf(sink) === file)))
+    const storages = new Map<string, Member>() // the first old storage of a group → the one that takes the group's place
+    const references = new Map<string, Json>() // an old storage → what a node or a layer says instead of naming it
+    for (const group of groups) {
+        const [first] = group
+        const { connectionType } = contentOf(first)
+        const name = group.length === 1 ? first.name : MERGED_STORAGE[String(connectionType)]
+        const plain = slugify(String(name))
+        const taken = groups.some((other) => other !== group && (other[0].key === plain || storages.get(other[0].key)?.key === plain))
+        const key = group.length === 1 ? first.key : taken ? `${plain}-${String(first.dataSet)}` : plain
+        const description = group.map((sink) => sink.description).filter(Boolean).join(' ')
+        storages.set(first.key, { kind: 'datasink', key, name, ...(description ? { description } : {}), dataSet: first.dataSet })
+
+        const tables = group.map(settingsOf).map(({ tableName, element }) => ({ key: slugify(String(tableName)), name: tableName, element }))
+        merged.set(fileOf({ kind: 'datasink', key }), connectionType === 'postgis' ? { connectionType, tables } : { connectionType })
+        group.forEach((sink, index) => {
+            references.set(sink.key, { sinkRef: key, ...(connectionType === 'postgis' ? { tableRef: tables[index].key } : settingsOf(sink)) })
+        })
+    }
+
+    const refer = (from: unknown): unknown =>
+        isRecord(from)
+            ? Object.fromEntries(
+                  Object.entries(from).flatMap(([field, value]) =>
+                      field === 'sinkRef' ? Object.entries(references.get(String(value)) ?? { sinkRef: value }) : [[field, value]],
+                  ),
+              )
+            : from
+    for (const member of members) {
+        const content = contents.get(fileOf(member)) as Json
+        if (member.kind === 'layer') merged.set(fileOf(member), refer(content) as Json)
+        if (member.kind === 'pipeline') merged.set(fileOf(member), { ...content, nodes: (content.nodes as unknown[]).map(refer) })
+    }
+
+    return {
+        manifest: {
+            ...manifest,
+            formatVersion: PACKAGE_FORMAT_VERSION,
+            members: members.flatMap((member) => (member.kind === 'datasink' ? (storages.get(member.key) ?? []) : member)),
+        },
+        contents: merged,
+    }
+}
+
+function inCurrentFormat(manifest: Json, read: (file: string) => Json): Package {
+    switch (manifest.formatVersion) {
+        case PACKAGE_FORMAT_VERSION:
+            return { manifest, contents: new Map((manifest.members as Member[]).map((member) => [fileOf(member), read(fileOf(member))])) }
+        case 4:
+            return mergeStorages(moveDescriptions(manifest, read))
+        case undefined:
+            return mergeStorages(nameByKey(manifest, read))
+        default:
+            throw new Error(`unknown formatVersion ${String(manifest.formatVersion)}`)
+    }
+}
+
 function convertDirectory(dir: string): string {
     const core = existsSync(join(dir, 'core-ir')) ? join(dir, 'core-ir') : dir
-    const readText = (file: string) => readFileSync(join(core, file), 'utf8')
-    const read = (file: string) => JSON.parse(readText(file)) as Json
+    const before = new Map<string, string>() // every file that was read → its text
+    const read = (file: string) => {
+        before.set(file, readFileSync(join(core, file), 'utf8'))
+        return JSON.parse(before.get(file) as string) as Json
+    }
 
-    const before = read('manifest.json')
-    const current = before.formatVersion === PACKAGE_FORMAT_VERSION
-    if (!current && before.formatVersion !== undefined) throw new Error(`unknown formatVersion ${String(before.formatVersion)}`)
-
-    const { manifest, contents } = current ? moveDescriptions(before, read) : convert(before, read)
+    const { manifest, contents } = inCurrentFormat(read('manifest.json'), read)
     assembleCatalogEntry(manifest, (file) => contents.get(file) as Json)
 
-    const documents: [file: string, content: Json][] = [['manifest.json', manifest], ...contents]
-    const texts = documents.map(([file, content]): [file: string, text: string] => [file, textOf(readText(file), content)])
-    const changed = texts.filter(([file, text]) => text !== readText(file))
+    const texts = [['manifest.json', manifest] as const, ...contents].map(([file, content]): [file: string, text: string] => {
+        const old = before.get(file)
+        return [file, old === undefined ? `${format(content)}\n` : textOf(old, content)]
+    })
+    const changed = texts.filter(([file, text]) => text !== before.get(file))
+    const replaced = [...before.keys()].filter((file) => file !== 'manifest.json' && !contents.has(file))
     for (const [file, text] of changed) writeFileSync(join(core, file), text)
+    for (const file of replaced) rmSync(join(core, file))
     const validator = join(dir, 'ci', 'validate-bundle.py')
     const outdated = existsSync(validator) && readFileSync(validator, 'utf8') !== VALIDATE_BUNDLE_SCRIPT
     if (outdated) writeFileSync(validator, VALIDATE_BUNDLE_SCRIPT)
@@ -265,7 +357,8 @@ function convertDirectory(dir: string): string {
 
     // What a share would refuse on top. The package could be like that before, so it is a hint.
     const hints = checkPackage(Object.fromEntries(texts.map(([file, text]) => [`core-ir/${file}`, text])))
-    return [`converted, ${changed.length + Number(outdated)} files written`, ...hints.map((hint) => `  hint: ${hint}`)].join('\n')
+    const removed = replaced.length ? `, ${replaced.length} removed` : ''
+    return [`converted, ${changed.length + Number(outdated)} files written${removed}`, ...hints.map((hint) => `  hint: ${hint}`)].join('\n')
 }
 
 const directories = process.argv.slice(2)

@@ -22,11 +22,11 @@ const STATIONS = [
 describe('buildUseCaseMap', () => {
     it('builds nothing without coordinates', () => {
         const withoutCoordinates = FIELDS.filter((field) => !field.generator.kind.startsWith('station') || field.key === 'stationId')
-        expect(buildUseCaseMap({ title: 'Regen', sinkKey: 'regen-tabelle', fields: withoutCoordinates, stations: STATIONS })).toBeUndefined()
+        expect(buildUseCaseMap({ title: 'Regen', sinkKey: 'regen-tabelle', tableKey: 'regen', fields: withoutCoordinates, stations: STATIONS })).toBeUndefined()
     })
 
     it('builds the point from the coordinate fields', () => {
-        const map = buildUseCaseMap({ title: 'Regen', sinkKey: 'regen-tabelle', fields: FIELDS, stations: STATIONS })
+        const map = buildUseCaseMap({ title: 'Regen', sinkKey: 'regen-tabelle', tableKey: 'regen', fields: FIELDS, stations: STATIONS })
         expect(map?.positionMapping).toEqual({ op: 'geoPoint', lon: '$.laengengrad', lat: '$.breitengrad' })
         expect(map?.positionProperty.$ref).toBe('https://geojson.org/schema/Point.json')
     })
@@ -45,10 +45,10 @@ describe('buildUseCaseMap', () => {
         expect(box.maxY - box.minY).toBeGreaterThan(0)
     })
 
-    it('names its sink and its style by key, and lists the geometry among the attributes', () => {
-        const map = buildUseCaseMap({ title: 'Regen', sinkKey: 'regen-tabelle', fields: FIELDS, stations: STATIONS })!
+    it('names its table and its style by key, and lists the geometry among the attributes', () => {
+        const map = buildUseCaseMap({ title: 'Regen', sinkKey: 'regen-tabelle', tableKey: 'regen', fields: FIELDS, stations: STATIONS })!
         const layer = map.files['stationen.layer.json']
-        expect(layer.sinkRef).toBe('regen-tabelle')
+        expect(layer).toMatchObject({ sinkRef: 'regen-tabelle', tableRef: 'regen' })
         expect(layer.defaultStyleRef).toBe(map.members.find((member) => member.kind === 'style')?.key)
         expect(layer.attribute).toContain(layer.geometryColumnRef)
     })
@@ -98,5 +98,16 @@ describe('buildUseCasePackage with a map', () => {
         const request = buildInstallationRequest(entry)
         expect(JSON.stringify(request)).toContain('"sinkRef":"urn:')
         expect(JSON.stringify(request)).toContain('"defaultStyleRef":"urn:')
+    })
+
+    it('writes into one table, which its pipeline and its layer name', () => {
+        const entry = assembleStoredPackage({ manifest: pkg.manifest, files: pkg.files }, 'assistant:test')
+        const contentOf = (kind: string) =>
+            buildInstallationRequest(entry).package.members.find((member) => member.kind === kind)?.content as Record<string, unknown>
+        const tables = contentOf('datasink').tables as Record<string, unknown>[]
+        expect(tables).toEqual([{ id: expect.any(String), name: 'regenmessnetz_koeln', element: expect.stringMatching(/^urn:/) }])
+        const nodes = contentOf('pipeline').nodes as Record<string, unknown>[]
+        expect(nodes.find((node) => node.kind === 'sink')?.tableId).toBe(tables[0].id)
+        expect(contentOf('layer').tableId).toBe(tables[0].id)
     })
 })

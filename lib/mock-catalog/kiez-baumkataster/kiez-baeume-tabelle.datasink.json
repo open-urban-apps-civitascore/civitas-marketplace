@@ -1,5 +1,6 @@
 {
   "connectionType": "postgis",
-  "tableName": "kiez_baeume",
-  "element": "kiez-baum"
+  "tables": [
+    { "key": "kiez-baeume", "name": "kiez_baeume", "element": "kiez-baum" }
+  ]
 }

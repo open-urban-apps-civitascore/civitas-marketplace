@@ -43,10 +43,10 @@ describe('isSafeDatasetId', () => {
 
 /**
  * The Jungbaum use case as an instance holds it after install: two sources and
- * two PostGIS sinks whose outputs embed a version summary, two FROST sinks
- * whose outputs carry only `element`, and four mappings. Four of the six
- * structures are known from summaries; the two FROST targets must be found by
- * URN, through routes the platform actually serves.
+ * a PostGIS storage with two tables, whose outputs embed a version summary, a
+ * FROST storage and four mappings. Four of the six structures are known from
+ * summaries; the two that are written to FROST stand at the pipeline nodes
+ * only and must be found by URN, through routes the platform actually serves.
  */
 const BASE = 'http://portal.test:8080'
 const DATASET = 'ds-jungbaum'
@@ -76,37 +76,35 @@ const USE_CASE_KEYS = ['jungbaumzeile', 'jungbaum', 'sensorjungbaum', 'bodenfeuc
 
 const summary = (versionId: string, dataStructureId: string) => ({ id: versionId, dataStructureId, version: '1.0.0' })
 
+const TABLES = [
+    { id: 'table-jungbaeume', name: 'jungbaeume', element: structure('jungbaum'), dataStructureVersion: summary('v-jungbaum', 's-jungbaum'), status: 'PROVISIONED' },
+    { id: 'table-feuchte', name: 'bodenfeuchte', element: structure('bodenfeuchtewert'), dataStructureVersion: summary('v-wert', 's-wert'), status: 'PROVISIONED' },
+]
+// One storage per type, as the platform keeps them. Every output has both lists.
 const SINKS = [
     {
-        id: 'sink-jungbaeume',
-        name: 'Jungbäume-Tabelle',
+        id: 'sink-geodaten',
+        name: 'Geodaten-Speicher',
+        description: 'Jungbäume und ihre Bodenfeuchte',
         dataSinkType: 'POSTGIS',
-        configurationUrn: urnOf('datasink', 'jungbaeumetabelle', '1.0.0'),
-        configuration: { tableName: 'jungbaeume', element: structure('jungbaum'), dataStructureVersion: summary('v-jungbaum', 's-jungbaum') },
+        status: 'PROVISIONED',
+        configurationUrn: urnOf('datasink', 'geodatenspeicher', '1.0.0'),
+        configuration: { tables: TABLES, entityTypes: [] },
     },
     {
-        id: 'sink-feuchte',
-        name: 'Bodenfeuchte-Tabelle',
-        dataSinkType: 'POSTGIS',
-        configurationUrn: urnOf('datasink', 'bodenfeuchtetabelle', '1.0.0'),
-        configuration: { tableName: 'bodenfeuchte', element: structure('bodenfeuchtewert'), dataStructureVersion: summary('v-wert', 's-wert') },
-    },
-    {
-        id: 'sink-frost-baeume',
-        name: 'Sensordaten-Speicher Bäume',
+        id: 'sink-sensordaten',
+        name: 'Sensordaten-Speicher',
         dataSinkType: 'FROST',
-        configurationUrn: urnOf('datasink', 'frostjungbaeume', '1.0.0'),
-        // Pins the second version, so the older one must not win.
-        configuration: { element: structure('sensorjungbaum', '2.0.0'), port: 'ThingTree' },
-    },
-    {
-        id: 'sink-frost-messwerte',
-        name: 'Sensordaten-Speicher Messwerte',
-        dataSinkType: 'FROST',
-        configurationUrn: urnOf('datasink', 'frostbodenfeuchte', '1.0.0'),
-        configuration: { element: structure('bodenfeuchtebeobachtung'), port: 'Observations' },
+        status: 'PROVISIONED',
+        configurationUrn: urnOf('datasink', 'sensordatenspeicher', '1.0.0'),
+        configuration: { tables: [], entityTypes: [] },
     },
 ]
+/** The answer of the platform with other tables in the PostGIS storage. */
+const sinksWithTables = (tables: unknown[]) => ({
+    content: SINKS.map((sink) => (sink.id === 'sink-geodaten' ? { ...sink, configuration: { tables, entityTypes: [] } } : sink)),
+    last: true,
+})
 
 const MAPPINGS = [
     { key: 'katasterzujungbaum', title: 'Kataster → Jungbaum', source: structure('jungbaumzeile'), target: structure('jungbaum') },
@@ -116,10 +114,11 @@ const MAPPINGS = [
 ]
 
 const PIPELINES = [
-    { id: 'p-kataster-import', source: 'src-kataster', sourceKey: 'jungbaumkatasterdb', mapping: 'katasterzujungbaum', sink: 'sink-jungbaeume', sinkKey: 'jungbaeumetabelle' },
-    { id: 'p-kataster-sensorik', source: 'src-kataster', sourceKey: 'jungbaumkatasterdb', mapping: 'katasterzusensorbaum', sink: 'sink-frost-baeume', sinkKey: 'frostjungbaeume' },
-    { id: 'p-feuchte-import', source: 'src-feed', sourceKey: 'bodenfeuchtefeed', mapping: 'messungzufeuchtewert', sink: 'sink-feuchte', sinkKey: 'bodenfeuchtetabelle' },
-    { id: 'p-feuchte-sensorik', source: 'src-feed', sourceKey: 'bodenfeuchtefeed', mapping: 'messungzufrostmesswert', sink: 'sink-frost-messwerte', sinkKey: 'frostbodenfeuchte' },
+    { id: 'p-kataster-import', source: 'src-kataster', sourceKey: 'jungbaumkatasterdb', mapping: 'katasterzujungbaum', sink: 'sink-geodaten', sinkKey: 'geodatenspeicher', target: { tableId: 'table-jungbaeume' } },
+    // Pins the second version, so the older one must not win.
+    { id: 'p-kataster-sensorik', source: 'src-kataster', sourceKey: 'jungbaumkatasterdb', mapping: 'katasterzusensorbaum', sink: 'sink-sensordaten', sinkKey: 'sensordatenspeicher', target: { port: 'ThingTree', element: structure('sensorjungbaum', '2.0.0') } },
+    { id: 'p-feuchte-import', source: 'src-feed', sourceKey: 'bodenfeuchtefeed', mapping: 'messungzufeuchtewert', sink: 'sink-geodaten', sinkKey: 'geodatenspeicher', target: { tableId: 'table-feuchte' } },
+    { id: 'p-feuchte-sensorik', source: 'src-feed', sourceKey: 'bodenfeuchtefeed', mapping: 'messungzufrostmesswert', sink: 'sink-sensordaten', sinkKey: 'sensordatenspeicher', target: { port: 'Observations', element: structure('bodenfeuchtebeobachtung') } },
 ]
 
 type Route = unknown | (() => Response)
@@ -167,7 +166,7 @@ function instanceRoutes(structures: FakeStructure[] = STRUCTURES): Record<string
                 nodes: [
                     { id: 'n-source', kind: 'source', sourceRef: urnOf('datasource', pipeline.sourceKey, '1.0.0') },
                     { id: 'n-mapping', kind: 'mapping', mappingRef: urnOf('mapping', pipeline.mapping, '1.0.0') },
-                    { id: 'n-sink', kind: 'sink', sinkRef: urnOf('datasink', pipeline.sinkKey, '1.0.0') },
+                    { id: 'n-sink', kind: 'sink', sinkRef: urnOf('datasink', pipeline.sinkKey, 'latest'), ...pipeline.target },
                 ],
                 edges: [],
             },
@@ -253,20 +252,66 @@ describe('readUseCase', () => {
         vi.unstubAllGlobals()
     })
 
-    it('reads all six structures and gives each FROST sink the version its element pins', async () => {
+    it('reads all six structures, each in the version that a source, a table or a node pins', async () => {
         fakePortal(instanceRoutes())
         const snapshot = await readUseCase('token', DATASET)
         expect(snapshot.warnings).toEqual([])
         expect(snapshot.structures.map((s) => logicalUrn(s.modelUrn)).sort()).toEqual(
             USE_CASE_KEYS.map((key) => logicalUrn(structure(key))).sort(),
         )
-        expect(Object.fromEntries(snapshot.sinks.map((s) => [s.id, s.structureVersionId]))).toEqual({
-            'sink-jungbaeume': 'v-jungbaum',
-            'sink-feuchte': 'v-wert',
-            'sink-frost-baeume': 'v-sensorbaum-2',
-            'sink-frost-messwerte': 'v-beobachtung',
-        })
+        expect(snapshot.structures.map((s) => s.versionId).sort()).toEqual(
+            ['v-beobachtung', 'v-jungbaum', 'v-messung', 'v-sensorbaum-2', 'v-wert', 'v-zeile'],
+        )
         expect(snapshot.mappings).toHaveLength(4)
+    })
+
+    it('reads a storage with its description and tables, each table with the structure of its rows', async () => {
+        fakePortal(instanceRoutes())
+        const snapshot = await readUseCase('token', DATASET)
+        expect(snapshot.sinks).toEqual([
+            {
+                id: 'sink-geodaten',
+                name: 'Geodaten-Speicher',
+                description: 'Jungbäume und ihre Bodenfeuchte',
+                dataSinkType: 'POSTGIS',
+                configurationUrn: urnOf('datasink', 'geodatenspeicher', '1.0.0'),
+                tables: [
+                    { id: 'table-jungbaeume', name: 'jungbaeume', element: structure('jungbaum'), structureVersionId: 'v-jungbaum' },
+                    { id: 'table-feuchte', name: 'bodenfeuchte', element: structure('bodenfeuchtewert'), structureVersionId: 'v-wert' },
+                ],
+            },
+            {
+                id: 'sink-sensordaten',
+                name: 'Sensordaten-Speicher',
+                description: undefined,
+                dataSinkType: 'FROST',
+                configurationUrn: urnOf('datasink', 'sensordatenspeicher', '1.0.0'),
+                tables: [],
+            },
+        ])
+    })
+
+    it('finds the structure of a table whose output names no version', async () => {
+        const routes = instanceRoutes()
+        const [trees, moisture] = TABLES
+        routes[`/v1/datasets/${DATASET}/datasinks?size=100`] = sinksWithTables([{ ...trees, dataStructureVersion: null }, moisture])
+        fakePortal(routes)
+        const snapshot = await readUseCase('token', DATASET)
+        expect(snapshot.warnings).toEqual([])
+        expect(snapshot.sinks[0].tables[0].structureVersionId).toBe('v-jungbaum')
+    })
+
+    it('leaves out a storage and a table that wait for their deletion', async () => {
+        const routes = instanceRoutes()
+        const [trees, moisture] = TABLES
+        const { content } = sinksWithTables([trees, { ...moisture, status: 'SCHEDULED_FOR_DELETION' }])
+        routes[`/v1/datasets/${DATASET}/datasinks?size=100`] = {
+            content: content.map((sink) => (sink.id === 'sink-sensordaten' ? { ...sink, status: 'SCHEDULED_FOR_DELETION' } : sink)),
+            last: true,
+        }
+        fakePortal(routes)
+        const snapshot = await readUseCase('token', DATASET)
+        expect(snapshot.sinks.map((sink) => [sink.id, sink.tables.map((table) => table.id)])).toEqual([['sink-geodaten', ['table-jungbaeume']]])
     })
 
     it('describes a structure by its own description, and by the note on its version without one', async () => {
@@ -321,14 +366,14 @@ describe('readUseCase', () => {
         expect(reads.some((url) => url.includes('/s-fremd-alt/'))).toBe(false)
     })
 
-    it('hands transform a snapshot whose FROST sinks resolve inside the package', async () => {
+    it('hands transform a snapshot whose nodes find what they write to FROST inside the package', async () => {
         fakePortal(instanceRoutes())
         const pkg = transformSnapshot(await readUseCase('token', DATASET), options)
         expect(pkg.refusals).toEqual([])
         expect(pkg.warnings.filter((w) => w.includes('nicht Teil des Pakets'))).toEqual([])
         const beobachtung = pkg.identities.find((i) => i.from === logicalUrn(structure('bodenfeuchtebeobachtung')))
-        const sink = JSON.parse(pkg.files['core-ir/sensordaten-speicher-messwerte.datasink.json']) as Record<string, unknown>
-        const element = JSON.parse(pkg.files[`core-ir/${String(sink.element)}.datastructure.json`]) as Record<string, unknown>
+        const { nodes } = JSON.parse(pkg.files['core-ir/p-feuchte-sensorik.pipeline.json']) as { nodes: Record<string, unknown>[] }
+        const element = JSON.parse(pkg.files[`core-ir/${String(nodes[2].element)}.datastructure.json`]) as Record<string, unknown>
         expect(element.$id).toBe(beobachtung?.to)
     })
 
@@ -338,76 +383,40 @@ describe('readUseCase', () => {
         fakePortal(routes)
         const snapshot = await readUseCase('token', DATASET)
         expect(snapshot.structures).toHaveLength(5)
-        expect(snapshot.sinks.find((s) => s.id === 'sink-frost-messwerte')?.structureVersionId).toBeUndefined()
         const missing = `Struktur ${structure('bodenfeuchtebeobachtung')} wurde nicht gefunden - eine Strukturversion war nicht lesbar: v-beobachtung (Request method 'GET' is not supported.)`
-        expect(snapshot.warnings).toContain(`Senke Sensordaten-Speicher Messwerte: ${missing}`)
+        expect(snapshot.warnings).toContain(`Pipeline p-feuchte-sensorik: ${missing}`)
         expect(snapshot.warnings).toContain(`Mapping ${urnOf('mapping', 'messungzufrostmesswert', '1.0.0')}: ${missing}`)
     })
 
     it('warns about an element URN no structure of the instance pins', async () => {
         const routes = instanceRoutes()
         const unknown = structure('gibtesnicht')
-        routes[`/v1/datasets/${DATASET}/datasinks?size=100`] = {
-            content: SINKS.map((sink) =>
-                sink.id === 'sink-frost-baeume' ? { ...sink, configuration: { element: unknown, port: 'ThingTree' } } : sink,
-            ),
-            last: true,
-        }
+        const [trees, moisture] = TABLES
+        routes[`/v1/datasets/${DATASET}/datasinks?size=100`] = sinksWithTables([trees, { ...moisture, element: unknown, dataStructureVersion: null }])
+        const path = `/v1/datasets/${DATASET}/pipelines/p-kataster-sensorik`
+        const { model, ...pipeline } = routes[path] as { model: { nodes: Record<string, unknown>[] } }
+        const nodes = model.nodes.map((node) => (node.kind === 'sink' ? { ...node, element: unknown } : node))
+        routes[path] = { ...pipeline, model: { ...model, nodes } }
         const calls = fakePortal(routes)
         const snapshot = await readUseCase('token', DATASET)
-        expect(snapshot.warnings).toEqual([`Senke Sensordaten-Speicher Bäume: Struktur ${unknown} ist auf dieser Instanz nicht auffindbar`])
-        expect(snapshot.sinks.find((s) => s.id === 'sink-frost-baeume')?.structureVersionId).toBeUndefined()
-        // The mapping still names the sensor tree, so it is found all the same.
+        expect(snapshot.warnings).toEqual([
+            `Datensenke Geodaten-Speicher, Tabelle bodenfeuchte: Struktur ${unknown} ist auf dieser Instanz nicht auffindbar`,
+            `Pipeline p-kataster-sensorik: Struktur ${unknown} ist auf dieser Instanz nicht auffindbar`,
+        ])
+        expect(snapshot.sinks[0].tables[1].structureVersionId).toBeUndefined()
+        // The mappings still name both structures, so they are found all the same.
         expect(snapshot.structures).toHaveLength(6)
         expect(versionReads(calls).some((url) => url.includes('/s-fremd-alt/'))).toBe(true)
     })
 
-    it('flags the names it had to make up, and only those', async () => {
+    it('flags the name of a pipeline it had to make up, and only that one', async () => {
         const routes = instanceRoutes()
         const nameless = { ...(routes[`/v1/datasets/${DATASET}/pipelines/p-feuchte-import`] as Record<string, unknown>) }
         delete nameless.name
         routes[`/v1/datasets/${DATASET}/pipelines/p-feuchte-import`] = nameless
-        routes[`/v1/datasets/${DATASET}/datasinks?size=100`] = {
-            content: SINKS.map((sink) =>
-                // Without a name, a table name still names a sink; without both, nothing does.
-                sink.id === 'sink-jungbaeume' ? { ...sink, name: '' }
-                    : sink.id === 'sink-feuchte' ? { ...sink, name: '', configuration: { ...sink.configuration, tableName: undefined } }
-                    : sink,
-            ),
-            last: true,
-        }
         fakePortal(routes)
         const snapshot = await readUseCase('token', DATASET)
         expect(snapshot.pipelines.filter((p) => p.unnamed).map((p) => p.id)).toEqual(['p-feuchte-import'])
-        expect(snapshot.sinks.find((s) => s.id === 'sink-jungbaeume')).toMatchObject({ name: 'jungbaeume' })
-        expect(snapshot.sinks.find((s) => s.id === 'sink-jungbaeume')?.unnamed).toBeUndefined()
-        expect(snapshot.sinks.find((s) => s.id === 'sink-feuchte')).toMatchObject({ name: 'Senke 2', unnamed: true })
-        expect(snapshot.sinks.filter((s) => s.unnamed)).toHaveLength(1)
-    })
-
-    it('names a nameless sink by the title its installation gave it', async () => {
-        const routes = instanceRoutes()
-        routes[`/v1/datasets/${DATASET}/datasinks?size=100`] = {
-            content: SINKS.map((sink) => (sink.id === 'sink-frost-messwerte' ? { ...sink, name: undefined } : sink)),
-            last: true,
-        }
-        routes['/v1/use-cases?size=200&page=0'] = {
-            content: [
-                { uninstalledAt: '2026-11-01T10:00:00', artifacts: [{ artifactType: 'DATA_SINK', shellId: 'sink-frost-messwerte', name: 'Alt' }] },
-                {
-                    artifacts: [
-                        { artifactType: 'DATA_SET', shellId: DATASET, name: 'Jungbaum-Bewässerung' },
-                        { artifactType: 'DATA_SINK', shellId: 'sink-frost-messwerte', name: 'Sensordaten-Speicher' },
-                    ],
-                },
-            ],
-            last: true,
-        }
-        fakePortal(routes)
-        const snapshot = await readUseCase('token', DATASET)
-        const sink = snapshot.sinks.find((s) => s.id === 'sink-frost-messwerte')
-        expect(sink).toMatchObject({ name: 'Sensordaten-Speicher' })
-        expect(sink?.unnamed).toBeUndefined()
     })
 
     it('reports a structure list it cannot read instead of failing the inventory', async () => {
@@ -417,7 +426,7 @@ describe('readUseCase', () => {
         const snapshot = await readUseCase('token', DATASET)
         expect(snapshot.structures).toHaveLength(4)
         expect(snapshot.warnings).toContain(
-            `Senke Sensordaten-Speicher Bäume: Struktur ${structure('sensorjungbaum', '2.0.0')} konnte nicht gesucht werden: Interner Fehler`,
+            `Pipeline p-kataster-sensorik: Struktur ${structure('sensorjungbaum', '2.0.0')} konnte nicht gesucht werden: Interner Fehler`,
         )
     })
 
@@ -429,7 +438,7 @@ describe('readUseCase', () => {
         // The four summary reads, then exactly the bound.
         expect(versionReads(calls)).toHaveLength(4 + 300)
         expect(snapshot.warnings).toContain(
-            `Senke Sensordaten-Speicher Bäume: Struktur ${structure('sensorjungbaum', '2.0.0')} wurde in den ersten 300 Strukturversionen nicht gefunden - Suche abgebrochen`,
+            `Pipeline p-kataster-sensorik: Struktur ${structure('sensorjungbaum', '2.0.0')} wurde in den ersten 300 Strukturversionen nicht gefunden - Suche abgebrochen`,
         )
     })
 

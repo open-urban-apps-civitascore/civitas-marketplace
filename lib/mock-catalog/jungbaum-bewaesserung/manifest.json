@@ -1,5 +1,5 @@
 {
-  "formatVersion": 4,
+  "formatVersion": 5,
   "id": "urn:openurbanapps:usecase:jungbaum-bewaesserung",
   "type": "usecase",
   "displayName": "Jungbaumbewässerung",
@@ -89,23 +89,10 @@
     },
     {
       "kind": "datasink",
-      "key": "jungbaeume-tabelle",
-      "name": "Jungbäume-Tabelle",
-      "description": "Schreibt die Bäume per UPSERT (Schlüssel baumId) in eine PostGIS-Tabelle mit Geometriespalte — die Datenbasis des Karten-Layers.",
-      "dataSet": "jungbaumbewaesserung",
-      "parameters": [
-        { "field": "tableName", "label": "Tabellenname der Kartenebene" }
-      ]
-    },
-    {
-      "kind": "datasink",
-      "key": "bodenfeuchte-tabelle",
-      "name": "Bodenfeuchte-Tabelle",
-      "description": "Hängt jede Messung an eine PostGIS-Tabelle an — die Datenbasis des Dashboards. Ohne Primärschlüssel: eine Messreihe wächst, sie wird nicht überschrieben.",
-      "dataSet": "jungbaumbewaesserung",
-      "parameters": [
-        { "field": "tableName", "label": "Tabellenname der Messreihe" }
-      ]
+      "key": "geodaten-speicher",
+      "name": "Geodaten-Speicher",
+      "description": "Schreibt die Bäume per UPSERT (Schlüssel baumId) in eine PostGIS-Tabelle mit Geometriespalte — die Datenbasis des Karten-Layers. Hängt jede Messung an eine PostGIS-Tabelle an — die Datenbasis des Dashboards. Ohne Primärschlüssel: eine Messreihe wächst, sie wird nicht überschrieben.",
+      "dataSet": "jungbaumbewaesserung"
     },
     {
       "kind": "pipeline",

@@ -25,6 +25,8 @@
       "kind": "sink",
       "label": "Sensordaten-Speicher",
       "sinkRef": "frost-observations",
+      "port": "ThingTree",
+      "element": "luftstation",
       "x-ui-position": { "x": 520, "y": 120 }
     },
     {

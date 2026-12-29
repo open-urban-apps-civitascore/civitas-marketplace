@@ -2,6 +2,7 @@
   "title": "Kiez-Bäume",
   "keywords": ["baum", "stadtgruen"],
   "sinkRef": "kiez-baeume-tabelle",
+  "tableRef": "kiez-baeume",
   "attribute": [
     "baumId",
     "gattung",

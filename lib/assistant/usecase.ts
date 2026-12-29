@@ -253,7 +253,7 @@ export function buildUseCasePackage(proposal: UseCaseProposal, now = Date.now())
     const rawTitle = `${title} (Rohformat)`
     const sourceTitle = `${title}-Feed`
     const mappingName = `${title}: Rohformat → Zielformat`
-    const sinkTitle = `${title}-Tabelle`
+    const sinkTitle = `${title}-Speicher`
     const pipelineName = `${title}-Import`
     const tableName = tableNameOf(title)
     const topicBase = `assistent/${slugify(title)}`
@@ -290,7 +290,8 @@ export function buildUseCasePackage(proposal: UseCaseProposal, now = Date.now())
     const dashboard = buildStarterDashboard({ seed: packageId, title, tableName, fields, now })
     const map = buildUseCaseMap({
         title,
-        sinkKey: 'tabelle',
+        sinkKey: 'speicher',
+        tableKey: 'tabelle',
         fields,
         stations: proposal.stations.map((station, index) => stationCoordinates(station, index)),
     })
@@ -322,17 +323,16 @@ export function buildUseCasePackage(proposal: UseCaseProposal, now = Date.now())
                 ...(map ? { [`$.${map.positionKey}`]: map.positionMapping } : {}),
             },
         },
-        'tabelle.datasink.json': {
+        'speicher.datasink.json': {
             connectionType: 'postgis',
-            tableName,
-            element: 'zielformat',
+            tables: [{ key: 'tabelle', name: tableName, element: 'zielformat' }],
         },
         'import.pipeline.json': {
             nodes: [
                 { id: 'n-start', kind: 'start', label: 'Start', 'x-ui-position': { x: -260, y: 120 } },
                 { id: 'n-source', kind: 'source', label: sourceTitle, sourceRef: 'feed', 'x-ui-position': { x: 0, y: 120 } },
                 { id: 'n-mapping', kind: 'mapping', label: mappingName, mappingRef: 'mapping', 'x-ui-position': { x: 260, y: 120 } },
-                { id: 'n-sink', kind: 'sink', label: sinkTitle, sinkRef: 'tabelle', 'x-ui-position': { x: 520, y: 120 } },
+                { id: 'n-sink', kind: 'sink', label: sinkTitle, sinkRef: 'speicher', tableRef: 'tabelle', 'x-ui-position': { x: 520, y: 120 } },
                 { id: 'n-end', kind: 'end', label: 'Ende', 'x-ui-position': { x: 780, y: 120 } },
             ],
             edges: [
@@ -394,13 +394,10 @@ export function buildUseCasePackage(proposal: UseCaseProposal, now = Date.now())
             },
             {
                 kind: 'datasink',
-                key: 'tabelle',
+                key: 'speicher',
                 name: sinkTitle,
-                description: `Schreibt die Nachrichten in die PostGIS-Tabelle ${tableName}.`,
+                description: `Hält die Nachrichten in der PostGIS-Tabelle ${tableName}.`,
                 dataSet: PROPOSAL_DATASET_KEY,
-                parameters: [
-                    { field: 'tableName', label: 'PostGIS-Tabellenname', description: 'Name der Zieltabelle in der PostGIS-Datenbank der Instanz.' },
-                ],
             },
             {
                 kind: 'pipeline',

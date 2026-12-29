@@ -1,13 +1,9 @@
-import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { assembleCatalogEntry } from '@/lib/catalog/assemble'
 import { isDataStructureEntry, type UseCaseEntry } from '@/lib/catalog/types'
 import { checkPackage } from '@/lib/export/package-check'
-import { VALIDATE_BUNDLE_SCRIPT } from '@/lib/export/validate-bundle-script'
+import { hasPython, runShippedValidator } from '@/lib/export/__tests__/shipped-validator'
 import { buildInstallationRequest, summarizeInstallation } from '@/lib/install-payload'
 
 /**
@@ -34,7 +30,7 @@ const MEMBERS: Member[] = [
 function packageFiles(overrides: Files = {}, members: Member[] = MEMBERS): Files {
     return {
         'manifest.json': {
-            formatVersion: 4,
+            formatVersion: 5,
             id: 'urn:openurbanapps:usecase:kiez-baeume',
             type: 'usecase',
             displayName: 'Kiez-Bäume',
@@ -54,18 +50,28 @@ function packageFiles(overrides: Files = {}, members: Member[] = MEMBERS): Files
             type: 'object',
             properties: { baumId: { type: 'string' }, art: { type: 'string' } },
         },
-        'kiez-baeume-tabelle.datasink.json': { connectionType: 'postgis', tableName: 'kiez_baeume', element: 'kiez-baum' },
+        'kiez-baeume-tabelle.datasink.json': {
+            connectionType: 'postgis',
+            tables: [{ key: 'baeume', name: 'kiez_baeume', element: 'kiez-baum' }],
+        },
         'karte.api.json': { slug: 'karte', standard: 'OWS', version: '1.1.0' },
         'baeume-gruen.style.json': { sldContent: SLD },
         'baeume.layer.json': {
             title: 'Straßenbäume',
             sinkRef: 'kiez-baeume-tabelle',
+            tableRef: 'baeume',
             defaultStyleRef: 'baeume-gruen',
             alternativeStyleRefs: ['baeume-gruen'],
             attribute: ['baumId', 'art'],
         },
         ...overrides,
     }
+}
+
+/** The package with other fields in its layer; `undefined` takes a field out. */
+function withLayer(changes: Record<string, unknown>): Files {
+    const layer = { ...packageFiles()['baeume.layer.json'], ...changes }
+    return packageFiles({ 'baeume.layer.json': JSON.parse(JSON.stringify(layer)) })
 }
 
 /** The package without its api: no member, and no file either. */
@@ -94,13 +100,29 @@ describe('catalogue assembly of geo members', () => {
     })
 
     it('refuses a layer whose sink is not in the package', () => {
-        const files = packageFiles({ 'baeume.layer.json': { sinkRef: 'andere-tabelle', defaultStyleRef: 'baeume-gruen' } })
-        expect(() => assemble(files)).toThrow(/sinkRef 'andere-tabelle' names no datasink/)
+        expect(() => assemble(withLayer({ sinkRef: 'andere-tabelle' }))).toThrow(/sinkRef 'andere-tabelle' names no datasink/)
+    })
+
+    it('refuses a layer that names no table, or one its sink does not have', () => {
+        expect(() => assemble(withLayer({ tableRef: undefined }))).toThrow(/layer 'baeume' names no table, its tableRef is missing/)
+        expect(() => assemble(withLayer({ tableRef: 'straeucher' }))).toThrow(
+            /layer 'baeume': tableRef 'straeucher' names no table of datasink 'kiez-baeume-tabelle'/,
+        )
+    })
+
+    it('refuses a value of the wrong type, which the platform would refuse as well', () => {
+        for (const field of ['title', 'geometryColumnRef', 'cqlFilter', 'crs']) {
+            expect(() => assemble(withLayer({ [field]: 4326 }))).toThrow(`layer 'baeume': ${field} must be text`)
+        }
+        const box = { minX: 7, minY: 51, maxX: 8, maxY: 52 }
+        expect(() => assemble(withLayer({ nativeBoundingBox: box, latLonBoundingBox: box }))).not.toThrow()
+        expect(() => assemble(withLayer({ nativeBoundingBox: box, latLonBoundingBox: [7, 51, 8, 52] }))).toThrow(
+            "layer 'baeume': latLonBoundingBox must be an object",
+        )
     })
 
     it('refuses a layer whose style is not in the package', () => {
-        const files = packageFiles({ 'baeume.layer.json': { sinkRef: 'kiez-baeume-tabelle', defaultStyleRef: 'rot' } })
-        expect(() => assemble(files)).toThrow(/defaultStyleRef 'rot' names no style/)
+        expect(() => assemble(withLayer({ defaultStyleRef: 'rot' }))).toThrow(/defaultStyleRef 'rot' names no style/)
     })
 
     it('refuses layers no OWS api serves', () => {
@@ -108,7 +130,7 @@ describe('catalogue assembly of geo members', () => {
     })
 
     it('refuses an OWS api without a PostGIS sink', () => {
-        const files = packageFiles({ 'kiez-baeume-tabelle.datasink.json': { connectionType: 'frost', element: 'kiez-baum' } })
+        const files = packageFiles({ 'kiez-baeume-tabelle.datasink.json': { connectionType: 'frost' } }, MEMBERS.filter((member) => member !== LAYER))
         expect(() => assemble(files)).toThrow(/PostGIS/)
     })
 
@@ -146,6 +168,7 @@ describe('install request with geo members', () => {
         const style = byKind('style')[0]
         const layer = byKind('layer')[0].content
         expect(layer.sinkRef).toBe(byKind('datasink')[0].urn)
+        expect(layer.tableId).toBe('baeume')
         expect(layer.defaultStyleRef).toBe(style.urn)
         expect(layer.alternativeStyleRefs).toEqual([style.urn])
         expect(layer.attribute).toEqual(['baumId', 'art'])
@@ -201,32 +224,15 @@ describe('package check of the export', () => {
     })
 
     it('names a layer whose sink is not in the package', () => {
-        const files = packageFiles({ 'baeume.layer.json': { sinkRef: 'andere-tabelle', defaultStyleRef: 'baeume-gruen' } })
-        expect(checkPackage(packageLayout(files))).toEqual([
+        expect(checkPackage(packageLayout(withLayer({ sinkRef: 'andere-tabelle' })))).toEqual([
             "Die Installation würde das Paket ablehnen: urn:openurbanapps:usecase:kiez-baeume: layer 'baeume': " +
                 "sinkRef 'andere-tabelle' names no datasink of the package",
         ])
     })
 })
 
-const hasPython = spawnSync('python3', ['--version']).status === 0
-
 describe.skipIf(!hasPython)('package repositories\' validator with geo members', () => {
-    function validate(files: Files): { status: number | null; output: string } {
-        const dir = mkdtempSync(join(tmpdir(), 'geo-members-'))
-        try {
-            mkdirSync(join(dir, 'core-ir'))
-            mkdirSync(join(dir, 'ci'))
-            for (const [path, content] of Object.entries(packageLayout(files))) {
-                writeFileSync(join(dir, path), content)
-            }
-            writeFileSync(join(dir, 'ci', 'validate-bundle.py'), VALIDATE_BUNDLE_SCRIPT)
-            const run = spawnSync('python3', ['ci/validate-bundle.py'], { cwd: dir, encoding: 'utf8' })
-            return { status: run.status, output: `${run.stdout}${run.stderr}` }
-        } finally {
-            rmSync(dir, { recursive: true, force: true })
-        }
-    }
+    const validate = (files: Files) => runShippedValidator(packageLayout(files))
 
     it('accepts the geo package', () => {
         const result = validate(packageFiles())

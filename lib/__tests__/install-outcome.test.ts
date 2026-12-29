@@ -22,6 +22,16 @@ describe('artifactCounts', () => {
             { count: 1, label: 'Kartenebene' },
         ])
     })
+
+    it('counts the tables of a storage next to it, where there are some', () => {
+        const counts = artifactCounts({
+            artifacts: [{ artifactType: 'DATA_SINK' }, { artifactType: 'DATA_SINK_TABLE' }, { artifactType: 'DATA_SINK_TABLE' }],
+        })
+        expect(counts.slice(4, 6)).toEqual([
+            { count: 1, label: 'Senke' },
+            { count: 2, label: 'Tabellen' },
+        ])
+    })
 })
 
 describe('installSteps', () => {

@@ -83,16 +83,10 @@ function snapshot(): InstanceSnapshot {
             {
                 id: 'sink-1',
                 name: 'Kiez-Bäume-Tabelle',
+                description: 'Die Bäume mit ihrem Standort',
                 dataSinkType: 'POSTGIS',
-                configuration: {
-                    // The read API tags every sink configuration with its kind.
-                    type: 'POSTGIS',
-                    tableName: 'kiez_baeume',
-                    element: `${KIEZBAUM_CATALOG}:1.0.0`,
-                    dataStructureVersion: { id: 'v-kiez', dataStructureId: 's-kiez' },
-                },
                 configurationUrn: SINK_URN,
-                structureVersionId: 'v-kiez',
+                tables: [{ id: 'table-1', name: 'kiez_baeume', element: `${KIEZBAUM_CATALOG}:1.0.0`, structureVersionId: 'v-kiez' }],
             },
         ],
         pipelines: [
@@ -103,7 +97,7 @@ function snapshot(): InstanceSnapshot {
                     nodes: [
                         { id: 'n-source', kind: 'source', sourceRef: SOURCE_URN },
                         { id: 'n-mapping', kind: 'mapping', mappingRef: `${MAPPING_INSTANCE}:1.0.0` },
-                        { id: 'n-sink', kind: 'sink', sinkRef: SINK_URN },
+                        { id: 'n-sink', kind: 'sink', sinkRef: SINK_URN, tableId: 'table-1' },
                     ],
                     edges: [],
                 },
@@ -130,6 +124,17 @@ const options: ExportOptions = {
 }
 
 const parse = (files: Record<string, string>, path: string) => JSON.parse(files[path]) as Record<string, unknown>
+
+/** The snapshot with another node at the end of its pipeline. */
+function writingTo(target: Record<string, unknown>): InstanceSnapshot {
+    const changed = snapshot()
+    const { model } = changed.pipelines[0]
+    const [source, mapping] = model.nodes as Record<string, unknown>[]
+    model.nodes = [source, mapping, { id: 'n-sink', kind: 'sink', sinkRef: SINK_URN, ...target }]
+    return changed
+}
+const sinkNodeOf = (files: Record<string, string>) =>
+    (parse(files, 'core-ir/kataster-import.pipeline.json').nodes as Record<string, unknown>[]).at(-1)
 
 describe('transformSnapshot', () => {
     const pkg = transformSnapshot(snapshot(), options)
@@ -164,16 +169,67 @@ describe('transformSnapshot', () => {
         expect(checkPackage(pkg.files)).toEqual([])
     })
 
-    it('drops the read API\'s kind tag from sinks, which a FROST install refuses', () => {
-        const postgis = JSON.parse(pkg.files['core-ir/kiez-baeume-tabelle.datasink.json'])
-        expect(postgis).not.toHaveProperty('type')
+    it('writes a FROST storage as its type alone, and at the node its port and the key of the structure', () => {
+        const frost = writingTo({ port: 'Things', element: `${KIEZBAUM_CATALOG}:1.0.0` })
+        frost.sinks[0] = { ...frost.sinks[0], dataSinkType: 'FROST', tables: [] }
+        const out = transformSnapshot(frost, options)
+        expect(parse(out.files, 'core-ir/kiez-baeume-tabelle.datasink.json')).toEqual({ connectionType: 'frost' })
+        expect(sinkNodeOf(out.files)).toEqual({ id: 'n-sink', kind: 'sink', sinkRef: 'kiez-baeume-tabelle', port: 'Things', element: 'kiez-baum' })
+        expect(checkPackage(out.files)).toEqual([])
+    })
 
-        const frost = snapshot()
-        frost.sinks[0] = { ...frost.sinks[0], dataSinkType: 'FROST', configuration: { type: 'FROST', port: 'Things', element: `${KIEZBAUM_CATALOG}:1.0.0` } }
-        const files = transformSnapshot(frost, options).files
-        expect(Object.keys(JSON.parse(files['core-ir/kiez-baeume-tabelle.datasink.json'])).sort())
-            .toEqual(['connectionType', 'element', 'port'])
-        expect(checkPackage(files)).toEqual([])
+    it('tells the tables of a storage apart by a key that comes from their name', () => {
+        const several = snapshot()
+        const [table] = several.sinks[0].tables
+        several.sinks[0].tables = [table, { ...table, id: 'table-2', name: 'kiezbaeume' }, { ...table, id: 'table-3', name: 'Alte_Baeume' }]
+        const out = transformSnapshot(several, options)
+        expect(parse(out.files, 'core-ir/kiez-baeume-tabelle.datasink.json').tables).toEqual([
+            { key: 'kiez-baeume', name: 'kiez_baeume', element: 'kiez-baum' },
+            { key: 'kiezbaeume-2', name: 'kiezbaeume', element: 'kiez-baum' },
+            { key: 'alte-baeume', name: 'Alte_Baeume', element: 'kiez-baum' },
+        ])
+        expect(checkPackage(out.files)).toEqual([])
+    })
+
+    it('says so when a node writes to a table that does not travel, and the package check refuses it', () => {
+        const out = transformSnapshot(writingTo({ tableId: 'table-weg' }), options)
+        expect(sinkNodeOf(out.files)).toEqual({ id: 'n-sink', kind: 'sink', sinkRef: 'kiez-baeume-tabelle' })
+        expect(out.warnings).toEqual(['kataster-import.pipeline.json: die Tabelle table-weg gehört zu keiner Senke des Pakets'])
+        expect(checkPackage(out.files)).toEqual([
+            "core-ir/kataster-import.pipeline.json: sink node 'n-sink' names no table, its tableRef is missing",
+        ])
+    })
+
+    it('refuses a storage of a type that no package can have', () => {
+        const broker = writingTo({ entityTypeId: 'type-1' })
+        broker.sinks[0] = { ...broker.sinks[0], dataSinkType: 'NGSI_LD', tables: [] }
+        expect(transformSnapshot(broker, options).refusals).toEqual([
+            'Datensenke „Kiez-Bäume-Tabelle“ lässt sich nicht teilen: Ein Paket kann nur nach PostGIS und FROST schreiben, diese Senke ist vom Typ NGSI_LD.',
+        ])
+    })
+
+    it('takes the structure out of an API call, which names it by its id on this instance', () => {
+        const http = snapshot()
+        http.sources[0] = {
+            ...http.sources[0],
+            connectorType: 'HTTP',
+            configuration: {
+                baseUrl: 'https://daten.example',
+                apiCalls: [
+                    { id: 'call-1', name: 'Bäume', path: '/baeume', dataStructureVersionId: '3f1c2a9e-6d0b-4c57-9a41-0e5b7d2c8f10' },
+                    { id: 'call-2', name: 'Arten', path: '/arten' },
+                ],
+            },
+        }
+        const out = transformSnapshot(http, options)
+        expect(parse(out.files, 'core-ir/baumkataster-db.datasource.json').apiCalls).toEqual([
+            { id: 'call-1', name: 'Bäume', path: '/baeume' },
+            { id: 'call-2', name: 'Arten', path: '/arten' },
+        ])
+        expect(out.warnings).toEqual([
+            'baumkataster-db.datasource.json: der API-Aufruf Bäume verliert seine Datenstruktur, nach der Installation muss sie neu gewählt werden',
+        ])
+        expect(checkPackage(out.files)).toEqual([])
     })
 
     it('keeps catalogue identities and derives instance-minted ones to the published values', () => {
@@ -240,15 +296,17 @@ describe('transformSnapshot', () => {
             nodes: [
                 { id: 'n-source', kind: 'source', sourceRef: 'baumkataster-db', 'x-ui-position': { x: 0, y: 120 } },
                 { id: 'n-mapping', kind: 'mapping', mappingRef: 'kataster-import' },
-                { id: 'n-sink', kind: 'sink', sinkRef: 'kiez-baeume-tabelle' },
+                { id: 'n-sink', kind: 'sink', sinkRef: 'kiez-baeume-tabelle', tableRef: 'kiez-baeume' },
             ],
             edges: [],
         })
         expect(parse(pkg.files, 'core-ir/kiez-baeume-tabelle.datasink.json')).toEqual({
             connectionType: 'postgis',
-            tableName: 'kiez_baeume',
-            element: 'kiez-baum',
+            tables: [{ key: 'kiez-baeume', name: 'kiez_baeume', element: 'kiez-baum' }],
         })
+        expect(membersOf(pkg.manifest, 'datasink')).toEqual([
+            { kind: 'datasink', key: 'kiez-baeume-tabelle', name: 'Kiez-Bäume-Tabelle', description: 'Die Bäume mit ihrem Standort', dataSet: 'kiez-baumkataster' },
+        ])
     })
 
     it('resolves the platform form of a reference, by the id of the source or sink', () => {

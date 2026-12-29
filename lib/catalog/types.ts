@@ -98,19 +98,20 @@ export interface BundledMapping extends BundledDataSetMember {
 }
 
 /**
- * A bundled data sink: `connectionType` (`postgis` | `frost`), the variant's
- * fields and the target structure as `element`, resolved like a source's.
+ * A bundled data sink, the one storage of its type in the dataset:
+ * `connectionType` (`postgis` | `frost`), and for PostGIS its `tables`. A table
+ * has a `key`, a `name` in the database, and the structure of its rows as
+ * `element`, resolved like a source's.
  */
 export interface BundledDataSink extends BundledDataSetMember {
     document: Record<string, unknown>
-    /** Fields of `document` that are instance-local install parameters. */
-    parameters?: InstallParameter[]
 }
 
 /**
  * A bundled pipeline: its graph. The nodes name their siblings (`sourceRef`,
- * `lookupSourceRef`, `mappingRef`, `sinkRef`) by key in the package and by
- * `urn` here, because the platform resolves references by URN only.
+ * `lookupSourceRef`, `mappingRef`, `sinkRef`, `element`) by key in the package
+ * and by `urn` here, because the platform resolves references by URN only. A
+ * node that writes into a table names it by its key, `tableRef`.
  */
 export interface BundledPipeline extends BundledDataSetMember {
     model: Record<string, unknown>
@@ -284,7 +285,8 @@ export interface BundledStyle extends BundledDataSetMember {
  * `attribute`, `geometryColumnRef`, `cqlFilter`, `crs`, bounding boxes …). Its
  * name is the GeoServer layer name, and its description is put into the content
  * like an API's. `sinkRef`, `defaultStyleRef` and `alternativeStyleRefs` name
- * siblings by key in the package and by `urn` here.
+ * siblings by key in the package and by `urn` here; `tableRef` names the table
+ * of the sink by its key.
  */
 export interface BundledLayer extends BundledDataSetMember {
     document: Record<string, unknown>

@@ -74,7 +74,7 @@ describe('export action schema boundary', () => {
         vi.mocked(readUseCase).mockResolvedValueOnce({ dataset: { id: 'local', name: 'Bäume' }, structures: [], warnings: [],
             sources: [],
             mappings: [{ urn: 'urn:local:mapping:a', document: { title: 'Messung zu Wert' } }, { urn: 'urn:local:mapping:b', document: {} }],
-            sinks: [{ id: 'sink', name: 'Senke 1', dataSinkType: 'POSTGIS', configuration: {}, unnamed: true }],
+            sinks: [{ id: 'sink', name: 'Senke 1', dataSinkType: 'FROST', tables: [] }],
             pipelines: [
                 { id: 'p1', name: 'Untitled Pipeline', model: {}, dataSourceIds: [], dataSinkIds: [] },
                 { id: 'p2', name: 'Pipeline ohne Namen', model: {}, dataSourceIds: [], dataSinkIds: [] },
@@ -85,10 +85,29 @@ describe('export action schema boundary', () => {
             ['mapping', 'Messung zu Wert', false],
             // Never the instance's URN: the package names it by its position.
             ['mapping', 'Mapping 2', true],
-            ['sink', 'Senke 1', true],
+            ['sink', 'Senke 1', false],
             ['pipeline', 'Untitled Pipeline', true],
             ['pipeline', 'Pipeline ohne Namen', true],
             ['pipeline', 'Import', false],
+        ])
+    })
+    it('names the tables of a storage, and the one a map layer shows', async () => {
+        const table = (id: string, name: string) => ({ id, name })
+        const layer = (layerName: string, tableId?: string) => ({ id: layerName, layerName, tableId, keywords: [], attribute: [], alternativeStyleIds: [] })
+        vi.mocked(readUseCase).mockResolvedValueOnce({ dataset: { id: 'local', name: 'Bäume' }, structures: [], mappings: [], pipelines: [], sources: [], warnings: [],
+            sinks: [
+                { id: 'geo', name: 'Geodaten', dataSinkType: 'POSTGIS', tables: [table('t1', 'jungbaeume'), table('t2', 'bodenfeuchte')] },
+                { id: 'one', name: 'Kiez', dataSinkType: 'POSTGIS', tables: [table('t3', 'kiez_baeume')] },
+                { id: 'frost', name: 'Sensordaten', dataSinkType: 'FROST', tables: [] },
+            ],
+            layers: [layer('feuchte', 't2'), layer('fremd', 'elsewhere')] })
+        const inventory = await inspectExportSource('local')
+        expect(inventory.artifacts.map(({ name, detail }) => [name, detail])).toEqual([
+            ['Geodaten', 'Tabellen jungbaeume, bodenfeuchte'],
+            ['Kiez', 'Tabelle kiez_baeume'],
+            ['Sensordaten', undefined],
+            ['feuchte', 'zeigt Tabelle bodenfeuchte'],
+            ['fremd', 'ihre Tabelle gehört nicht zum Datensatz, die Ebene wird nicht geteilt'],
         ])
     })
     it('links a source without a Topic to its portal page, so the author can add one', async () => {

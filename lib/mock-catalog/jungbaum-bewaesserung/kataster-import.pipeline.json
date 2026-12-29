@@ -32,7 +32,8 @@
       "id": "n-sink",
       "kind": "sink",
       "label": "Jungbäume-Tabelle",
-      "sinkRef": "jungbaeume-tabelle",
+      "sinkRef": "geodaten-speicher",
+      "tableRef": "jungbaeume",
       "x-ui-position": { "x": 520, "y": 120 }
     },
     {

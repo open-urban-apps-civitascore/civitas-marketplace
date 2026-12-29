@@ -24,7 +24,8 @@
       "id": "n-sink",
       "kind": "sink",
       "label": "Bodenfeuchte-Tabelle",
-      "sinkRef": "bodenfeuchte-tabelle",
+      "sinkRef": "geodaten-speicher",
+      "tableRef": "bodenfeuchte",
       "x-ui-position": { "x": 520, "y": 120 }
     },
     {

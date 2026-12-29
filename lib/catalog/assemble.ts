@@ -3,7 +3,9 @@ import {
     fileOf,
     membersOf,
     NODE_REFERENCES,
+    readDataSinkContent,
     readPackageManifest,
+    type DataSinkContent,
     type MemberKind,
     type PackageManifest,
     type PackageMember,
@@ -230,11 +232,12 @@ const LAYER_NAME = /^[A-Za-z_-][A-Za-z0-9_-]*$/
 /** Style names: letters, digits, underscores and hyphens, as the platform's style endpoint takes them. */
 const STYLE_NAME = /^[A-Za-z0-9_-]+$/
 
-function optionalText(document: Record<string, unknown>, field: string, max: number, where: string): void {
+function optionalText(document: Record<string, unknown>, field: string, where: string, max = Infinity): void {
     const value = document[field]
     if (value === undefined) return
     if (typeof value !== 'string' || value.length > max) {
-        throw new CatalogIntegrityError(`${where}: ${field} must be text of at most ${max} characters`)
+        const limit = max === Infinity ? '' : ` of at most ${max} characters`
+        throw new CatalogIntegrityError(`${where}: ${field} must be text${limit}`)
     }
 }
 
@@ -302,8 +305,8 @@ function validateGeoMembersOfDataSet(
             throw new CatalogIntegrityError(`${where}: standard must be one of ${API_STANDARDS.join(', ')}`)
         }
         standards.push(standard)
-        optionalText(api.document, 'version', 32, where)
-        optionalText(api.document, 'description', 150, where)
+        optionalText(api.document, 'version', where, 32)
+        optionalText(api.document, 'description', where, 150)
     }
     if (standards.filter((standard) => standard === 'OWS').length > 1) {
         throw new CatalogIntegrityError(`${id}: a dataset serves at most one OWS api`)
@@ -346,8 +349,15 @@ function validateGeoMembersOfDataSet(
             throw new CatalogIntegrityError(`${where}: name '${name}' is used twice`)
         }
         layerNames.add(name)
+        for (const field of ['title', 'geometryColumnRef', 'crs']) optionalText(layer.document, field, where)
+        optionalText(layer.document, 'cqlFilter', where, 500)
         optionalStrings(layer.document, 'attribute', where)
         optionalStrings(layer.document, 'keywords', where)
+        for (const field of ['nativeBoundingBox', 'latLonBoundingBox']) {
+            if (layer.document[field] !== undefined && !isRecord(layer.document[field])) {
+                throw new CatalogIntegrityError(`${where}: ${field} must be an object`)
+            }
+        }
         if ((layer.document.nativeBoundingBox === undefined) !== (layer.document.latLonBoundingBox === undefined)) {
             throw new CatalogIntegrityError(
                 `${where}: nativeBoundingBox and latLonBoundingBox must be set together or both be left out`,
@@ -468,6 +478,43 @@ function assembleBundle(
         if (document.element === undefined) return document
         return { ...document, element: refer(member, 'element', document.element, 'datastructure') }
     }
+    const storages = new Map<string, DataSinkContent>() // key → content
+    const dataSinks = membersOf(manifest, 'datasink').map((member) => {
+        const result = readDataSinkContent(read(member))
+        if ('problems' in result) throw new CatalogIntegrityError(`${at(member)}: ${result.problems.join('; ')}`)
+        const { content } = result
+        // The platform keeps one storage of a type per dataset and refuses a package with a second one.
+        const twin = membersOf(manifest, 'datasink').find(
+            (other) => other.dataSet === member.dataSet && storages.get(other.key)?.connectionType === content.connectionType,
+        )
+        if (twin) {
+            throw new CatalogIntegrityError(
+                `${at(member)}: dataset '${member.dataSet}' has a ${content.connectionType} datasink already, '${twin.key}'`,
+            )
+        }
+        storages.set(member.key, content)
+        const document =
+            content.connectionType === 'postgis'
+                ? {
+                      ...content,
+                      tables: content.tables.map((table) => ({
+                          ...table,
+                          element: refer(member, 'element', table.element, 'datastructure'),
+                      })),
+                  }
+                : content
+        return { ...header(member), dataSet: member.dataSet, document }
+    })
+    /** A table is named by its key inside the storage that `sinkRef` names next to it. */
+    const requireTable = (from: PackageMember, { sinkRef, tableRef }: Record<string, unknown>): void => {
+        const storage = storages.get(String(sinkRef))
+        const tables = storage?.connectionType === 'postgis' ? storage.tables : []
+        if (!tables.some((table) => table.key === tableRef)) {
+            throw new CatalogIntegrityError(
+                `${at(from)}: tableRef '${String(tableRef)}' names no table of datasink '${String(sinkRef)}'`,
+            )
+        }
+    }
     /** The platform reads the description of an API and a layer from their content only. */
     const describedContent = (member: PackageMember & { description?: string }): Record<string, unknown> => ({
         ...read(member),
@@ -484,7 +531,9 @@ function assembleBundle(
         })),
         mappings: membersOf(manifest, 'mapping').map((member) => {
             const document = read(member)
-            if (document.fields === undefined) throw new CatalogIntegrityError(`${at(member)}: field 'fields' is missing`)
+            if (!isRecord(document.fields)) {
+                throw new CatalogIntegrityError(`${at(member)}: field 'fields' is missing or not an object`)
+            }
             return {
                 ...header(member),
                 dataSet: member.dataSet,
@@ -495,12 +544,7 @@ function assembleBundle(
                 },
             }
         }),
-        dataSinks: membersOf(manifest, 'datasink').map((member) => ({
-            ...header(member),
-            dataSet: member.dataSet,
-            document: connector(member),
-            parameters: member.parameters,
-        })),
+        dataSinks,
         pipelines: membersOf(manifest, 'pipeline').map((member) => {
             const model = read(member)
             if (!Array.isArray(model.nodes)) throw new CatalogIntegrityError(`${at(member)}: field 'nodes' is not a list`)
@@ -510,6 +554,7 @@ function assembleBundle(
                 for (const [field, kind] of NODE_REFERENCES) {
                     if (node[field]) resolved[field] = refer(member, field, node[field], kind)
                 }
+                if (node.tableRef !== undefined) requireTable(member, node)
                 return resolved
             })
             return { ...header(member), dataSet: member.dataSet, model: { ...model, nodes } }
@@ -533,12 +578,17 @@ function assembleBundle(
         layers: membersOf(manifest, 'layer').map((member) => {
             const document = describedContent(member)
             const styles = optionalStrings(document, 'alternativeStyleRefs', at(member))
+            const sinkRef = refer(member, 'sinkRef', document.sinkRef, 'datasink')
+            if (document.tableRef === undefined) {
+                throw new CatalogIntegrityError(`${at(member)} names no table, its tableRef is missing`)
+            }
+            requireTable(member, document)
             return {
                 ...header(member),
                 dataSet: member.dataSet,
                 document: {
                     ...document,
-                    sinkRef: refer(member, 'sinkRef', document.sinkRef, 'datasink'),
+                    sinkRef,
                     ...(document.defaultStyleRef !== undefined
                         ? { defaultStyleRef: refer(member, 'defaultStyleRef', document.defaultStyleRef, 'style') }
                         : {}),
