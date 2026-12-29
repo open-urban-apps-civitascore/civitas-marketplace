@@ -266,21 +266,26 @@ export function dataSetIdentity(entry: UseCaseEntry, key: string): string {
 }
 
 /**
- * A table goes by its key in the package. In the request that key is an id: `id` at the storage,
- * `tableId` at the node and the layer that name it. The platform gives the table an id of its own
- * and binds the ones that name it.
+ * A part of a member, the table of a storage or the API call of a source, goes by its key in the
+ * package. In the request that key is an id: `id` at the part itself, `tableId` or `apiCallId` at the
+ * node and the layer that name it. The platform gives the part an id of its own and binds the ones
+ * that name it.
  */
-const withTableId = ({ tableRef, ...content }: Record<string, unknown>): Record<string, unknown> =>
-    tableRef === undefined ? content : { ...content, tableId: tableRef }
-
-function sinkContent({ tables, ...content }: Record<string, unknown>): Record<string, unknown> {
-    if (!Array.isArray(tables)) return content
-    return { ...content, tables: tables.map(({ key, ...table }: Record<string, unknown>) => ({ id: key, ...table })) }
+function contentWithParts(content: Record<string, unknown>, field: 'tables' | 'apiCalls'): Record<string, unknown> {
+    const parts = content[field]
+    if (!Array.isArray(parts)) return content
+    return { ...content, [field]: parts.map(({ key, ...part }: Record<string, unknown>) => ({ id: key, ...part })) }
 }
+
+const withPartId = ({ tableRef, apiCallRef, ...content }: Record<string, unknown>): Record<string, unknown> => ({
+    ...content,
+    ...(tableRef === undefined ? {} : { tableId: tableRef }),
+    ...(apiCallRef === undefined ? {} : { apiCallId: apiCallRef }),
+})
 
 function pipelineContent(model: Record<string, unknown>): Record<string, unknown> {
     if (!Array.isArray(model.nodes)) return model
-    return { ...model, nodes: model.nodes.map((node: unknown) => (isRecord(node) ? withTableId(node) : node)) }
+    return { ...model, nodes: model.nodes.map((node: unknown) => (isRecord(node) ? withPartId(node) : node)) }
 }
 
 /**
@@ -341,15 +346,15 @@ export function buildInstallationRequest(
     }
     const members = [
         ...bundle.dataStructures.map((structure) => shared('datastructure', structure, structure.model)),
-        ...bundle.dataSources.map((source) => shared('datasource', source, source.document)),
+        ...bundle.dataSources.map((source) => shared('datasource', source, contentWithParts(source.document, 'apiCalls'))),
         // Publishing as open data is the operator's decision, never a package default.
         ...bundle.dataSets.map((dataSet) => shared('dataset', dataSet, { openDataAccess: false })),
         ...(bundle.apis ?? []).map((api) => owned('api', api, api.document)),
         ...bundle.mappings.map((mapping) => owned('mapping', mapping, mapping.document)),
-        ...bundle.dataSinks.map((sink) => owned('datasink', sink, sinkContent(sink.document))),
+        ...bundle.dataSinks.map((sink) => owned('datasink', sink, contentWithParts(sink.document, 'tables'))),
         ...bundle.pipelines.map((pipeline) => owned('pipeline', pipeline, pipelineContent(pipeline.model))),
         ...(bundle.styles ?? []).map((style) => owned('style', style, style.document)),
-        ...(bundle.layers ?? []).map((layer) => owned('layer', layer, withTableId(layer.document))),
+        ...(bundle.layers ?? []).map((layer) => owned('layer', layer, withPartId(layer.document))),
     ]
     return { ...(datapoolId ? { datapoolId } : {}), package: { ...header, members } }
 }

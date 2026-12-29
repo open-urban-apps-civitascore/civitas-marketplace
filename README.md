@@ -102,13 +102,15 @@ leaves the instance:
    with the disambiguator derived exactly as Model Forge does (SHA-256 over
    `<publisher>#<name>`). No other member states an identity: it follows from
    the package id, the kind and the key, so every instance computes the same one.
-2. **References.** Every member gets a key that is unique for its kind, and
-   every table one that is unique in its data sink. The ids and URNs the
-   instance refers by become the key of what they mean. Names are for people and
-   may repeat.
+2. **References.** Every member gets a key that is unique for its kind. So does
+   every table in its data sink and every API call in its data source. The ids
+   and URNs the instance refers by become the key of what they mean. Names are
+   for people and may repeat.
 3. **Credentials never travel.** Fields whose name says secret, values the
    platform masked on read, and passwords inside URL-shaped values are
-   stripped and declared as install parameters instead.
+   stripped and declared as install parameters instead. An install sets the
+   top-level fields of a source only. What a source over HTTP needs to sign in
+   lies deeper, so the receiving instance enters it in the portal.
 
 The package format (`formatVersion: 5`) is defined in one place,
 `lib/catalog/package-manifest.ts`. The install, the export and its check read
@@ -121,6 +123,11 @@ A dataset has at most one data sink of each type, as on the platform. A PostGIS
 sink lists its tables, and every pipeline node and map layer names its table
 (`tableRef`) next to the sink (`sinkRef`). A FROST sink has no settings: the
 node that writes to it names the `port` and the structure (`element`).
+
+A source over HTTP lists its API calls, and the pipeline node that reads one
+names it (`apiCallRef`) next to the source (`sourceRef`). The answer of an API
+call has the structure of its source, unless the API call names one of its own
+(`element`).
 
 Proposing is a **two-step** flow by construction: the bundle goes as a merge
 request into a configured target repository (`EXPORT_TARGET_REPOS` — the

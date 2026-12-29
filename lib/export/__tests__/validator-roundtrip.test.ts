@@ -208,6 +208,30 @@ describe.skipIf(!hasPython)('exported package against the real validate-bundle.p
         expect(checkPackage(pkg.files)).toEqual([])
     })
 
+    it('passes both checks with a source over HTTP, whose API calls answer with different structures', () => {
+        const [source] = snapshot.sources
+        const [pipeline] = snapshot.pipelines
+        const [reading, ...others] = pipeline.model.nodes as Record<string, unknown>[]
+        const apiCalls = [
+            { id: 'call-luft', name: 'Luft', method: 'GET', path: '/luft', body: null, dataStructureVersionId: null },
+            { id: 'call-baeume', name: 'Bäume', method: 'GET', path: '/baeume', body: null, dataStructureVersionId: 'v2' },
+        ]
+        const pkg = transformSnapshot(
+            {
+                ...snapshot,
+                sources: [{ ...source, connectorType: 'HTTP', configuration: { baseUrl: 'https://daten.example', apiCalls } }],
+                pipelines: [{ ...pipeline, model: { ...pipeline.model, nodes: [{ ...reading, apiCallId: 'call-luft' }, ...others] } }],
+            },
+            options,
+        )
+        expect(pkg.refusals).toEqual([])
+        expect(pkg.warnings).toEqual([])
+        expect(checkPackage(pkg.files)).toEqual([])
+        const run = runShippedValidator(pkg.files)
+        expect(run.errors).toEqual([])
+        expect(run.output).toMatch(/^Package OK/)
+    })
+
     it('fails both checks when a structure states its description in the file', () => {
         const pkg = transformSnapshot(snapshot, options)
         const file = 'core-ir/luftmessung.datastructure.json'

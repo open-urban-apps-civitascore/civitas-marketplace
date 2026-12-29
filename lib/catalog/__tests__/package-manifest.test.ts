@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { fileOf, readDataSinkContent, readPackageManifest } from '@/lib/catalog/package-manifest'
+import { fileOf, readDataSinkContent, readDataSourceContent, readPackageManifest } from '@/lib/catalog/package-manifest'
 
 /** The smallest use case that says something: one dataset and one member of three kinds. */
 function manifest(changes: Record<string, unknown> = {}): Record<string, unknown> {
@@ -109,6 +109,43 @@ describe('readPackageManifest', () => {
         expect(problemsOf({ ...structure, members: [STRUCTURE] })).toEqual([])
         expect(problemsOf({ ...structure, members: [STRUCTURE, { kind: 'datasource', key: 'feed', name: 'Feed' }] })).toEqual([
             'members: a data structure package has exactly one member, of kind datastructure',
+        ])
+    })
+})
+
+describe('readDataSourceContent', () => {
+    const CALL = { key: 'pegel', name: 'Pegel', path: '/pegel' }
+    const http = (...apiCalls: unknown[]) => ({ connectionType: 'http', baseUrl: 'https://pegel.example', apiCalls })
+    const problemsIn = (value: unknown) => {
+        const read = readDataSourceContent(value)
+        return 'problems' in read ? read.problems : []
+    }
+
+    it('reads the API calls of a source by their keys, and leaves the fields of the connector to the platform', () => {
+        const two = http({ ...CALL, pagination: { type: 'NEXT_LINK' } }, { key: 'orte', path: '/orte', element: 'messstelle' })
+        expect(readDataSourceContent(two)).toEqual({ content: two })
+        const mqtt = { connectionType: 'mqtt', element: 'messung', topics: ['luft/+'] }
+        expect(readDataSourceContent(mqtt)).toEqual({ content: mqtt })
+        // An unfinished source has no API call yet. The platform keeps it, and so does a package.
+        expect(problemsIn({ connectionType: 'http' })).toEqual([])
+        expect(problemsIn(http())).toEqual([])
+    })
+
+    it('wants a list of API calls, each with a key of its own', () => {
+        expect(problemsIn({ connectionType: 'http', apiCalls: { pegel: CALL } })).toEqual(['apiCalls: must be a list'])
+        expect(problemsIn(http('pegel'))).toEqual(['apiCalls[0]: must be an object'])
+        expect(problemsIn(http({ ...CALL, key: 'Pegel 1' }))).toEqual([
+            'apiCalls[0].key: must be lowercase letters and digits with inner hyphens',
+        ])
+        expect(problemsIn(http(CALL, { ...CALL, name: 'Andere' }))).toEqual(["apiCalls[1].key: 'pegel' is used twice"])
+    })
+
+    it('refuses the ids by which one instance knows an API call and its structure', () => {
+        expect(problemsIn(http({ ...CALL, id: '5b0f2a4e-6a1d-4c39-9a51-1d1c33a0b0aa' }))).toEqual([
+            'apiCalls[0].id: belongs to one instance, a package names an API call by its key',
+        ])
+        expect(problemsIn(http({ ...CALL, dataStructureVersionId: '3f1c2a9e-6d0b-4c57-9a41-0e5b7d2c8f10' }))).toEqual([
+            'apiCalls[0].dataStructureVersionId: belongs to one instance, a package names the structure by its key as element',
         ])
     })
 })

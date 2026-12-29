@@ -81,7 +81,8 @@ export interface BundledDataStructure extends BundledMember {
 /**
  * A bundled data source: `connectionType`, `element` and the connector fields.
  * `element` names the payload structure, by key in the package and by `$id`
- * here.
+ * here. A source over HTTP has `apiCalls`: each has a `key`, and an `element`
+ * of its own if its answer follows another structure.
  */
 export interface BundledDataSource extends BundledMember {
     document: Record<string, unknown>
@@ -111,7 +112,8 @@ export interface BundledDataSink extends BundledDataSetMember {
  * A bundled pipeline: its graph. The nodes name their siblings (`sourceRef`,
  * `lookupSourceRef`, `mappingRef`, `sinkRef`, `element`) by key in the package
  * and by `urn` here, because the platform resolves references by URN only. A
- * node that writes into a table names it by its key, `tableRef`.
+ * node that writes into a table names it by its key, `tableRef`, and a node that
+ * reads an API call by its key, `apiCallRef`.
  */
 export interface BundledPipeline extends BundledDataSetMember {
     model: Record<string, unknown>

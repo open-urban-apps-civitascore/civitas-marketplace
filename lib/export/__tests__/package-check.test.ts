@@ -67,6 +67,11 @@ function editSinkNode(files: Record<string, string>, name: string, change: (node
     edit(files, name, (pipeline) => change((pipeline.nodes as Document[]).at(-1)!))
 }
 
+/** Changes the node of a pipeline that reads, which is its first one. */
+function editSourceNode(files: Record<string, string>, name: string, change: (node: Document) => void) {
+    edit(files, name, (pipeline) => change((pipeline.nodes as Document[])[0]))
+}
+
 function addMember(files: Record<string, string>, member: { kind: string; key: string; name?: string; dataSet?: string }, content: Document) {
     edit(files, 'manifest.json', (manifest) => {
         manifest.members = [...(manifest.members as Document[]), member]
@@ -117,7 +122,7 @@ function withoutMapping(files: Record<string, string>, element?: string) {
     })
 }
 
-/** frostPackage() plus a map of the table and a source over HTTP: one of every kind that a rule is about. */
+/** frostPackage() plus a map of the table and a flow from a source over HTTP: one of every kind that a rule is about. */
 function fullPackage(): Record<string, string> {
     const files = frostPackage()
     addMember(files, { kind: 'api', key: 'karte', name: 'Karte', dataSet: 'test' }, { slug: 'karte', standard: 'OWS' })
@@ -133,8 +138,14 @@ function fullPackage(): Record<string, string> {
     addMember(files, { kind: 'datasource', key: 'abruf', name: 'Abruf' }, {
         connectionType: 'http',
         baseUrl: 'https://example.org',
-        apiCalls: [{ id: 'eins', path: '/a' }, { id: 'zwei', path: '/b' }],
+        apiCalls: [{ key: 'eins', path: '/a' }, { key: 'zwei', path: '/b', element: 'beobachtung' }],
         element: 'messung',
+    })
+    addMember(files, { kind: 'pipeline', key: 'h', name: 'H', dataSet: 'test' }, {
+        nodes: [
+            { id: 'a', kind: 'source', sourceRef: 'abruf', apiCallRef: 'eins' },
+            { id: 'c', kind: 'sink', sinkRef: 'tabelle', tableRef: 'messung' },
+        ],
     })
     return files
 }
@@ -169,11 +180,26 @@ const REFUSED: [what: string, change: (files: Record<string, string>) => void, r
     ['a layer with a filter that is too long', (files) => edit(files, 'ebene.layer.json', (layer) => { layer.cqlFilter = 'x'.repeat(501) }), 'cqlFilter must be text of at most 500 characters'],
     ['a layer with a box that is no object', (files) => edit(files, 'ebene.layer.json', (layer) => { layer.latLonBoundingBox = [13, 52, 14, 53] }), 'latLonBoundingBox must be an object'],
     ['a mapping whose rules are a list', (files) => edit(files, 'm.mapping.json', (mapping) => { mapping.fields = [] }), "field 'fields' is missing or not an object"],
-    ['a source node without its source', (files) => edit(files, 'p.pipeline.json', (pipeline) => { delete (pipeline.nodes as Document[])[0].sourceRef }), "source node 'a' names no data source, its sourceRef is missing"],
-    ['an API call that names a structure version of one instance', (files) => edit(files, 'abruf.datasource.json', (source) => { (source.apiCalls as Document[])[1].dataStructureVersionId = '3f1c2a9e-6d0b-4c57-9a41-0e5b7d2c8f10' }), 'apiCalls[1] names a structure version by its id on one instance; take its dataStructureVersionId out'],
+    ['a source node without its source', (files) => editSourceNode(files, 'p.pipeline.json', (node) => { delete node.sourceRef }), "source node 'a' names no data source, its sourceRef is missing"],
+    ['API calls that are no list', (files) => edit(files, 'abruf.datasource.json', (source) => { source.apiCalls = { key: 'eins' } }), 'apiCalls: must be a list'],
+    ['an API call that is no object', (files) => edit(files, 'abruf.datasource.json', (source) => { source.apiCalls = ['eins'] }), 'apiCalls[0]: must be an object'],
+    ['an API call without a key', (files) => editCall(files, { key: undefined }), /apiCalls\[1\]\.key: (Invalid input: expected string|must be lowercase letters)/],
+    ['an API call with a key that is no slug', (files) => editCall(files, { key: 'Zwei_1' }), 'apiCalls[1].key: must be lowercase letters and digits with inner hyphens'],
+    ['two API calls with one key', (files) => editCall(files, { key: 'eins' }), "apiCalls[1].key: 'eins' is used twice"],
+    ['an API call with its id on one instance', (files) => editCall(files, { id: '5b0f2a4e-6a1d-4c39-9a51-1d1c33a0b0aa' }), 'apiCalls[1].id: belongs to one instance, a package names an API call by its key'],
+    ['an API call with a structure version of one instance', (files) => editCall(files, { dataStructureVersionId: '3f1c2a9e-6d0b-4c57-9a41-0e5b7d2c8f10' }), 'apiCalls[1].dataStructureVersionId: belongs to one instance, a package names the structure by its key as element'],
+    ['an API call of a structure that is not in the package', (files) => editCall(files, { element: 'andere' }), "element 'andere' names no datastructure of the package"],
+    ['a node that reads from HTTP without an API call', (files) => editSourceNode(files, 'h.pipeline.json', (node) => { delete node.apiCallRef }), "source node 'a' names no API call, its apiCallRef is missing"],
+    ['a node that reads an API call its source does not have', (files) => editSourceNode(files, 'h.pipeline.json', (node) => { node.apiCallRef = 'andere' }), "apiCallRef 'andere' names no API call of datasource 'abruf'"],
+    ['a node that names an API call of a source over MQTT', (files) => editSourceNode(files, 'p.pipeline.json', (node) => { node.apiCallRef = 'eins' }), "apiCallRef 'eins' names no API call of datasource 'feed'"],
     ['a structure that refers to another one', (files) => edit(files, 'messung.datastructure.json', (structure) => { structure.properties = { letzte: { $ref: structureUrn('beobachtung') } } }), `'${structureUrn('beobachtung')}' names a structure of the package, but an install binds no reference inside a structure`],
 ]
 
+const editCall = (files: Record<string, string>, change: Document) =>
+    edit(files, 'abruf.datasource.json', (source) => {
+        const [first, second] = source.apiCalls as Document[]
+        source.apiCalls = [first, { ...second, ...change }]
+    })
 const editTable = (files: Record<string, string>, change: Document) =>
     edit(files, 'tabelle.datasink.json', (sink) => { sink.tables = [{ ...(sink.tables as Document[])[0], ...change }] })
 const addTable = (files: Record<string, string>, table: Document) =>

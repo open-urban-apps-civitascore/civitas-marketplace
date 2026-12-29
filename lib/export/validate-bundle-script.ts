@@ -26,19 +26,22 @@ that the package hangs together, the way an install will read it:
     own $id and title, but not its description
   - references are keys of members of the same package: element, source and
     target name a datastructure; sourceRef, mappingRef and sinkRef a sibling;
-    tableRef a table of the datasink that sinkRef names next to it. A member of
-    one dataset never names a member of another
+    apiCallRef an API call of the datasource that sourceRef names next to it,
+    and tableRef a table of the datasink that sinkRef names. A member of one
+    dataset never names a member of another
+  - a datasource over HTTP lists its API calls. The answer of one has the
+    structure of the datasource, unless the API call names another as its element
   - a datasink is a storage: PostGIS with its tables, or FROST. A dataset has
     one of each type at most
   - every source node of a pipeline has its sourceRef and every sink node its
     sinkRef; without them the pipeline would have nothing to read or no place to
-    write. A sink node names its table of PostGIS or its port of FROST; a
-    dataset does not release without. After a mapping, a node that writes to
-    FROST names the mapping's target as its element; the release needs it for
-    the match keys
+    write. A source node names its API call of HTTP, a sink node its table of
+    PostGIS or its port of FROST; a dataset does not release without. After a
+    mapping, a node that writes to FROST names the mapping's target as its
+    element; the release needs it for the match keys
   - the classes of a structure ($defs) may refer to each other, but only to
-    classes the structure has. A structure refers to no other structure, and an
-    API call of a source to no structure version: an install binds neither
+    classes the structure has. A structure refers to no other structure, because
+    an install does not bind such a reference
   - demo data (simulation) fits the structure and the address of its source
   - geo members, per dataset: an OWS api needs a postgis sink, an STA api a
     frost sink, and layers an OWS api (the checks a release would fail on)
@@ -398,25 +401,49 @@ for member, mapping in of_kind("mapping"):
     for side in ("source", "target"):
         refer(member, side, mapping.get(side), "datastructure")
 
+
+def check_part_key(part, place, keys):
+    """The key of an API call or a table. keys: those of the ones before it in the same member."""
+    key = part.get("key")
+    if not isinstance(key, str) or len(key) > MEMBER_KEY_MAX or not SLUG.fullmatch(key):
+        fail(f"{place}.key: must be lowercase letters and digits with inner hyphens, at most {MEMBER_KEY_MAX} characters")
+    elif key in keys:
+        fail(f"{place}.key: '{key}' is used twice")
+    keys.append(key)
+
+
+def check_api_call(member, call, place, keys):
+    check_part_key(call, place, keys)
+    if "id" in call:
+        fail(f"{place}.id: belongs to one instance, a package names an API call by its key")
+    if "dataStructureVersionId" in call:
+        fail(f"{place}.dataStructureVersionId: belongs to one instance, a package names the structure by its key as element")
+    if "element" in call:
+        refer(member, "element", call["element"], "datastructure")
+
+
+api_call_keys = {}  # key of a datasource -> the keys of its API calls
 for member, source in of_kind("datasource"):
     where = at(member)
     if not is_text(source.get("connectionType")):
         fail(f"{where}: field 'connectionType' is missing")
     if "element" in source:
         refer(member, "element", source["element"], "datastructure")
+    keys = api_call_keys.setdefault(member["key"], [])
+    if "apiCalls" in source and not isinstance(source["apiCalls"], list):
+        fail(f"{where}: apiCalls: must be a list")
     for index, call in enumerate(as_list(source.get("apiCalls"))):
-        if isinstance(call, dict) and call.get("dataStructureVersionId"):
-            fail(f"{where}: apiCalls[{index}] names a structure version by its id on one instance; take its dataStructureVersionId out")
+        if isinstance(call, dict):
+            check_api_call(member, call, f"{where}: apiCalls[{index}]", keys)
+        else:
+            fail(f"{where}: apiCalls[{index}]: must be an object")
 
 
 def check_table(member, table, place, keys, names):
     for field in sorted(set(table) - {"key", "name", "element"}):
         fail(f"{place}: unknown field '{field}'")
-    key, name = table.get("key"), table.get("name")
-    if not isinstance(key, str) or len(key) > MEMBER_KEY_MAX or not SLUG.fullmatch(key):
-        fail(f"{place}.key: must be lowercase letters and digits with inner hyphens, at most {MEMBER_KEY_MAX} characters")
-    elif key in keys:
-        fail(f"{place}.key: '{key}' is used twice")
+    check_part_key(table, place, keys)
+    name = table.get("name")
     if not isinstance(name, str) or not TABLE_NAME.fullmatch(name):
         fail(f"{place}.name: must start with a letter or underscore, followed by letters, digits and underscores")
     elif len(name) > TABLE_NAME_MAX:
@@ -427,7 +454,6 @@ def check_table(member, table, place, keys, names):
         refer(member, "element", table["element"], "datastructure")
     else:
         fail(f"{place}.element: must be text")
-    keys.append(key)
     names.append(str(name).lower())
 
 
@@ -463,6 +489,22 @@ def require_table(member, holder):
     # A datasink that is not in the package, or that cannot be read, is reported already.
     if sink_ref in table_keys and holder["tableRef"] not in table_keys[sink_ref]:
         fail(f"{at(member)}: tableRef '{holder['tableRef']}' names no table of datasink '{sink_ref}'")
+
+
+def check_source_node(member, node):
+    """What a node reads."""
+    where = f"{at(member)}: source node '{node.get('label') or node.get('id')}'"
+    source_ref = str(node.get("sourceRef"))
+    if not node.get("sourceRef"):
+        fail(f"{where} names no data source, its sourceRef is missing")
+    elif node.get("apiCallRef"):
+        # An API call is named by its key inside the datasource that sourceRef names next to it.
+        # A datasource that is not in the package, or that cannot be read, is reported already.
+        if source_ref in api_call_keys and node["apiCallRef"] not in api_call_keys[source_ref]:
+            fail(f"{at(member)}: apiCallRef '{node['apiCallRef']}' names no API call of datasource '{source_ref}'")
+    # A dataset does not release with a node that leaves open which answer of its source it reads.
+    elif contents.get(("datasource", source_ref), {}).get("connectionType") == "http":
+        fail(f"{where} names no API call, its apiCallRef is missing")
 
 
 def check_sink_node(member, node, target):
@@ -501,8 +543,8 @@ for member, model in of_kind("pipeline"):
         for field, kind in NODE_REFERENCES:
             if node.get(field):
                 refer(member, field, node[field], kind)
-        if node.get("kind") == "source" and not node.get("sourceRef"):
-            fail(f"{at(member)}: source node '{node.get('label') or node.get('id')}' names no data source, its sourceRef is missing")
+        if node.get("kind") == "source":
+            check_source_node(member, node)
         if node.get("kind") == "sink":
             check_sink_node(member, node, target)
 

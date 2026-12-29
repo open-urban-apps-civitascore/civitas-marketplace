@@ -310,6 +310,30 @@ describe('readUseCase', () => {
         ])
     })
 
+    it('reads the structure that an API call has of its own, next to the one of its source', async () => {
+        const routes = instanceRoutes()
+        routes['/v1/datasources/src-feed'] = {
+            id: 'src-feed',
+            name: 'Bodenfeuchte-Abruf',
+            connector: {
+                connectorType: 'HTTP',
+                baseUrl: 'https://feuchte.example',
+                apiCalls: [
+                    { id: 'call-messungen', name: 'Messungen', path: '/messungen', dataStructureVersionId: null },
+                    { id: 'call-laternen', name: 'Laternen', path: '/laternen', dataStructureVersionId: 'v-laterne' },
+                ],
+            },
+            configurationUrn: urnOf('datasource', 'bodenfeuchtefeed', '1.0.0'),
+            dataStructureVersion: summary('v-messung', 's-messung'),
+            // As the platform answers: only the API calls that have a structure of their own.
+            apiCallDataStructureVersions: [{ apiCallId: 'call-laternen', dataStructureVersion: summary('v-laterne', 's-fremd-alt') }],
+        }
+        fakePortal(routes)
+        const snapshot = await readUseCase('token', DATASET)
+        expect(snapshot.warnings).toEqual([])
+        expect(snapshot.structures.map((s) => s.versionId)).toEqual(expect.arrayContaining(['v-messung', 'v-laterne']))
+    })
+
     it('finds the structure of a table whose output names no version', async () => {
         const routes = instanceRoutes()
         const [trees, moisture] = TABLES

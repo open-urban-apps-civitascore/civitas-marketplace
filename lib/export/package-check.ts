@@ -142,14 +142,6 @@ function platformProblems(
         }
     }
 
-    for (const member of membersOf(manifest, 'datasource')) {
-        const apiCalls = contentOf(member)?.apiCalls
-        for (const [index, call] of (Array.isArray(apiCalls) ? apiCalls : []).entries()) {
-            if (!isRecord(call) || !call.dataStructureVersionId) continue
-            problems.push(`${at(member)}: apiCalls[${index}] names a structure version by its id on one instance; take its dataStructureVersionId out`)
-        }
-    }
-
     const platformStructure = (member: PackageMember, field: string, ref: unknown) => {
         if (!PLATFORM_FROST_STRUCTURES.has(ref)) return
         problems.push(`${at(member)}: ${field} '${String(ref)}' is a platform FROST structure; bundle a copy of it`)
@@ -163,7 +155,7 @@ function platformProblems(
         for (const table of Array.isArray(tables) ? tables : []) platformStructure(member, 'element', isRecord(table) && table.element)
     }
 
-    const contentOfKey = (kind: 'datasink' | 'mapping', key: unknown) => {
+    const contentOfKey = (kind: 'datasource' | 'datasink' | 'mapping', key: unknown) => {
         const member = membersOf(manifest, kind).find((candidate) => candidate.key === key)
         return member && contentOf(member)
     }
@@ -179,6 +171,9 @@ function platformProblems(
             // The portal saves a source node without the reference when the data source had no stored
             // connection at the time. Installed like that, the pipeline would have nothing to read.
             if (node.kind === 'source' && !node.sourceRef) report('names no data source, its sourceRef is missing')
+            // A dataset does not release with a node that leaves open which answer of its source it reads.
+            const overHttp = contentOfKey('datasource', node.sourceRef)?.connectionType === 'http'
+            if (node.kind === 'source' && overHttp && !node.apiCallRef) report('names no API call, its apiCallRef is missing')
             if (node.kind !== 'sink') continue
             if (!node.sinkRef) report('names no data sink, its sinkRef is missing')
             platformStructure(member, 'element', node.element)

@@ -168,6 +168,52 @@ describe('references between members', () => {
         expect(nodeOf(air.model, 'sink')).toMatchObject({ port: 'ThingTree', element: station.urn })
     })
 
+    describe('to the API calls of a source', () => {
+        const SOURCE = 'zaehlstellen-feed.datasource.json'
+        const CALLS = [
+            { key: 'zaehlungen', name: 'Zählungen', path: '/zaehlungen' },
+            { key: 'messungen', name: 'Messungen', path: '/messungen', element: 'verkehrsmessung' },
+        ]
+        // The simulator feeds MQTT and SQL sources, so this variant of the package has no demo data.
+        const manifest = { ...traffic.manifest, members: traffic.manifest.members.filter((member) => member.kind !== 'simulation') }
+        const overHttp = (apiCalls: unknown[], apiCallRef: string) => {
+            const files = structuredClone(traffic.files)
+            files[SOURCE] = { connectionType: 'http', element: 'verkehrszaehlung', baseUrl: 'https://verkehr.example', apiCalls }
+            nodeOf(files[PIPELINE], 'source').apiCallRef = apiCallRef
+            const entry = assembleCatalogEntry(manifest, readerFor(files))
+            if (isDataStructureEntry(entry)) throw new Error('expected a use case')
+            return entry.bundle
+        }
+
+        it('name one inside the source they name, and nowhere else', () => {
+            const { dataSources, pipelines } = overHttp(CALLS, 'messungen')
+            expect(nodeOf(pipelines[0].model, 'source')).toMatchObject({ sourceRef: dataSources[0].urn, apiCallRef: 'messungen' })
+
+            expect(() => overHttp(CALLS, 'andere')).toThrow(
+                /pipeline 'zaehlung-zu-messung': apiCallRef 'andere' names no API call of datasource 'zaehlstellen-feed'/,
+            )
+            expect(() => assembleWith((files) => { nodeOf(files[PIPELINE], 'source').apiCallRef = 'messungen' })).toThrow(
+                /apiCallRef 'messungen' names no API call of datasource 'zaehlstellen-feed'/,
+            )
+        })
+
+        it('are resolved in the structure that an API call has of its own', () => {
+            const { dataSources, dataStructures } = overHttp(CALLS, 'zaehlungen')
+            expect(dataSources[0].document).toMatchObject({ element: dataStructures[0].urn })
+            expect(dataSources[0].document.apiCalls).toEqual([CALLS[0], { ...CALLS[1], element: dataStructures[1].urn }])
+
+            expect(() => overHttp([CALLS[0], { ...CALLS[1], element: 'gibt-es-nicht' }], 'zaehlungen')).toThrow(
+                /datasource 'zaehlstellen-feed': element 'gibt-es-nicht' names no datastructure of the package/,
+            )
+        })
+
+        it('need API calls that the format allows', () => {
+            expect(() => overHttp([{ ...CALLS[0], id: '5b0f2a4e-6a1d-4c39-9a51-1d1c33a0b0aa' }], 'zaehlungen')).toThrow(
+                /datasource 'zaehlstellen-feed': apiCalls\[0\]\.id: belongs to one instance/,
+            )
+        })
+    })
+
     it('leave no second place for a name or an identity: the file must not state them', () => {
         expect(() => assembleWith((files) => { files[PIPELINE].name = 'Anderer Name' })).toThrow(/states 'name' in its file/)
         expect(() => assembleWith((files) => { files['zaehlstellen-feed.datasource.json'].id = 'urn:x' })).toThrow(/states 'id' in its file/)

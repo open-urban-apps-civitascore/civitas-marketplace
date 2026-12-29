@@ -238,6 +238,36 @@ describe('buildInstallationRequest', () => {
         }
     })
 
+    it('gives an API call the id the platform knows it by: at the source and at the node that reads it', () => {
+        const entry = bundleOf(TRAFFIC)
+        const { dataSources, dataStructures, pipelines } = entry.bundle
+        const [counting, measurement] = dataStructures
+        const connector = { connectionType: 'http', element: counting.urn, baseUrl: 'https://verkehr.example' }
+        dataSources[0].document = {
+            ...connector,
+            apiCalls: [
+                { key: 'zaehlungen', name: 'Zählungen', path: '/zaehlungen' },
+                { key: 'messungen', name: 'Messungen', path: '/messungen', element: measurement.urn },
+            ],
+        }
+        const authored = pipelines[0].model.nodes as Record<string, unknown>[]
+        authored.find((node) => node.kind === 'source')!.apiCallRef = 'messungen'
+
+        const request = buildInstallationRequest(entry, POOL)
+        const [source] = membersOf(request, 'datasource')
+        // The whole content: the platform refuses an API call with a field it does not know.
+        expect(source.content).toEqual({
+            ...connector,
+            apiCalls: [
+                { id: 'zaehlungen', name: 'Zählungen', path: '/zaehlungen' },
+                { id: 'messungen', name: 'Messungen', path: '/messungen', element: measurement.urn },
+            ],
+        })
+        const node = nodesOf(membersOf(request, 'pipeline')[0]).find((candidate) => candidate.kind === 'source')
+        expect(node).toMatchObject({ sourceRef: source.urn, apiCallId: 'messungen' })
+        expect(node).not.toHaveProperty('apiCallRef')
+    })
+
     it('leaves port and structure at the node that writes to FROST, and its storage without either', () => {
         const request = buildInstallationRequest(bundleOf('urn:openurbanapps:usecase:luftqualitaet-sta'), POOL)
         const [sink] = membersOf(request, 'datasink')

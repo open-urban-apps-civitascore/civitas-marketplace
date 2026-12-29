@@ -540,7 +540,11 @@ export async function readUseCase(accessToken: string, datasetId: string): Promi
             continue
         }
         const summary = versionSummary(dto.dataStructureVersion)
-        if (summary) wantedVersions.set(summary.versionId, summary.dataStructureId)
+        // An API call can have a structure of its own. The platform lists those next to the one of the source.
+        const callVersions = Array.isArray(dto.apiCallDataStructureVersions) ? dto.apiCallDataStructureVersions.filter(isRecord) : []
+        for (const version of [summary, ...callVersions.map((row) => versionSummary(row.dataStructureVersion))]) {
+            if (version) wantedVersions.set(version.versionId, version.dataStructureId)
+        }
         // The platform nests a source's settings in `connector`, its kind inside as
         // `connectorType` (DataSourceOutputDTO, ConnectorConfiguration).
         const connector: Record<string, unknown> = isRecord(dto.connector) ? dto.connector : {}

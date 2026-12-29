@@ -29,13 +29,17 @@ import { VALIDATE_BUNDLE_SCRIPT } from '@/lib/export/validate-bundle-script'
  *   - identity: a structure's instance-minted URN becomes a catalogue URN
  *     (derived, stable); a catalogue-authored one (scope `standard`) travels
  *     unchanged. No other member states an identity, see memberUrn
- *   - references: every member gets a key, and so does every table of a sink.
- *     The ids and URNs the instance refers by become the key of what they mean
+ *   - references: every member gets a key, and so does every table of a sink
+ *     and every API call of a source. The ids and URNs the instance refers by
+ *     become the key of what they mean
  *   - secrets: never leave the instance — stripped and declared as install
- *     parameters instead, so the receiving instance asks for its own
+ *     parameters instead, so the receiving instance asks for its own. An
+ *     install sets top-level fields only, so what an HTTP source needs to sign
+ *     in is entered in the portal
  *   - addresses: the instance's broker and database hosts give way to the
  *     neutral defaults the catalogue's packages carry; the receiving
- *     instance sets its own through the same install parameters
+ *     instance sets its own through the same install parameters. The address of
+ *     an HTTP source stays: it is the service that the use case reads
  */
 
 export interface ExportOptions {
@@ -90,8 +94,8 @@ export interface ExportedPackage {
     refusals: string[]
 }
 
-/** Field names that carry credentials; matched case-insensitively as substrings. */
-const SECRET_KEY = /(password|passwd|secret|token|api[-_]?key|credential|private[-_]?key|client[-_]?secret)/i
+/** Field names that carry credentials; matched case-insensitively as substrings. A `tokenUrl` is an address. */
+const SECRET_KEY = /(password|passwd|secret|token(?![-_]?url)|api[-_]?key|credential|private[-_]?key|client[-_]?secret)/i
 const MASKED_VALUE = /^\*{3,}$/
 /** `scheme://user:password@host` — the password part is a credential in a URL-shaped value. */
 const URL_CREDENTIAL = /^([a-z][a-z0-9+.-]*:\/\/[^/@:]+):([^/@]*)@/i
@@ -200,74 +204,53 @@ function contentOf(kind: MemberKind, document: Record<string, unknown>): Record<
 }
 
 /**
- * Removes credentials from a connector configuration, in place on a copy.
- * Three shapes are recognised: a field whose NAME says secret, a value the
- * platform already masked on read (`********`), and a password inside a
- * URL-shaped value. Each removal is reported so the preview and the merge
- * request can say what the receiving instance has to supply.
+ * Removes credentials from a connector configuration, at any depth, on a copy.
+ * Four shapes are recognised: a field whose NAME says secret, the value of a
+ * header or query parameter whose `name` says so, a value the platform already
+ * masked on read (`********`), and a password inside a URL-shaped value. Each
+ * removal is reported so the preview and the merge request can say what the
+ * receiving instance has to supply.
+ *
+ * The platform answers null for a field nobody filled in, and reads null and no
+ * field alike. So such a field is left out, and a secret among them is none.
  */
 function stripSecrets(
     configuration: Record<string, unknown>,
     file: string,
     stripped: StrippedField[],
 ): Record<string, unknown> {
-    const clean: Record<string, unknown> = {}
-    for (const [key, value] of Object.entries(configuration)) {
-        if (SECRET_KEY.test(key)) {
-            stripped.push({ file, field: key, reason: 'secret' })
-            continue
-        }
-        if (typeof value === 'string' && MASKED_VALUE.test(value)) {
-            stripped.push({ file, field: key, reason: 'masked' })
-            continue
-        }
+    const strip = (value: unknown, field: string): unknown => {
         if (typeof value === 'string' && URL_CREDENTIAL.test(value)) {
-            clean[key] = value.replace(URL_CREDENTIAL, '$1@')
-            stripped.push({ file, field: key, reason: 'credential-in-url' })
-            continue
+            stripped.push({ file, field, reason: 'credential-in-url' })
+            return value.replace(URL_CREDENTIAL, '$1@')
         }
-        if (Array.isArray(value)) {
-            clean[key] = value.map((item) =>
-                typeof item === 'string' && URL_CREDENTIAL.test(item)
-                    ? (stripped.push({ file, field: key, reason: 'credential-in-url' }), item.replace(URL_CREDENTIAL, '$1@'))
-                    : item,
-            )
-            continue
-        }
-        clean[key] = value
+        if (Array.isArray(value)) return value.map((item, index) => strip(item, isRecord(item) ? `${field}[${index}]` : field))
+        return isRecord(value) ? stripFields(value, `${field}.`) : value
     }
-    return clean
-}
-
-/**
- * An HTTP source without the structures of its API calls. A call names its structure by the id of
- * the version on this instance. No other instance knows that id, so the install refuses it.
- */
-function withoutCallStructures(
-    configuration: Record<string, unknown>,
-    file: string,
-    warnings: string[],
-): Record<string, unknown> {
-    if (!Array.isArray(configuration.apiCalls)) return configuration
-    const apiCalls = configuration.apiCalls.map((call: unknown) => {
-        if (!isRecord(call)) return call
-        const { dataStructureVersionId, ...portable } = call
-        if (dataStructureVersionId) {
-            const name = stringOr(call.name, 'ohne Namen')
-            warnings.push(`${file}: der API-Aufruf ${name} verliert seine Datenstruktur, nach der Installation muss sie neu gewählt werden`)
+    const stripFields = (record: Record<string, unknown>, prefix: string): Record<string, unknown> => {
+        const clean: Record<string, unknown> = {}
+        for (const [key, value] of Object.entries(record)) {
+            if (value === null) continue
+            const field = `${prefix}${key}`
+            const saysSecret = SECRET_KEY.test(key) || (key === 'value' && SECRET_KEY.test(String(record.name)))
+            const isMasked = typeof value === 'string' && MASKED_VALUE.test(value)
+            if (saysSecret || isMasked) stripped.push({ file, field, reason: saysSecret ? 'secret' : 'masked' })
+            else clean[key] = strip(value, field)
         }
-        return portable
-    })
-    return { ...configuration, apiCalls }
+        return clean
+    }
+    return stripFields(configuration, '')
 }
 
+/** What an install asks for. A parameter sets a top-level field of the source, so nothing that lies deeper is one. */
 function installParameters(
     connectorType: string,
     document: Record<string, unknown>,
     strippedFields: string[],
 ): InstallParameter[] {
     const wanted = connectorType === 'sql' ? ['dsn', 'user', 'password'] : connectorType === 'mqtt' ? ['urls'] : []
-    const fields = new Set<string>([...wanted.filter((f) => f in document || strippedFields.includes(f)), ...strippedFields])
+    const topLevel = strippedFields.filter((field) => !/[.[]/.test(field))
+    const fields = new Set<string>([...wanted.filter((f) => f in document || topLevel.includes(f)), ...topLevel])
     return [...fields].map((field) => PARAMETER_LABELS[field] ?? { field, label: field })
 }
 
@@ -410,6 +393,20 @@ export function transformSnapshots(snapshots: InstanceSnapshot[], options: Expor
 
     // ── Sources ──
     const sourceKeys = new Map<string, string>() // platform id or configuration URN → key
+    const apiCallKeys = new Map<string, string>() // platform id of an API call → key
+    /** The API calls of a source by key, each with the key of the structure that only its answer has. */
+    const portableCalls = (apiCalls: Record<string, unknown>[], file: string) => {
+        const names = apiCalls.map((call, index) => stringOr(call.name, `API-Aufruf ${index + 1}`))
+        const keys = keysOf(names.map((name) => ({ name })))
+        return apiCalls.map(({ id, dataStructureVersionId, ...call }, index) => {
+            if (typeof id === 'string') apiCallKeys.set(id, keys[index])
+            if (typeof dataStructureVersionId !== 'string') return { key: keys[index], ...call }
+            const element = structureKeyOfVersion.get(dataStructureVersionId)
+            // Left as it is, the package check refuses the package and names the place.
+            if (!element) warnings.push(`${file}: die Datenstruktur ${dataStructureVersionId} des API-Aufrufs ${names[index]} ist nicht im Paket`)
+            return { key: keys[index], ...call, element: element ?? dataStructureVersionId }
+        })
+    }
     const sourceKeyList = keysOf(sources)
     sources.forEach((source, index) => {
         const key = sourceKeyList[index]
@@ -418,10 +415,10 @@ export function transformSnapshots(snapshots: InstanceSnapshot[], options: Expor
         if (source.configurationUrn) sourceKeys.set(logicalUrn(source.configurationUrn), key)
         const connectionType = source.connectorType.toLowerCase()
         const settings = Object.fromEntries(Object.entries(source.configuration).filter(([field]) => !CONNECTOR_META.has(field)))
-        const configuration = neutralAddresses(
-            connectionType,
-            withoutCallStructures(stripSecrets(settings, file, stripped), file, warnings),
-        )
+        const configuration = neutralAddresses(connectionType, stripSecrets(settings, file, stripped))
+        if (Array.isArray(configuration.apiCalls)) {
+            configuration.apiCalls = portableCalls(configuration.apiCalls.filter(isRecord), file)
+        }
         const element = structureKeyOfVersion.get(source.structureVersionId ?? '') ?? resolveStructure(source.configuration.element, file)
         if (!element) warnings.push(`${file}: die Quelle nennt keine Struktur - element fehlt`)
         const document: Record<string, unknown> = { connectionType, ...(element ? { element } : {}), ...configuration }
@@ -494,7 +491,7 @@ export function transformSnapshots(snapshots: InstanceSnapshot[], options: Expor
         const nodes = Array.isArray(model.nodes) ? model.nodes : []
         model.nodes = nodes.map((node) => {
             if (!isRecord(node)) return node
-            const { tableId, ...copy } = node
+            const { tableId, apiCallId, ...copy } = node
             for (const [field, kind] of NODE_REFERENCES) {
                 const reference = copy[field]
                 if (!isCoreUrn(reference)) continue
@@ -506,6 +503,11 @@ export function transformSnapshots(snapshots: InstanceSnapshot[], options: Expor
                 const sibling = keys.get(logicalUrn(reference)) ?? keys.get(platformIdOf(reference, kind) ?? '')
                 if (sibling) copy[field] = sibling
                 else warnings.push(`${file}: ${field} ${reference} gehört zu ${missing} des Pakets`)
+            }
+            if (typeof apiCallId === 'string') {
+                const apiCallRef = apiCallKeys.get(apiCallId)
+                if (apiCallRef) copy.apiCallRef = apiCallRef
+                else warnings.push(`${file}: der API-Aufruf ${apiCallId} gehört zu keiner Quelle des Pakets`)
             }
             if (typeof tableId === 'string') {
                 const table = tableRefs.get(tableId)

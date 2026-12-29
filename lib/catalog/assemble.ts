@@ -4,6 +4,7 @@ import {
     membersOf,
     NODE_REFERENCES,
     readDataSinkContent,
+    readDataSourceContent,
     readPackageManifest,
     type DataSinkContent,
     type MemberKind,
@@ -472,17 +473,38 @@ function assembleBundle(
         name: member.name,
         ...(member.description !== undefined ? { description: member.description } : {}),
     })
-    const connector = (member: PackageMember): Record<string, unknown> => {
-        const document = read(member)
-        requireString(document, 'connectionType', at(member))
-        if (document.element === undefined) return document
-        return { ...document, element: refer(member, 'element', document.element, 'datastructure') }
+    const contentOf = <T>(member: PackageMember, reader: (value: unknown) => { content: T } | { problems: string[] }): T => {
+        const result = reader(read(member))
+        if ('problems' in result) throw new CatalogIntegrityError(`${at(member)}: ${result.problems.join('; ')}`)
+        return result.content
     }
+    /** A source and each of its API calls may name a structure. */
+    const withStructure = <T extends { element?: unknown }>(from: PackageMember, part: T) =>
+        part.element === undefined ? part : { ...part, element: refer(from, 'element', part.element, 'datastructure') }
+
+    const apiCallKeys = new Map<string, string[]>() // key of a source → keys of its API calls
+    const dataSources = membersOf(manifest, 'datasource').map((member) => {
+        const { apiCalls, ...connector } = contentOf(member, readDataSourceContent)
+        requireString(connector, 'connectionType', at(member))
+        apiCallKeys.set(member.key, (apiCalls ?? []).map((call) => call.key))
+        const document = {
+            ...withStructure(member, connector),
+            ...(apiCalls ? { apiCalls: apiCalls.map((call) => withStructure(member, call)) } : {}),
+        }
+        return { ...header(member), document, parameters: member.parameters }
+    })
+    /** An API call is named by its key inside the source that `sourceRef` names next to it. */
+    const requireApiCall = (from: PackageMember, { sourceRef, apiCallRef }: Record<string, unknown>): void => {
+        if (!apiCallKeys.get(String(sourceRef))?.some((key) => key === apiCallRef)) {
+            throw new CatalogIntegrityError(
+                `${at(from)}: apiCallRef '${String(apiCallRef)}' names no API call of datasource '${String(sourceRef)}'`,
+            )
+        }
+    }
+
     const storages = new Map<string, DataSinkContent>() // key → content
     const dataSinks = membersOf(manifest, 'datasink').map((member) => {
-        const result = readDataSinkContent(read(member))
-        if ('problems' in result) throw new CatalogIntegrityError(`${at(member)}: ${result.problems.join('; ')}`)
-        const { content } = result
+        const content = contentOf(member, readDataSinkContent)
         // The platform keeps one storage of a type per dataset and refuses a package with a second one.
         const twin = membersOf(manifest, 'datasink').find(
             (other) => other.dataSet === member.dataSet && storages.get(other.key)?.connectionType === content.connectionType,
@@ -524,11 +546,7 @@ function assembleBundle(
     const bundle: UseCaseEntry['bundle'] = {
         dataSets: manifest.dataSets.map((dataSet) => ({ ...dataSet, urn: memberUrn(manifest, 'dataset', dataSet.key) })),
         dataStructures,
-        dataSources: membersOf(manifest, 'datasource').map((member) => ({
-            ...header(member),
-            document: connector(member),
-            parameters: member.parameters,
-        })),
+        dataSources,
         mappings: membersOf(manifest, 'mapping').map((member) => {
             const document = read(member)
             if (!isRecord(document.fields)) {
@@ -554,6 +572,7 @@ function assembleBundle(
                 for (const [field, kind] of NODE_REFERENCES) {
                     if (node[field]) resolved[field] = refer(member, field, node[field], kind)
                 }
+                if (node.apiCallRef !== undefined) requireApiCall(member, node)
                 if (node.tableRef !== undefined) requireTable(member, node)
                 return resolved
             })

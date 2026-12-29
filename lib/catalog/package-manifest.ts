@@ -24,6 +24,9 @@ import { compactName } from '@/lib/export/names'
  * - A dataset has at most one storage (data sink) of a type. A PostGIS storage lists its tables, and
  *   a pipeline node or a layer names one of them by its key: `tableRef`, next to `sinkRef`. A FROST
  *   storage states nothing else: `port` and `element` belong to the pipeline node that writes to it.
+ * - An HTTP source lists its API calls, and a pipeline node names one of them by its key:
+ *   `apiCallRef`, next to `sourceRef`. An API call answers with the data structure of its source,
+ *   unless it names one of its own as its `element`.
  * - A package states one kind of identity itself: the `$id` of a data structure, because structures
  *   refer to each other by it. Every other identity is derived from the package id, the kind and
  *   the key (`memberUrn` in lib/export/urn). So a key must not change once published.
@@ -206,6 +209,33 @@ export const NODE_REFERENCES = [
     ['element', 'datastructure'],
 ] as const
 
+/** A field whose value is an id that only one instance knows. A package has another field for it. */
+const idOfOneInstance = (instead: string) => z.never({ error: `belongs to one instance, ${instead}` }).optional()
+
+const apiCallSchema = z.looseObject(
+    {
+        key: keySchema(MEMBER_KEY_MAX),
+        /** The key of the data structure of its answer, if it is not the one of the source. */
+        element: text.optional(),
+        id: idOfOneInstance('a package names an API call by its key'),
+        dataStructureVersionId: idOfOneInstance('a package names the structure by its key as element'),
+    },
+    { error: 'must be an object' },
+)
+
+/** The content of a data source's file. Only the API calls have rules here: the platform checks the fields of a connector. */
+const dataSourceContentSchema = z
+    .looseObject({ apiCalls: z.array(apiCallSchema, { error: 'must be a list' }).optional() })
+    .check((ctx) => {
+        const { apiCalls = [] } = ctx.value
+        apiCalls.forEach(({ key }, index) => {
+            if (!apiCalls.slice(0, index).some((call) => call.key === key)) return
+            ctx.issues.push({ code: 'custom', input: ctx.value, path: ['apiCalls', index, 'key'], message: `'${key}' is used twice` })
+        })
+    })
+
+export type DataSourceContent = z.infer<typeof dataSourceContentSchema>
+
 const sinkTableSchema = z.strictObject({
     key: keySchema(MEMBER_KEY_MAX),
     /** The name in the database. */
@@ -272,9 +302,18 @@ export function readPackageManifest(value: unknown): { manifest: PackageManifest
     return parsed.success ? { manifest: parsed.data } : { problems: problemsOf(parsed.error) }
 }
 
+function readContent<T>(schema: z.ZodType<T>, value: unknown): { content: T } | { problems: string[] } {
+    if (!isObject(value)) return { problems: ['must be an object'] }
+    const parsed = schema.safeParse(value)
+    return parsed.success ? { content: parsed.data } : { problems: problemsOf(parsed.error) }
+}
+
+/** Reads an untyped JSON value as the content of a data source's file, or everything that is wrong with it. */
+export function readDataSourceContent(value: unknown): { content: DataSourceContent } | { problems: string[] } {
+    return readContent(dataSourceContentSchema, value)
+}
+
 /** Reads an untyped JSON value as the content of a data sink's file, or everything that is wrong with it. */
 export function readDataSinkContent(value: unknown): { content: DataSinkContent } | { problems: string[] } {
-    if (!isObject(value)) return { problems: ['must be an object'] }
-    const parsed = dataSinkContentSchema.safeParse(value)
-    return parsed.success ? { content: parsed.data } : { problems: problemsOf(parsed.error) }
+    return readContent(dataSinkContentSchema, value)
 }

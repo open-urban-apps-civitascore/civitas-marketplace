@@ -208,28 +208,93 @@ describe('transformSnapshot', () => {
         ])
     })
 
-    it('takes the structure out of an API call, which names it by its id on this instance', () => {
-        const http = snapshot()
-        http.sources[0] = {
-            ...http.sources[0],
-            connectorType: 'HTTP',
-            configuration: {
-                baseUrl: 'https://daten.example',
-                apiCalls: [
-                    { id: 'call-1', name: 'Bäume', path: '/baeume', dataStructureVersionId: '3f1c2a9e-6d0b-4c57-9a41-0e5b7d2c8f10' },
-                    { id: 'call-2', name: 'Arten', path: '/arten' },
-                ],
-            },
+    describe('a source over HTTP', () => {
+        const KIEZ_CALL = { id: 'call-kiez', name: 'Bäume im Kiez', method: 'GET', path: '/kiez', headers: null, pagination: null, dataStructureVersionId: 'v-kiez' }
+        const TREE_CALL = { id: 'call-baeume', name: 'Bäume', method: 'GET', path: '/baeume', headers: null, pagination: null, dataStructureVersionId: null }
+
+        /** The Kataster behind a REST interface, as the platform answers: a field without a value is null. */
+        function overHttp(connector: Record<string, unknown> = {}): InstanceSnapshot {
+            const http = snapshot()
+            http.sources[0] = {
+                ...http.sources[0],
+                connectorType: 'HTTP',
+                configuration: { baseUrl: 'https://daten.example', authentication: { type: 'NONE' }, apiCalls: [KIEZ_CALL, TREE_CALL], ...connector },
+            }
+            const { model } = http.pipelines[0]
+            const [source, ...others] = model.nodes as Record<string, unknown>[]
+            model.nodes = [{ ...source, apiCallId: TREE_CALL.id }, ...others]
+            return http
         }
-        const out = transformSnapshot(http, options)
-        expect(parse(out.files, 'core-ir/baumkataster-db.datasource.json').apiCalls).toEqual([
-            { id: 'call-1', name: 'Bäume', path: '/baeume' },
-            { id: 'call-2', name: 'Arten', path: '/arten' },
-        ])
-        expect(out.warnings).toEqual([
-            'baumkataster-db.datasource.json: der API-Aufruf Bäume verliert seine Datenstruktur, nach der Installation muss sie neu gewählt werden',
-        ])
-        expect(checkPackage(out.files)).toEqual([])
+        const sourceOf = (files: Record<string, string>) => parse(files, 'core-ir/baumkataster-db.datasource.json')
+        const sourceNodeOf = (files: Record<string, string>) =>
+            (parse(files, 'core-ir/kataster-import.pipeline.json').nodes as Record<string, unknown>[])[0]
+
+        it('names its API calls by key, at the source and at the node that reads one, and so the structure of an answer', () => {
+            const out = transformSnapshot(overHttp(), options)
+            expect(sourceOf(out.files)).toEqual({
+                connectionType: 'http',
+                element: 'baumkataster-zeile',
+                baseUrl: 'https://daten.example',
+                authentication: { type: 'NONE' },
+                apiCalls: [
+                    { key: 'baeume-im-kiez', name: 'Bäume im Kiez', method: 'GET', path: '/kiez', element: 'kiez-baum' },
+                    { key: 'baeume', name: 'Bäume', method: 'GET', path: '/baeume' },
+                ],
+            })
+            expect(sourceNodeOf(out.files)).toEqual({
+                id: 'n-source', kind: 'source', sourceRef: 'baumkataster-db', apiCallRef: 'baeume', 'x-ui-position': { x: 0, y: 120 },
+            })
+            expect(out.warnings).toEqual([])
+            expect(checkPackage(out.files)).toEqual([])
+        })
+
+        it('says so when a node reads an API call that does not travel, and the package check refuses it', () => {
+            const out = transformSnapshot(overHttp({ apiCalls: [KIEZ_CALL] }), options)
+            expect(sourceNodeOf(out.files)).not.toHaveProperty('apiCallRef')
+            expect(out.warnings).toEqual(['kataster-import.pipeline.json: der API-Aufruf call-baeume gehört zu keiner Quelle des Pakets'])
+            expect(checkPackage(out.files)).toEqual([
+                "core-ir/kataster-import.pipeline.json: source node 'n-source' names no API call, its apiCallRef is missing",
+            ])
+        })
+
+        it('says so when the structure of an API call could not be read, and the package check refuses it', () => {
+            const out = transformSnapshot(overHttp({ apiCalls: [{ ...TREE_CALL, dataStructureVersionId: 'v-weg' }] }), options)
+            expect(out.warnings).toEqual(['baumkataster-db.datasource.json: die Datenstruktur v-weg des API-Aufrufs Bäume ist nicht im Paket'])
+            expect(checkPackage(out.files)).toEqual([
+                expect.stringContaining("datasource 'baumkataster-db': element 'v-weg' names no datastructure of the package"),
+            ])
+        })
+
+        it.each([
+            [{ type: 'BASIC', username: 'kataster' }, { password: '********' }],
+            [{ type: 'BEARER_TOKEN' }, { token: '********' }],
+            [{ type: 'API_TOKEN', name: 'appid', in: 'QUERY' }, { value: '********' }],
+            [{ type: 'OAUTH2', tokenUrl: 'https://anmeldung.example/token', clientId: 'kataster', scope: 'lesen' }, { clientSecret: '********' }],
+            [{ type: 'CLIENT_CERTIFICATE' }, { certificate: '********', privateKey: '********' }],
+        ])('shares its authentication $type without the credentials', (open, credentials) => {
+            const out = transformSnapshot(overHttp({ authentication: { ...open, ...credentials } }), options)
+            expect(sourceOf(out.files).authentication).toEqual(open)
+            expect(out.stripped.map(({ field }) => field)).toEqual(Object.keys(credentials).map((field) => `authentication.${field}`))
+        })
+
+        it('strips a header and a parameter that carry a credential, and declares no install parameter for them', () => {
+            const call = {
+                ...TREE_CALL,
+                queryParameters: [{ name: 'bezirk', value: 'mitte' }, { name: 'api_key', value: 'geheim' }],
+                headers: [{ name: 'X-Auth-Token', value: 'geheim' }],
+            }
+            const out = transformSnapshot(overHttp({ apiCalls: [call] }), options)
+            expect(sourceOf(out.files).apiCalls).toMatchObject([
+                { queryParameters: [{ name: 'bezirk', value: 'mitte' }, { name: 'api_key' }], headers: [{ name: 'X-Auth-Token' }] },
+            ])
+            expect(JSON.stringify(out.files)).not.toContain('geheim')
+            expect(out.stripped.map(({ field, reason }) => [field, reason])).toEqual([
+                ['apiCalls[0].headers[0].value', 'secret'],
+                ['apiCalls[0].queryParameters[1].value', 'secret'],
+            ])
+            // An install parameter sets a top-level field. What lies deeper is entered in the portal.
+            expect(membersOf(out.manifest, 'datasource')[0]).not.toHaveProperty('parameters')
+        })
     })
 
     it('keeps catalogue identities and derives instance-minted ones to the published values', () => {
@@ -289,6 +354,18 @@ describe('transformSnapshot', () => {
         expect(member.parameters?.map((p) => p.field).sort()).toEqual(['dsn', 'password', 'user', 'zugang'])
         // The field name decides first (password → secret), the masked value second (zugang → masked).
         expect(pkg.stripped.map((s) => s.reason).sort()).toEqual(['credential-in-url', 'masked', 'secret'])
+    })
+
+    it('leaves out what a source does not state, and asks for no credential that it never had', () => {
+        const open = snapshot()
+        const configuration = { urls: ['tcp://broker.intern:1883'], topics: ['baeume/+'], user: null, password: null }
+        open.sources[0] = { ...open.sources[0], connectorType: 'MQTT', configuration }
+        const out = transformSnapshot(open, options)
+        expect(parse(out.files, 'core-ir/baumkataster-db.datasource.json')).toEqual({
+            connectionType: 'mqtt', element: 'baumkataster-zeile', urls: ['tcp://civitas-mosquitto:1883'], topics: ['baeume/+'],
+        })
+        expect(out.stripped).toEqual([])
+        expect(membersOf(out.manifest, 'datasource')[0].parameters?.map(({ field }) => field)).toEqual(['urls'])
     })
 
     it('rewrites the pipeline graph to the keys of its siblings, and keeps the layout', () => {
