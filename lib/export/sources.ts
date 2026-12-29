@@ -1,10 +1,11 @@
 import type { CatalogSummary } from '@/lib/catalog/types'
 import type { DatasetListing } from '@/lib/export/portal-reader'
 import { exportMetadataSchema, type ExportMetadata } from '@/lib/export/metadata'
-import { installedDataSet, type DataSetLine } from '@/lib/installation-dataset'
+import { parseCoreUrn } from '@/lib/export/urn'
+import type { DataSetLine } from '@/lib/installation-dataset'
 
 export interface ExportInstallation {
-    /** One line per artifact the install made; the `DATA_SET` line names the dataset (installedDataSet). */
+    /** One line per artifact the install made; each `DATA_SET` line names a dataset. */
     artifacts?: DataSetLine[]
     /** The id of the installed package: the catalogue id of the entry it came from. */
     packageId?: string
@@ -15,6 +16,8 @@ export interface ExportSource extends DatasetListing {
     catalog?: { id: string; displayName: string; description: string; version: string; maintainer: string; license: string; keywords: string[]; metadata: ExportMetadata }
     /** The package the one active installation made this dataset from, also once its catalogue entry is gone. */
     installedFrom?: string
+    /** The subject area of that package, which its next version keeps. */
+    domain?: string
     notice?: string
     /**
      * Whether an active installation made this dataset: installed from the
@@ -41,11 +44,14 @@ export interface ExportSource extends DatasetListing {
  */
 export function exportSources(datasets: DatasetListing[], installations: ExportInstallation[] | undefined, catalog: CatalogSummary[]): ExportSource[] {
     return datasets.map((dataset) => {
-        const matches = (installations ?? []).filter((row) => installedDataSet(row.artifacts).id === dataset.id && !row.uninstalledAt && row.packageId)
+        const lineIn = (row: ExportInstallation) => row.artifacts?.find((line) => line.artifactType === 'DATA_SET' && line.shellId === dataset.id)
+        const matches = (installations ?? []).filter((row) => !row.uninstalledAt && row.packageId && lineIn(row))
         const known = installations ? { installed: matches.length > 0 } : {}
         const ids = new Set(matches.map((row) => row.packageId))
         if (ids.size > 1) return { ...dataset, ...known, notice: 'Mehrere Katalogzuordnungen: bitte die Angaben selbst ergänzen.' }
-        const from = ids.size === 1 ? { installedFrom: [...ids][0] as string } : {}
+        // The dataset's identity in the package says the subject area, also without the catalogue entry.
+        const domain = matches.map((row) => parseCoreUrn(lineIn(row)?.origin)?.domain).find(Boolean)
+        const from = ids.size === 1 ? { installedFrom: [...ids][0] as string, ...(domain ? { domain } : {}) } : {}
         const entry = catalog.find((row) => ids.has(row.id) && !row.revoked)
         if (!entry) return { ...dataset, ...known, ...from, ...(matches.length ? { notice: 'Der ursprüngliche Katalogeintrag ist nicht verfügbar.' } : {}) }
         const { id, displayName, description, version, maintainer, license, keywords, themes } = entry

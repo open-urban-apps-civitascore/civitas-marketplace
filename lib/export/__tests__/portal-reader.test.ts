@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { isSafeDatasetId, PortalReadError, readUseCase } from '@/lib/export/portal-reader'
+import { isSafeDatasetId, listDatasets, PortalReadError, readUseCase } from '@/lib/export/portal-reader'
 import { transformSnapshot, type ExportOptions } from '@/lib/export/transform'
 
 import { portalModel } from './portal-structure'
@@ -242,15 +242,34 @@ const options: ExportOptions = {
     provenance: { datasetId: DATASET, datasetName: 'Jungbaum-Bewässerung', exportedAt: '2026-10-11' },
 }
 
+beforeEach(() => {
+    vi.stubEnv('API_BASE_URL', 'http://portal.test')
+    vi.stubEnv('API_PORT', '8080')
+})
+afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+})
+
+describe('listDatasets', () => {
+    it('reads what tells the datasets apart: name, status and data pool', async () => {
+        fakePortal({
+            '/v1/datasets?size=200&page=0': {
+                content: [
+                    { id: 'a', name: 'Bäume', description: 'Alle Bäume', dataSetStatus: 'AVAILABLE', datapool: { id: 'p', name: 'Umwelt' } },
+                    { id: 'b', name: 'Luft', dataSetStatus: 'DRAFT', datapool: null },
+                ],
+                last: true,
+            },
+        })
+        expect(await listDatasets('token')).toEqual([
+            { id: 'a', name: 'Bäume', description: 'Alle Bäume', status: 'AVAILABLE', pool: 'Umwelt' },
+            { id: 'b', name: 'Luft', status: 'DRAFT' },
+        ])
+    })
+})
+
 describe('readUseCase', () => {
-    beforeEach(() => {
-        vi.stubEnv('API_BASE_URL', 'http://portal.test')
-        vi.stubEnv('API_PORT', '8080')
-    })
-    afterEach(() => {
-        vi.unstubAllEnvs()
-        vi.unstubAllGlobals()
-    })
 
     it('reads all six structures, each in the version that a source, a table or a node pins', async () => {
         fakePortal(instanceRoutes())

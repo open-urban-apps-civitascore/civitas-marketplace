@@ -8,7 +8,7 @@ import type { NewVersionFill } from '@/lib/export/new-version-fill'
 import type { ExportReadiness, ExportTarget } from '@/lib/export/config'
 import type { ExportSource } from '@/lib/export/sources'
 import { draftStart, draftStartedOn, draftStepAt, draftTime, type ShareDraft } from '@/lib/export/share-drafts'
-import { busyOptions, sourceOptions, type ListingState } from '@/lib/export/source-options'
+import { alongsideOptions, busyOptions, sourceOptions, type ListingState } from '@/lib/export/source-options'
 import { reasonWords, removalDeclineShown } from '@/lib/export/declines'
 import {
     asksWhatChanged,
@@ -319,7 +319,7 @@ function ExportEditor({ source, sources, targets, readiness, mayShare, catalogUr
     const [dashboardExcluded, setDashboardExcluded] = useState<ReadonlySet<string>>(() => new Set())
     // Further datasets that travel in the same package, each as a dataset of its own. Not kept in a draft yet.
     const [moreDatasetIds, setMoreDatasetIds] = useState<ReadonlySet<string>>(() => new Set())
-    const otherSources = sources.filter((other) => other.id !== source.id)
+    const furtherDatasets = alongsideOptions(source, sources)
     const toggleMoreDataset = (id: string) => {
         setMoreDatasetIds((chosen) => {
             const next = new Set(chosen)
@@ -641,16 +641,16 @@ function ExportEditor({ source, sources, targets, readiness, mayShare, catalogUr
                         dashboards={inventory.dashboards} dashboardExcluded={dashboardExcluded} onToggleDashboard={toggleDashboard} />
                     {lacksStructure && <Notice tone="warn" title="Es fehlt eine eigene Datenstruktur">Ohne eigene Datenstruktur lässt sich das Paket nicht teilen - die Paketprüfung verlangt mindestens eine.</Notice>}
                     {!!inventory.warnings.length && <Notice tone="warn" title="Hinweise zum Inhalt"><NoticeList items={inventory.warnings} /></Notice>}
-                    {otherSources.length > 0 && <fieldset className="flex flex-col gap-2 border-t pt-4">
+                    {furtherDatasets.length > 0 && <fieldset className="flex flex-col gap-2 border-t pt-4">
                         <legend className="text-sm font-medium">Weitere Datensätze ins Paket</legend>
                         <p className="text-xs text-muted-foreground">Jeder kommt als eigener Datensatz ins Paket, gemeinsame Datenstrukturen und Datenquellen nur einmal. Seine Demo-Daten wählst du darunter aus. Dashboards kommen nur aus „{source.name}“.</p>
-                        {otherSources.map((other) => {
+                        {furtherDatasets.map(({ source: other, detail }) => {
                             const ticked = moreDatasetIds.has(other.id)
                             const read = ticked ? moreInventories[other.id] : undefined
                             return <div key={other.id} className="flex flex-col gap-2">
                                 <label className="flex items-center gap-2 text-sm">
                                     <input type="checkbox" checked={ticked} disabled={pending} onChange={() => toggleMoreDataset(other.id)} />
-                                    {other.name}
+                                    <span>{other.name} {detail && <span className="text-xs text-muted-foreground">{detail}</span>}</span>
                                 </label>
                                 {ticked && (!read ? <Pending>Demo-Daten von „{other.name}“ werden gelesen …</Pending>
                                     : read.error ? <Notice tone="error" title={`„${other.name}“ ließ sich nicht lesen`} action={<Button onClick={() => reloadMore(other.id)}>Erneut laden</Button>}>{read.error}</Notice>

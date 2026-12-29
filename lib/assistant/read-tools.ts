@@ -2,7 +2,7 @@ import { resolveCatalogEntry } from '@/lib/catalog/source'
 import { fedSource, isDataStructureEntry, type CatalogEntry } from '@/lib/catalog/types'
 import { fetchDatasetOverview } from '@/lib/datapool-of-dataset'
 import { fetchDatapools } from '@/lib/datapools'
-import { installedDataSet } from '@/lib/installation-dataset'
+import { installedDataSets } from '@/lib/installation-dataset'
 import { partitionInstallations, readAllInstallations } from '@/lib/installation-list'
 import type { InstallationReceipt } from '@/lib/install-payload'
 import { getAccessToken } from '@/lib/session'
@@ -154,10 +154,15 @@ export const READ_TOOLS: ReadTool[] = [
             const { active, history } = partitionInstallations(list.rows)
             if (active.length === 0) return `Nichts installiert. Früher deinstalliert: ${history.length}.`
             // The pool and status live on the dataset, not on the installation record.
-            const dataSets = active.map((row) => installedDataSet(row.artifacts))
-            const overviews = await Promise.all(
-                dataSets.map(({ id }) => (id ? fetchDatasetOverview(id, accessToken) : null)),
-            )
+            const describe = async ({ id, name }: { id?: string; name?: string }) => {
+                const overview = id ? await fetchDatasetOverview(id, accessToken) : null
+                const facts = [
+                    overview?.datapool && `Datenpool „${overview.datapool.name}“`,
+                    overview?.status && `Status ${overview.status}`,
+                ].filter(Boolean)
+                return `Datensatz „${name ?? '–'}“${facts.length ? ` (${facts.join(', ')})` : ''}`
+            }
+            const dataSets = await Promise.all(active.map((row) => Promise.all(installedDataSets(row.artifacts).map(describe))))
             const lines = active.map((row, index) => {
                 const kinds = new Map<string, number>()
                 for (const line of row.artifacts ?? []) {
@@ -165,11 +170,8 @@ export const READ_TOOLS: ReadTool[] = [
                     kinds.set(kind, (kinds.get(kind) ?? 0) + 1)
                 }
                 const made = [...kinds].map(([kind, count]) => `${count}× ${kind}`).join(', ')
-                const overview = overviews[index]
-                const pool = overview?.datapool ? `, Datenpool „${overview.datapool.name}“` : ''
-                const status = overview?.status ? `, Status ${overview.status}` : ''
                 const origin = row.packageId?.startsWith('urn:openurbanapps:usecase:assistent-') ? ' [vom Assistenten erzeugt]' : ''
-                return `- Paket ${row.packageId ?? '?'} v${row.packageVersion ?? '?'}${origin}: Datensatz „${dataSets[index].name ?? '–'}“${pool}${status}${row.installedAt ? `, installiert ${row.installedAt}` : ''}${made ? ` (${made})` : ''}`
+                return `- Paket ${row.packageId ?? '?'} v${row.packageVersion ?? '?'}${origin}: ${dataSets[index].join(', ') || 'kein Datensatz'}${row.installedAt ? `, installiert ${row.installedAt}` : ''}${made ? ` (${made})` : ''}`
             })
             return [`Aktiv (${active.length}):`, ...lines, `Früher deinstalliert: ${history.length}.`].join('\n')
         },

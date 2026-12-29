@@ -590,6 +590,10 @@ describe('the Steckbrief a new version starts with', () => {
             keywords: 'bäume, grün',
             changeNote: '',
         })
+        // An installed package keeps its subject area; a shared version of it says it again.
+        const installed = { ...DATASET, installedFrom: 'urn:stadt:usecase:baeume', domain: 'mobility' }
+        expect(startingBasics(installed, defaults).domain).toBe('mobility')
+        expect(startingBasics(installed, defaults, { fill: filled }).domain).toBe('environment')
         // Nothing shared, nothing read yet: as before rc.7.
         expect(startingBasics({ ...DATASET, description: 'Bäume' }, defaults)).toEqual({
             displayName: 'Baumkataster Mitte',

@@ -11,7 +11,7 @@
  * stays testable without the framework.
  */
 
-import { installedDataSet, type DataSetLine } from '@/lib/installation-dataset'
+import { installedDataSets, type DataSetLine } from '@/lib/installation-dataset'
 
 const PAGE_SIZE = 200
 
@@ -76,8 +76,8 @@ export function activeInstallationOf<
 
 /**
  * The name an installation goes by on the page "Installiert" and in its
- * overview. A use case installs a dataset, and the dataset names it (its
- * `DATA_SET` line, see installedDataSet). A data structure installs none, but
+ * overview. A use case installs datasets, and their names are its name (their
+ * `DATA_SET` lines, see installedDataSets). A data structure installs none, but
  * its package holds the structure alone, so the one artifact names it. The
  * package id comes after that, and the record's own id last, so the heading is
  * never empty.
@@ -89,7 +89,8 @@ export function installationTitle(row: {
 }): string {
     const artifacts = row.artifacts ?? []
     const onlyArtifactName = artifacts.length === 1 ? artifacts[0].name : undefined
-    return installedDataSet(artifacts).name || onlyArtifactName || row.packageId || row.id
+    const dataSetNames = installedDataSets(artifacts).flatMap(({ name }) => name ?? [])
+    return dataSetNames.join(', ') || onlyArtifactName || row.packageId || row.id
 }
 
 /**

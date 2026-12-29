@@ -151,6 +151,15 @@ describe('installationTitle', () => {
         ).toBe('Verkehrszählung')
     })
 
+    it('names a use case after all its datasets', () => {
+        const artifacts = [
+            { artifactType: 'DATA_SET', name: 'Luft' },
+            { artifactType: 'DATA_SOURCE', name: 'Feed' },
+            { artifactType: 'DATA_SET', name: 'Bäume' },
+        ]
+        expect(installationTitle({ id: 'installation', artifacts })).toBe('Luft, Bäume')
+    })
+
     it('names a structure after its one artifact, not after the package id', () => {
         // The case that put the URN into the heading: a structure installs no dataset.
         expect(

@@ -10,7 +10,7 @@ export function displayNameOf(title: string | undefined, version: string): strin
     return match && match[2] === version ? match[1] : undefined
 }
 
-/** The domain the parts were re-identified in; the manifest keeps it only inside the URNs. */
+/** The domain the parts were re-identified in; a manifest before format 4 keeps it only inside the URNs. */
 export function domainOf(description: string | null | undefined): string | undefined {
     return description?.match(/^Publisher `[a-z0-9]+`, domain `([a-z0-9]{2,40})`$/m)?.[1]
 }

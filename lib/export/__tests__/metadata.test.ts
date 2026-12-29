@@ -232,6 +232,26 @@ describe('sharing metadata', () => {
         expect(exportSources(datasets, undefined, []).map((source) => source.installed)).toEqual([undefined, undefined, undefined])
     })
 
+    it('knows every dataset that a package brought, and the subject area the package had', () => {
+        const line = (shellId: string, name: string) =>
+            ({ artifactType: 'DATA_SET', shellId, name, origin: `urn:core:standard:stadt:dataset:environment:${shellId}:aaaaaaaaaa` })
+        const both = {
+            packageId: 'urn:stadt:usecase:luft-und-baeume',
+            artifacts: [
+                // A structure keeps the subject area of the package it was first shared in.
+                { artifactType: 'DATA_STRUCTURE', shellId: 's', name: 'Zählung', origin: 'urn:core:standard:anderswo:datastructure:mobility:zaehlung:bbbbbbbbbb' },
+                line('luft', 'Luft'),
+                line('baeume', 'Bäume'),
+            ],
+        }
+        const datasets = [{ id: 'luft', name: 'Luft' }, { id: 'baeume', name: 'Bäume' }, { id: 'own', name: 'Eigener' }]
+        expect(exportSources(datasets, [both], []).map(({ installed, installedFrom, domain }) => ({ installed, installedFrom, domain }))).toEqual([
+            { installed: true, installedFrom: 'urn:stadt:usecase:luft-und-baeume', domain: 'environment' },
+            { installed: true, installedFrom: 'urn:stadt:usecase:luft-und-baeume', domain: 'environment' },
+            { installed: false, installedFrom: undefined, domain: undefined },
+        ])
+    })
+
     it('keeps the package an installation came from, also once its catalogue entry is gone, and only an unambiguous one', () => {
         const [gone] = exportSources([{ id: 'installed', name: 'Jungbaum test2' }], [installation('installed', 'urn:x:usecase:jungbaum-test-2')], [])
         expect(gone).toMatchObject({ installedFrom: 'urn:x:usecase:jungbaum-test-2', notice: 'Der ursprüngliche Katalogeintrag ist nicht verfügbar.' })

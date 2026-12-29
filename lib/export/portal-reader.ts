@@ -27,6 +27,8 @@ export interface DatasetListing {
     name: string
     description?: string
     status?: string
+    /** The name of its data pool. */
+    pool?: string
 }
 
 export interface SnapshotStructure {
@@ -204,6 +206,7 @@ export async function listDatasets(accessToken: string): Promise<DatasetListing[
         name: typeof row.name === 'string' ? row.name : String(row.id),
         description: typeof row.description === 'string' ? row.description : undefined,
         status: typeof row.dataSetStatus === 'string' ? row.dataSetStatus : undefined,
+        pool: isRecord(row.datapool) ? optionalString(row.datapool.name) : undefined,
     }))
 }
 

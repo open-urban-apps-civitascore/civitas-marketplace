@@ -27,14 +27,34 @@ function originLabel(installed: boolean | undefined): string | undefined {
     return installed ? 'aus dem Katalog installiert' : 'hier angelegt'
 }
 
+/** What tells a dataset apart from another one of the same name; undefined when nothing is known. */
+function detailOf(source: ExportSource, origin = originLabel(source.installed)): string | undefined {
+    // A status the portal adds later stays out rather than showing up as an English code word.
+    const status = source.status ? DATASET_STATUS_LABELS[source.status] : undefined
+    return [status, origin, source.pool && `Datenpool „${source.pool}“`].filter(Boolean).join(' · ') || undefined
+}
+
+const byName = (a: ExportSource, b: ExportSource) => a.name.localeCompare(b.name, 'de')
+
+/**
+ * The further datasets for the package of `source`. Those that the same installed package brought
+ * come first and say so: a new version without them is a package without them.
+ */
+export function alongsideOptions(source: ExportSource, sources: readonly ExportSource[]): { source: ExportSource; detail?: string }[] {
+    const samePackage = (other: ExportSource) => source.installedFrom !== undefined && other.installedFrom === source.installedFrom
+    const others = sources.filter((other) => other.id !== source.id).sort(byName)
+    return [...others.filter(samePackage), ...others.filter((other) => !samePackage(other))].map((other) => {
+        const detail = samePackage(other) ? detailOf(other, 'aus demselben Paket installiert') : detailOf(other)
+        return { source: other, ...(detail ? { detail } : {}) }
+    })
+}
+
 export function sourceOptions(sources: ExportSource[], drafts: ShareDraft[], listing?: ListingState, opened: OpenedChoice = {}): SourceOption[] {
     const started = new Map(drafts.map((draft) => [draft.datasetId, draft]))
     return [...sources]
-        .sort((a, b) => a.name.localeCompare(b.name, 'de'))
+        .sort(byName)
         .map((source) => {
-            // A status the portal adds later stays out rather than showing up as an English code word.
-            const status = source.status ? DATASET_STATUS_LABELS[source.status] : undefined
-            const detail = [status, originLabel(source.installed)].filter(Boolean).join(' · ')
+            const detail = detailOf(source)
             const draft = started.get(source.id)
             const stage =
                 listing?.state === 'read'

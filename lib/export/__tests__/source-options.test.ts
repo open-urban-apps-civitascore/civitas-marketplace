@@ -5,7 +5,7 @@ import { metadataDraft } from '@/lib/export/metadata'
 import type { ShareDraft } from '@/lib/export/share-drafts'
 import type { ShareProposal, SharedPackageRow } from '@/lib/export/share-listing'
 import { shareTabs } from '@/lib/export/share-tabs'
-import { busyOptions, sourceOptions, type ListingState } from '@/lib/export/source-options'
+import { alongsideOptions, busyOptions, sourceOptions, type ListingState } from '@/lib/export/source-options'
 import type { ExportSource } from '@/lib/export/sources'
 
 const draft = (datasetId: string, facts: Partial<ShareDraft> = {}): ShareDraft => ({
@@ -32,6 +32,17 @@ describe('the choices of „Auswählen“', () => {
             // The portal's name, not the catalogue's: it is the dataset being chosen.
             { value: 'b', label: 'Bodenfeuchte', detail: 'Entwurf · aus dem Katalog installiert' },
             { value: 'c', label: 'Regenmessnetz', detail: 'Bereit zur Freigabe · hier angelegt' },
+        ])
+    })
+
+    it('names the data pool, which tells two datasets of one name apart', () => {
+        const options = sourceOptions([
+            { id: 'a', name: 'Bäume', status: 'AVAILABLE', installed: true, pool: 'Umwelt' },
+            { id: 'b', name: 'Bäume', status: 'AVAILABLE', installed: true, pool: 'Test' },
+        ], [])
+        expect(options.map(({ detail }) => detail)).toEqual([
+            'Freigegeben · aus dem Katalog installiert · Datenpool „Umwelt“',
+            'Freigegeben · aus dem Katalog installiert · Datenpool „Test“',
         ])
     })
 
@@ -72,6 +83,27 @@ describe('the choices of „Auswählen“', () => {
         expect(options.map((option) => option.hint)).toEqual(['Angefangen am 12.10.', undefined, 'Angefangen am 14.10.'])
         // Started or not, every dataset stays a choice (decision of 18.10.).
         expect(options).toHaveLength(3)
+    })
+})
+
+describe('the further datasets for the same package', () => {
+    const luft: ExportSource = { id: 'luft', name: 'Luft', status: 'AVAILABLE', installed: true, installedFrom: 'urn:x:usecase:luft-und-baeume', pool: 'Umwelt' }
+    const baeume: ExportSource = { ...luft, id: 'baeume', name: 'Bäume' }
+    const abfall: ExportSource = { id: 'abfall', name: 'Abfall', status: 'DRAFT', installed: false, pool: 'Umwelt' }
+    const amseln: ExportSource = { ...luft, id: 'amseln', name: 'Amseln', installedFrom: 'urn:x:usecase:voegel', pool: 'Test' }
+
+    it('puts those of the same installed package first and says so, then the others by name', () => {
+        expect(alongsideOptions(luft, [amseln, luft, abfall, baeume])).toEqual([
+            { source: baeume, detail: 'Freigegeben · aus demselben Paket installiert · Datenpool „Umwelt“' },
+            { source: abfall, detail: 'Entwurf · hier angelegt · Datenpool „Umwelt“' },
+            { source: amseln, detail: 'Freigegeben · aus dem Katalog installiert · Datenpool „Test“' },
+        ])
+    })
+
+    it('takes two datasets made here for no package', () => {
+        expect(alongsideOptions(abfall, [abfall, { id: 'b', name: 'B', installed: false }])).toEqual([
+            { source: { id: 'b', name: 'B', installed: false }, detail: 'hier angelegt' },
+        ])
     })
 })
 

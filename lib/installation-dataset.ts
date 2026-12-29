@@ -3,13 +3,14 @@ export interface DataSetLine {
     artifactType?: string
     shellId?: string
     name?: string
+    /** The identity the dataset has in its package (dataSetIdentity). */
+    origin?: string
 }
 
 /**
  * The dataset an installation produced, if any. The platform records it as a journal line like
  * every other artifact (`DATA_SET`), not in the installation's header: its id is the line's
- * `shellId`, its name the line's name. The one place that reads it, for the answer of an install
- * and for the installation list alike.
+ * `shellId`, its name the line's name.
  */
 export function installedDataSet(artifacts: readonly DataSetLine[] | undefined): { id?: string; name?: string } {
     return installedDataSets(artifacts)[0] ?? {}

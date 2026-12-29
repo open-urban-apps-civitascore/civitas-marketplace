@@ -1,6 +1,7 @@
 import { resolveCatalogEntry } from '@/lib/catalog/source'
 import { isDataStructureEntry } from '@/lib/catalog/types'
-import { installedDataSet, type DataSetLine } from '@/lib/installation-dataset'
+import { dataSetIdentity } from '@/lib/install-payload'
+import type { DataSetLine } from '@/lib/installation-dataset'
 import { readAllInstallations } from '@/lib/installation-list'
 import { getAccessToken } from '@/lib/session'
 
@@ -19,6 +20,8 @@ export interface BoundingBox {
 }
 
 export interface PackageMap {
+    /** The identity of the dataset that serves the map: a use case can have several. */
+    dataSet: string
     apiSlug: string
     layerName: string
     layerTitle: string
@@ -43,17 +46,19 @@ function boxOf(value: unknown): BoundingBox | null {
         : null
 }
 
-/** The package's first OWS API and first layer; null when it has none or cannot be read. */
+/** The package's first layer and the OWS API of its dataset; null when it has none or cannot be read. */
 export async function packageMapOf(packageId: string): Promise<PackageMap | null> {
     try {
         const entry = await resolveCatalogEntry(packageId)
         if (!entry || isDataStructureEntry(entry)) return null
-        const api = (entry.bundle.apis ?? []).find(
-            ({ document }) => document.standard === 'OWS' && typeof document.slug === 'string',
-        )
         const layer = entry.bundle.layers?.[0]
+        const api = (entry.bundle.apis ?? []).find(
+            ({ dataSet, document }) =>
+                dataSet === layer?.dataSet && document.standard === 'OWS' && typeof document.slug === 'string',
+        )
         if (!api || !layer) return null
         return {
+            dataSet: dataSetIdentity(entry, layer.dataSet),
             apiSlug: api.document.slug as string,
             layerName: layer.name,
             layerTitle: typeof layer.document.title === 'string' ? layer.document.title : layer.name,
@@ -68,20 +73,20 @@ interface InstallationRow {
     id: string
     packageId?: string
     uninstalledAt?: string | null
-    /** One line per artifact the install made; the `DATA_SET` line names the dataset (installedDataSet). */
+    /** One line per artifact the install made; each `DATA_SET` line names a dataset. */
     artifacts?: DataSetLine[]
 }
 
-/** Null when the installation is unknown, uninstalled, has no dataset, or publishes no map. */
+/** Null when the installation is unknown, uninstalled, or publishes no map. */
 export async function loadInstallationMap(installationId: string): Promise<InstallationMap | null> {
     const list = await readAllInstallations<InstallationRow>(await getAccessToken())
     if (!list.ok) return null
     const row = list.rows.find((candidate) => candidate.id === installationId && !candidate.uninstalledAt)
-    const { id: dataSetId, name: dataSetName } = installedDataSet(row?.artifacts)
-    if (!row || !dataSetId || !row.packageId) return null
-    const map = await packageMapOf(row.packageId)
-    if (!map) return null
-    return { ...map, installationId: row.id, datasetId: dataSetId, title: dataSetName ?? map.layerTitle }
+    const map = row?.packageId ? await packageMapOf(row.packageId) : null
+    if (!row || !map) return null
+    const line = row.artifacts?.find(({ artifactType, origin }) => artifactType === 'DATA_SET' && origin === map.dataSet)
+    if (!line?.shellId) return null
+    return { ...map, installationId: row.id, datasetId: line.shellId, title: line.name ?? map.layerTitle }
 }
 
 /**

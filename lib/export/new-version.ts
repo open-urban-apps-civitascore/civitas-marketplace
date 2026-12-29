@@ -384,7 +384,7 @@ export function steckbriefFromManifest(
 }
 
 export function startingBasics(
-    source: Pick<ExportSource, 'name' | 'description' | 'catalog' | 'installedFrom'>,
+    source: Pick<ExportSource, 'name' | 'description' | 'catalog' | 'installedFrom' | 'domain'>,
     defaults: { publisher: string; maintainer: string },
     start: { fill?: Omit<FilledSteckbrief, 'from' | 'targetKey'>; version?: string } = {},
 ): SteckbriefBasics {
@@ -399,7 +399,7 @@ export function startingBasics(
         slug: fill?.slug ?? address?.slug ?? slugify(source.name),
         publisher: fill?.publisher ?? address?.publisher ?? defaults.publisher,
         version: version ?? (catalog ? nextPatch(catalog.version) : '1.0.0'),
-        domain: fill?.domain ?? 'general',
+        domain: fill?.domain ?? source.domain ?? 'general',
         maintainer: fill?.maintainer ?? catalog?.maintainer ?? defaults.maintainer,
         license: fill?.license ?? catalog?.license ?? 'EUPL-1.2',
         keywords: fill?.keywords ?? catalog?.keywords.join(', ') ?? '',
