@@ -16,7 +16,7 @@ import { neutralizeDashboard, type SharedDashboard } from '@/lib/export/dashboar
 import { exportMetadataSchema, type ExportMetadata } from '@/lib/export/metadata'
 import type { InstanceSnapshot, SnapshotMapping } from '@/lib/export/portal-reader'
 import { foldStructure } from '@/lib/export/structure-fold'
-import { catalogUrn, compactName, isCatalogAuthored, isCoreUrn, logicalUrn, parseCoreUrn, slugify } from '@/lib/export/urn'
+import { catalogUrn, compactName, isCatalogAuthored, isCoreUrn, logicalUrn, parseCoreUrn, severalVersions, slugify } from '@/lib/export/urn'
 import { VALIDATE_BUNDLE_SCRIPT } from '@/lib/export/validate-bundle-script'
 
 /**
@@ -331,6 +331,25 @@ export function transformSnapshots(snapshots: InstanceSnapshot[], options: Expor
     const add = (member: PackageMember, content: unknown) => {
         files[`core-ir/${fileOf(member)}`] = json(content)
         members.push(member)
+    }
+
+    // ── One version per structure ──
+    // A mapping from one version to another would name the same structure on both sides once its
+    // references are keys, and nothing in the files would show it. So the references are asked, not
+    // only the structures: the reader looks a structure up without its version, and never reads a
+    // second one that only a mapping or a sink names.
+    const namedStructures = snapshots.flatMap((snapshot) => [
+        ...snapshot.structures.map((structure) => structure.modelUrn),
+        ...snapshot.mappings.flatMap(({ document }) => [document.source, document.target]),
+        ...[...snapshot.sources, ...snapshot.sinks].map(({ configuration }) => configuration.element),
+    ])
+    for (const [urn, versions] of severalVersions(namedStructures.filter(isCoreUrn))) {
+        const name = structures.find((structure) => logicalUrn(structure.modelUrn) === urn)?.name ?? urn
+        refusals.push(
+            `Datenstruktur „${name}“ kommt in mehreren Versionen vor (${versions.join(', ')}). ` +
+                'Ein Paket enthält jede Struktur in genau einer Version, Migrationen lassen sich deshalb nicht teilen. ' +
+                'Teilen Sie den Datensatz mit der Zielversion.',
+        )
     }
 
     // ── Structures: the one kind that keeps or gets an identity of its own ──

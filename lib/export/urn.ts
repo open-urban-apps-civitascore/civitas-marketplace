@@ -56,6 +56,34 @@ export function logicalUrn(urn: string): string {
     return urn
 }
 
+/** The version a CORE URN pins. Undefined when it names none, or only the newest one as `latest`. */
+export function versionOf(urn: string): string | undefined {
+    const version = urn.slice(logicalUrn(urn).length + 1)
+    return version && version !== 'latest' ? version : undefined
+}
+
+/**
+ * What `urns` names in more than one version: the logical URN, and its versions in the order they
+ * first appear, each once. A URN that pins no version (see versionOf) does not count.
+ */
+export function severalVersions(urns: string[]): Map<string, string[]> {
+    const temp = new Map<string, string[]>()
+    for (const urn of urns) {
+        const logical = logicalUrn(urn)
+        const version = versionOf(urn)
+        if (!version ) continue
+        const versions = temp.get(logical)
+        if (!versions) temp.set(logical, [version])
+        else if (!versions.includes(version)) versions.push(version)
+    }
+    // filter out keys with only one version
+    for (const [key, value] of temp.entries()) {
+        if (value.length < 2) temp.delete(key)
+    }
+
+    return temp
+}
+
 /** Scope `standard` marks a catalogue-authored identity that must travel unchanged. */
 export function isCatalogAuthored(urn: string): boolean {
     return parseCoreUrn(urn)?.scope === 'standard'

@@ -193,6 +193,21 @@ describe('checkPackage', () => {
             }
         })
 
+        it('reports a source node that names no data source, by its label or else its id', () => {
+            const files = validPackage()
+            edit(files, 'p.pipeline.json', (pipeline) => {
+                pipeline.nodes = [
+                    { id: 'a', kind: 'source', label: 'Data source' },
+                    { id: 'a2', kind: 'source', sourceRef: '' },
+                    { id: 'c', kind: 'sink', sinkRef: 'tabelle' },
+                ]
+            })
+            expect(checkPackage(files)).toEqual([
+                "core-ir/p.pipeline.json: source node 'Data source' names no data source, its sourceRef is missing",
+                "core-ir/p.pipeline.json: source node 'a2' names no data source, its sourceRef is missing",
+            ])
+        })
+
         it('reports a mapping side that is no structure of the package', () => {
             const files = validPackage()
             edit(files, 'm.mapping.json', (mapping) => {

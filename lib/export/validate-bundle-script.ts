@@ -27,6 +27,8 @@ that the package hangs together, the way an install will read it:
   - references are keys of members of the same package: element, source and
     target name a datastructure; sourceRef, mappingRef and sinkRef a sibling. A
     member of one dataset never names a member of another
+  - every source node of a pipeline has its sourceRef; without one the pipeline
+    would have nothing to read
   - the classes of a structure ($defs) may refer to each other, but only to
     classes the structure has
   - FROST sinks name their port; a dataset does not release without one. A
@@ -382,6 +384,8 @@ for member, model in of_kind("pipeline"):
         for field, kind in NODE_REFERENCES:
             if node.get(field):
                 refer(member, field, node[field], kind)
+        if node.get("kind") == "source" and not node.get("sourceRef"):
+            fail(f"{at(member)}: source node '{node.get('label') or node.get('id')}' names no data source, its sourceRef is missing")
     # A mapped FROST flow takes its match keys from the sink's element, so it
     # must be the structure the last mapping writes (pipelines are linear).
     sink_ref = next((node.get("sinkRef") for node in nodes if node.get("kind") == "sink"), None)

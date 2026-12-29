@@ -8,7 +8,9 @@ import {
     logicalUrn,
     memberUrn,
     parseCoreUrn,
+    severalVersions,
     slugify,
+    versionOf,
 } from '@/lib/export/urn'
 
 describe('deriveDisambiguator', () => {
@@ -62,6 +64,24 @@ describe('CORE URN helpers', () => {
         expect(logicalUrn(`${platform}:1.2.0`)).toBe(platform)
         expect(logicalUrn(platform)).toBe(platform)
         expect(logicalUrn(`${versioned.slice(0, versioned.lastIndexOf(':'))}:latest`)).toBe(logical)
+    })
+
+    it('reads the version a URN pins, and none where it says latest or nothing', () => {
+        const platform = 'urn:core:platform:civitas:datastructure:common:08a0b6e7-9942-4e23-8914-49d09e4ff9e1'
+        expect(versionOf(versioned)).toBe('1.0.0')
+        expect(versionOf(`${platform}:1.2.0`)).toBe('1.2.0')
+        for (const unpinned of [logical, `${logical}:latest`, `${platform}:latest`]) expect(versionOf(unpinned)).toBeUndefined()
+    })
+
+    it('finds what is named in more than one version, each version once', () => {
+        const other = 'urn:core:platform:civitas:datastructure:common:08a0b6e7-9942-4e23-8914-49d09e4ff9e1'
+        const named = [versioned, `${other}:1.0.0`, `${logical}:1.1.0`, versioned, `${other}:1.0.0`]
+        expect(severalVersions(named)).toEqual(new Map([[logical, ['1.0.0', '1.1.0']]]))
+    })
+
+    it('does not count a URN without a version as another version', () => {
+        expect(severalVersions([versioned, logical, `${logical}:latest`])).toEqual(new Map())
+        expect(severalVersions([])).toEqual(new Map())
     })
 
     it('recognises catalogue-authored identities by scope', () => {

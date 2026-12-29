@@ -248,6 +248,18 @@ describe.skipIf(!hasPython)('exported package against the real validate-bundle.p
         ])
     })
 
+    it('fails both checks when the portal saved a source node without its data source', () => {
+        const [pipeline] = snapshot.pipelines
+        const [, ...others] = pipeline.model.nodes as unknown[]
+        const nodes = [{ id: 'a', kind: 'source', label: 'Data source' }, ...others]
+        const pkg = transformSnapshot({ ...snapshot, pipelines: [{ ...pipeline, model: { ...pipeline.model, nodes } }] }, options)
+        const problem = "core-ir/luft-import.pipeline.json: source node 'Data source' names no data source, its sourceRef is missing"
+        const run = runShippedValidator(pkg)
+        expect(run.status).toBe(1)
+        expect(run.errors).toEqual([problem])
+        expect(checkPackage(pkg.files)).toEqual([problem])
+    })
+
     it('fails both checks when the FROST sink\'s structure is missing from the snapshot', () => {
         // The state the export is in when the reader cannot find the structure a
         // FROST sink names: the references stay instance URNs.

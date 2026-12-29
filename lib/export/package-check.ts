@@ -136,12 +136,18 @@ function platformProblems(
         }
     }
 
-    // A mapped FROST flow takes its match keys from the sink's element, so it
-    // must be the structure the last mapping writes. Pipelines are linear, and
-    // the script reads "last" in node order, so this does too.
     for (const member of membersOf(manifest, 'pipeline')) {
         const graph = contentOf(member)?.nodes
         const nodes = Array.isArray(graph) ? graph.filter(isRecord) : []
+        // The portal saves a source node without the reference when the data source had no stored
+        // connection at the time. Installed like that, the pipeline would have nothing to read.
+        for (const node of nodes) {
+            if (node.kind !== 'source' || node.sourceRef) continue
+            problems.push(`${at(member)}: source node '${String(node.label || node.id)}' names no data source, its sourceRef is missing`)
+        }
+        // A mapped FROST flow takes its match keys from the sink's element, so it
+        // must be the structure the last mapping writes. Pipelines are linear, and
+        // the script reads "last" in node order, so this does too.
         const sinkRef = nodes.find((node) => node.kind === 'sink')?.sinkRef
         const mappingRef = nodes.filter((node) => node.kind === 'mapping').at(-1)?.mappingRef
         const sink = frostSinks.find((candidate) => candidate.key === sinkRef)

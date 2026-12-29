@@ -222,11 +222,29 @@ describe('one dataset with members of the same names', () => {
 })
 
 describe('one structure in two versions', () => {
-    it('is refused with a message that names both, not silently bound to one of them', () => {
+    const second = platformUrn('datastructure', 'messung', 'luftxxxxxx', '2.0.0')
+    const refusal =
+        'Datenstruktur „luft Messung“ kommt in mehreren Versionen vor (1.0.0, 2.0.0). ' +
+        'Ein Paket enthält jede Struktur in genau einer Version, Migrationen lassen sich deshalb nicht teilen. ' +
+        'Teilen Sie den Datensatz mit der Zielversion.'
+
+    it('is refused when only a mapping and its sink name the second one, which the files cannot show', () => {
+        const luft = snapshotOf('luft')
+        luft.mappings[0].document.target = second
+        luft.sinks[0].configuration.element = second
+        const pkg = transformSnapshots([luft], options)
+        expect(pkg.refusals).toEqual([refusal])
+        // Both sides of the mapping became the same key, so the files look sound.
+        expect(flowOf(pkg, 'luft').structures).toEqual({ source: 'luft-messung', target: 'luft-messung', element: 'luft-messung' })
+        expect(checkPackage(pkg.files)).toEqual([])
+    })
+
+    it('is refused when two datasets use one version each, not silently bound to one of them', () => {
         const luft = snapshotOf('luft')
         const wasser = snapshotOf('wasser')
-        wasser.structures.push({ ...luft.structures[0], versionId: 'v-message-2', modelUrn: platformUrn('datastructure', 'messung', 'luftxxxxxx', '2.0.0') })
+        wasser.structures.push({ ...luft.structures[0], versionId: 'v-message-2', modelUrn: second })
         const pkg = transformSnapshots([luft, wasser], options)
+        expect(pkg.refusals).toEqual([refusal])
         expect(checkPackage(pkg.files)).toEqual([
             expect.stringContaining(
                 "Die Installation würde das Paket ablehnen: urn:stadt:usecase:luft-und-wasser: datastructure 'luft-messung-2': datastructure 'luft-messung' has the same $id '",
