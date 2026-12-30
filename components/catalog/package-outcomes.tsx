@@ -3,10 +3,11 @@ import { ChartColumn, Globe, Map, PlayCircle, Radio, Table2, type LucideIcon } f
 import { IconTile } from '@/components/ui/icon-tile'
 import { Section } from '@/components/ui/layout'
 import type { OutcomeKind, PackageOutcome } from '@/lib/catalog/package-contents'
+import { PLATFORM_IMPORTS_DASHBOARDS } from '@/lib/catalog/types'
 
 const OUTCOMES: Record<OutcomeKind, { icon: LucideIcon; one: string; many: string; use: string }> = {
     map: { icon: Map, one: 'Karte', many: 'Karten', use: 'Ihre Daten auf der Karte, sobald der Datensatz freigegeben ist.' },
-    dashboard: { icon: ChartColumn, one: 'Dashboard', many: 'Dashboards', use: 'Fertige Auswertung mit Diagrammen in Superset.' },
+    dashboard: { icon: ChartColumn, one: 'Dashboard', many: 'Dashboards', use: `Fertige Auswertung mit Diagrammen in Superset.${PLATFORM_IMPORTS_DASHBOARDS ? '' : ' Diese Version der Plattform übernimmt sie noch nicht.'}` },
     'map-service': { icon: Globe, one: 'Kartendienst', many: 'Kartendienste', use: 'Zum Einbinden in Ihr Geoportal oder andere Kartenprogramme.' },
     sensorthings: { icon: Radio, one: 'Messwert-Schnittstelle', many: 'Messwert-Schnittstellen', use: 'Stationen und Messreihen, abrufbar für andere Anwendungen.' },
     table: { icon: Table2, one: 'Datentabelle', many: 'Datentabellen', use: 'Aufbereitet in der Datenbank Ihrer Instanz, für eigene Auswertungen.' },

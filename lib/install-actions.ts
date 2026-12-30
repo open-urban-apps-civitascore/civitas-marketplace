@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 
 import { BundleError } from '@/lib/catalog/bundle'
 import { resolveCatalogEntry } from '@/lib/catalog/source'
-import { isDataStructureEntry, type CatalogEntry, type UseCaseEntry } from '@/lib/catalog/types'
+import { isDataStructureEntry, PLATFORM_IMPORTS_DASHBOARDS, type CatalogEntry, type UseCaseEntry } from '@/lib/catalog/types'
 import { DATAPOOL_NAME_MIN } from '@/lib/datapool-name'
 import { createDatapool, deleteDatapool, type DatapoolOption } from '@/lib/datapools'
 import { streamCount } from '@/lib/demo-data'
@@ -497,6 +497,9 @@ async function registerDashboards(
 ): Promise<InstallRemark[]> {
     const dashboards = entry.bundle.dashboards ?? []
     if (dashboards.length === 0) return []
+    if (!PLATFORM_IMPORTS_DASHBOARDS) {
+        return [{ tone: 'warn', text: 'Ohne Dashboard installiert: Diese Version der Plattform übernimmt noch keine Dashboards aus Paketen' }]
+    }
     // Outside the try blocks, as in startRelease: a missing session ends in a
     // redirect, which must not read as a refused dashboard.
     const accessToken = await getAccessToken()

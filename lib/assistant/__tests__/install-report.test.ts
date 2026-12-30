@@ -30,8 +30,10 @@ describe('installReport', () => {
         expect(report).toContain('(/installed?installation=inst-1)')
     })
 
-    it('adds how to fix a missing dashboard', () => {
-        const report = installReport('Lärm', installed([{ tone: 'warn', text: 'Dashboard NICHT eingespielt: Superset antwortet nicht' }]), false)
-        expect(report).toContain('Ein fehlendes Dashboard lässt sich in der Übersicht erneut einspielen.')
+    it('passes a missing dashboard on, and promises no way to import it later', () => {
+        const report = installReport('Lärm', installed([{ tone: 'warn', text: 'Dashboard „Lärm“ NICHT angelegt: 422 Bundle ungültig' }]), false)
+        expect(report).toContain('- Dashboard „Lärm“ NICHT angelegt: 422 Bundle ungültig')
+        expect(report).not.toContain('erneut einspielen')
+        expect(report).not.toContain('Dashboard auf einen Blick')
     })
 })

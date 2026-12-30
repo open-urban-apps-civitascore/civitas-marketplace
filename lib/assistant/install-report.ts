@@ -17,15 +17,12 @@ export const mapHref = (installationId: string) => `/karte/${encodeURIComponent(
 export function installReport(title: string, result: InstallResult, hasMap: boolean): string {
     const id = result.installationId ?? ''
     const lines = [
-        `**Installiert:** „${title}“. [Übersicht der Installation öffnen ↗](${installationHref(id)}): Datensatz, Demo-Daten und Dashboard auf einen Blick.`,
+        `**Installiert:** „${title}“. [Übersicht der Installation öffnen ↗](${installationHref(id)}): Datensatz und Demo-Daten auf einen Blick.`,
     ]
     if (hasMap) lines.push('', `[Karte der Stationen öffnen ↗](${mapHref(id)}): Punkte erscheinen nach der Freigabe.`)
     const problems = (result.outcome?.steps ?? []).filter(({ tone }) => tone === 'warn').map(({ text }) => text)
     if (problems.length > 0) {
         lines.push('', 'Dabei hat nicht alles geklappt:', ...problems.map((problem) => `- ${problem}`))
-        if (problems.some((problem) => problem.startsWith('Dashboard'))) {
-            lines.push('', 'Ein fehlendes Dashboard lässt sich in der Übersicht erneut einspielen.')
-        }
     }
     return lines.join('\n')
 }

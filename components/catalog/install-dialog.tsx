@@ -11,6 +11,7 @@ import { Modal } from '@/components/ui/modal'
 import { InlineNotice, Notice } from '@/components/ui/notice'
 import { Select } from '@/components/ui/select'
 import type { PackageContents, SourceConnection } from '@/lib/catalog/package-contents'
+import { PLATFORM_IMPORTS_DASHBOARDS } from '@/lib/catalog/types'
 import { DATAPOOL_NAME_MAX, DATAPOOL_NAME_MIN, suggestDatapoolName } from '@/lib/datapool-name'
 import type { DatapoolOption } from '@/lib/datapools'
 import { demoDataState, type DemoDataState } from '@/lib/demo-data'
@@ -663,7 +664,7 @@ const MODE_LABELS: Record<DataSourceMode, string> = {
     later: 'Später konfigurieren',
 }
 
-function ReviewStep({
+export function ReviewStep({
     displayName,
     version,
     mode,
@@ -681,7 +682,8 @@ function ReviewStep({
     contents?: PackageContents
 }) {
     const streams = mode === 'demo' ? (contents?.demoStreams ?? []) : []
-    const count = (contents?.parts ?? []).reduce((sum, part) => sum + part.names.length, 0) + streams.length
+    const parts = (contents?.parts ?? []).filter(({ type }) => type !== 'dashboard' || PLATFORM_IMPORTS_DASHBOARDS)
+    const count = parts.reduce((sum, part) => sum + part.names.length, 0) + streams.length
     return (
         <div className="flex flex-col gap-4">
             <dl className="flex flex-col gap-3 text-sm">
@@ -700,7 +702,7 @@ function ReviewStep({
             </dl>
             {/* Grouped by kind rather than one flat list (clickdummy, `DryRunPreview`): "4 Datenstrukturen,
                 2 Datenquellen" reads as a plan, a mixed stack of rows just as a lot. */}
-            {contents && count > 0 && (
+            {count > 0 && (
                 <div className="flex flex-col gap-4 rounded-md border bg-background p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
@@ -711,7 +713,7 @@ function ReviewStep({
                             {count} {count === 1 ? 'Element' : 'Elemente'}
                         </span>
                     </div>
-                    {contents.parts.map((part) => (
+                    {parts.map((part) => (
                         <PlanGroup key={part.type} title={part.label} names={part.names} />
                     ))}
                     {streams.length > 0 && <PlanGroup title={streams.length === 1 ? 'Demo-Datenstrom' : 'Demo-Datenströme'} names={streams} />}

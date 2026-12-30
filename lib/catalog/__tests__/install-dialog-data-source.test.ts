@@ -5,9 +5,12 @@ import { describe, expect, it, vi } from 'vitest'
 // The dialog installs only on a click, which a static render never makes.
 vi.mock('@/lib/install-actions', () => ({ installEntry: vi.fn() }))
 
-import { DataSourceStep, initialDataSourceMode } from '@/components/catalog/install-dialog'
-import type { SourceConnection } from '@/lib/catalog/package-contents'
+import { DataSourceStep, initialDataSourceMode, ReviewStep } from '@/components/catalog/install-dialog'
+import { assembleCatalogEntry } from '@/lib/catalog/assemble'
+import { summarisePackage, type SourceConnection } from '@/lib/catalog/package-contents'
+import type { UseCaseEntry } from '@/lib/catalog/types'
 import type { DemoDataState } from '@/lib/demo-data'
+import { mockPackages } from '@/lib/mock-catalog'
 
 /** What a reader meets: the text, without markup. */
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
@@ -61,6 +64,18 @@ describe('the first install step, „Woher kommen die Daten?“', () => {
         const html = step('ready')
         expect(text(html)).toContain('Empfohlen zum Ausprobieren')
         expect(text(html)).toContain('Zum Ausprobieren brauchen Sie noch keine eigenen.')
+    })
+})
+
+describe('the last step, „Das wird angelegt“', () => {
+    it('lists the parts of the package, but no dashboard while the platform does not import it', () => {
+        const pkg = mockPackages.find(({ manifest }) => manifest.id === 'urn:openurbanapps:usecase:verkehrszaehlung')!
+        const contents = summarisePackage(assembleCatalogEntry(pkg.manifest, (file) => pkg.files[file]!) as UseCaseEntry)
+        const review = { displayName: 'Verkehr', version: '1.0.0', mode: 'later', brokerUrl: '', datapoolName: 'Pool', releaseMode: 'draft', contents } as const
+        const page = text(renderToStaticMarkup(createElement(ReviewStep, review)))
+        expect(page).toContain('Das wird angelegt')
+        expect(page).toContain('Datensatz')
+        expect(page).not.toContain('Dashboard')
     })
 })
 

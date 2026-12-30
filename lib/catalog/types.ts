@@ -266,6 +266,13 @@ export interface BundledDashboard {
 }
 
 /**
+ * Whether the platform imports a bundled dashboard. Not yet: it ignores the content in the
+ * request, so the dashboard would stay empty, and a dashboard it did not install blocks the
+ * uninstall. Until then an install leaves dashboards out and says so.
+ */
+export const PLATFORM_IMPORTS_DASHBOARDS: boolean = false
+
+/**
  * A named API of a dataset, in the form the platform's dataset endpoint takes
  * it: `slug` (the path segment of its route), `standard` (`OWS` for maps,
  * `STA` for SensorThings, `CUSTOM`) and optionally `version`. The platform

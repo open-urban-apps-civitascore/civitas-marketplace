@@ -14,6 +14,17 @@ vi.mock('@/lib/installed-dashboards', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/lib/installed-dashboards')>()),
     fetchInstalledDashboards: vi.fn(async () => []),
 }))
+// The switch keeps its real value, except in the tests that turn it on.
+const platform = vi.hoisted((): { importsDashboards?: boolean } => ({}))
+vi.mock('@/lib/catalog/types', async (importOriginal) => {
+    const original = await importOriginal<typeof import('@/lib/catalog/types')>()
+    return {
+        ...original,
+        get PLATFORM_IMPORTS_DASHBOARDS() {
+            return platform.importsDashboards ?? original.PLATFORM_IMPORTS_DASHBOARDS
+        },
+    }
+})
 
 import { revalidatePath } from 'next/cache'
 
@@ -107,6 +118,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+    platform.importsDashboards = undefined
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
     vi.clearAllMocks()
@@ -163,6 +175,7 @@ describe('installEntry, before anything is created', () => {
 
 describe('installEntry, the install', () => {
     it('installs into the chosen pool, as a draft unless a release was asked for', async () => {
+        platform.importsDashboards = true
         on('POST', `${PORTAL}/v1/use-cases`, json(RECEIPT, 201, 'Created'))
         platformTakesAll()
         const result = await installEntry(null, form({ entryId: TRAFFIC, datapoolMode: 'existing', datapoolId: 'pool-1' }))
@@ -201,6 +214,7 @@ describe('installEntry, the install', () => {
     })
 
     it('releases in two steps when asked, staging first', async () => {
+        platform.importsDashboards = true
         on('POST', `${PORTAL}/v1/use-cases`, json(RECEIPT, 201, 'Created'))
         platformTakesAll()
         const result = await installEntry(null, form({ entryId: TRAFFIC, datapoolId: 'pool-1', releaseMode: 'release' }))
@@ -304,10 +318,25 @@ describe('installEntry, demo data and dashboards', () => {
         const result = await installEntry(null, form({ entryId: TREES, datapoolId: 'pool-1', dataSourceMode: 'demo' }))
         expect(result.status).toBe('created')
         expect(demoStep(result)).toEqual({ tone: 'neutral', text: 'Dieses Paket bringt keine Demo-Daten mit' })
+        expect(result.detail).not.toContain('Dashboard')
         expect(requests.some(({ url }) => url.startsWith(SIM))).toBe(false)
     })
 
+    it('leaves a packaged dashboard out while the platform does not import it, and says so', async () => {
+        on('POST', `${PORTAL}/v1/use-cases`, json(RECEIPT, 201, 'Created'))
+        platformTakesAll()
+        const result = await installEntry(null, form({ entryId: TRAFFIC, datapoolId: 'pool-1' }))
+        // Not even an empty one: it would block the uninstall.
+        expect(portalCalls()).toEqual(['POST /v1/use-cases'])
+        expect(result.status).toBe('created')
+        expect(result.outcome?.steps).toContainEqual({
+            tone: 'warn',
+            text: 'Ohne Dashboard installiert: Diese Version der Plattform übernimmt noch keine Dashboards aus Paketen',
+        })
+    })
+
     it('hands the dashboard to the platform for the new dataset, and says when it shows data', async () => {
+        platform.importsDashboards = true
         vi.mocked(fetchInstalledDashboards).mockResolvedValue([{ id: 'dash-1', title: 'Verkehr', released: false }])
         on('POST', `${PORTAL}/v1/use-cases`, json(RECEIPT, 201, 'Created'))
         platformTakesAll()
@@ -318,6 +347,7 @@ describe('installEntry, demo data and dashboards', () => {
     })
 
     it('reports a dashboard the platform refuses as a remark, never as a failed install', async () => {
+        platform.importsDashboards = true
         on('POST', `${PORTAL}/v1/use-cases`, json(RECEIPT, 201, 'Created'))
         on('POST', `${PORTAL}/v1/datasets/ds-1/visualizations`, json({ detail: 'Bundle ungültig' }, 422, 'Unprocessable'))
         const result = await installEntry(null, form({ entryId: TRAFFIC, datapoolId: 'pool-1' }))

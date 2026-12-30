@@ -42,6 +42,11 @@ describe('„Das bekommen Sie“: what a person has once the package runs', () =
         expect(said).not.toMatch(/PostGIS|OWS|Datensenke|Layer|—/)
     })
 
+    it('says that the platform does not take a dashboard over yet', () => {
+        const said = text(renderToStaticMarkup(createElement(PackageOutcomes, { outcomes: outcomes('verkehrszaehlung') })))
+        expect(said).toContain('Diese Version der Plattform übernimmt sie noch nicht.')
+    })
+
     it('shows nothing for a package that says nothing', () => {
         expect(renderToStaticMarkup(createElement(PackageOutcomes, { outcomes: [] }))).toBe('')
     })
