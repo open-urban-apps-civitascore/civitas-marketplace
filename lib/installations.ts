@@ -14,8 +14,8 @@ interface InstallationRow {
     /** The id of the package as the install sent it: the catalogue id of the entry. */
     packageId?: string
     uninstalledAt?: string | null
-    /** One line per artifact the install created; `shellId` is the portal's id of the copy. */
-    artifacts?: DataSetLine[]
+    /** One line per artifact the install created or reused; `shellId` is the portal's id of the copy. */
+    artifacts?: (InstallationPart & DataSetLine)[]
 }
 
 /** The dataset the install produced, if any (see installedDataSet), in the fields of ActiveInstallation. */
@@ -40,11 +40,18 @@ export interface ActiveInstallation {
     dataSetName?: string
     /** Every dataset of the use case: a package brings zero, one or several. */
     dataSets: { id: string; name?: string }[]
-    /**
-     * Whether the install created a data source. Demo streams publish into
-     * one, so without it an installation never has streams to miss.
-     */
-    hasDataSource: boolean
+    /** What the install created or reused, as the platform recorded it. */
+    artifacts?: InstallationPart[]
+}
+
+/** The row's facts without the empty ones; the datasets are lines of its journal. */
+export function toActiveInstallation(row: { id: string; artifacts?: (InstallationPart & DataSetLine)[] }): ActiveInstallation {
+    return {
+        id: row.id,
+        ...dataSetOf(row),
+        dataSets: dataSetsOf(row),
+        ...(row.artifacts ? { artifacts: row.artifacts } : {}),
+    }
 }
 
 /**
@@ -125,13 +132,7 @@ export async function fetchActiveInstallation(entryId: string): Promise<ActiveIn
         if (!list.ok) return null
 
         const row = activeInstallationOf(list.rows, entryId)
-        if (!row) return null
-        return {
-            id: row.id,
-            ...dataSetOf(row),
-            dataSets: dataSetsOf(row),
-            hasDataSource: (row.artifacts ?? []).some((artifact) => artifact.artifactType === 'DATA_SOURCE'),
-        }
+        return row && toActiveInstallation(row)
     } catch {
         return null
     }
@@ -149,10 +150,7 @@ export async function fetchInstallation(installationId: string): Promise<Install
     const accessToken = await getAccessToken()
 
     try {
-        const res = await fetch(
-            `${process.env.API_BASE_URL}:${process.env.API_PORT}/v1/use-cases/${encodeURIComponent(installationId)}`,
-            { headers: { Authorization: `Bearer ${accessToken}` }, cache: 'no-store' },
-        )
+        const res = await portalFetch(accessToken, `/v1/use-cases/${encodeURIComponent(installationId)}`)
         if (!res.ok) return null
         return (await res.json()) as InstallationReceipt
     } catch {

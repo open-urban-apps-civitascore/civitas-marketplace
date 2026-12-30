@@ -29,7 +29,6 @@ import { buildUseCaseListing } from '@/lib/use-case-catalog/listing'
 import { isSimulatorConfigured, listSimulations } from '@/lib/simulator/client'
 import { streamsOfInstallation, type InstallationStream } from '@/lib/simulator/registration'
 import { simulatorUiUrl } from '@/lib/simulator/ui-links'
-import { supersetConfig } from '@/lib/superset/client'
 
 /**
  * One use case in full, for the person who has to decide whether their
@@ -103,7 +102,10 @@ export default async function UseCaseDetailPage({
               readInstallationStreams(installation.id),
           ])
         : [[], [], null]
-    const previewAvailable = isSimulatorConfigured()
+    // Demo data by the one rule (lib/demo-data): the package brings it, the instance runs it.
+    const simulatorConfigured = isSimulatorConfigured()
+    const demoData = (contents?.demoStreams.length ?? 0) > 0
+    const demo = demoDataState(demoData, simulatorConfigured)
 
     return (
         <div className="mx-auto flex w-full max-w-5xl flex-col gap-8">
@@ -178,7 +180,7 @@ export default async function UseCaseDetailPage({
                                             installation && (
                                                 <InstallationFlow
                                                     installation={installation}
-                                                    dataset={dataset}
+                                                    datasets={datasets}
                                                     dashboards={dashboards}
                                                     streams={streams}
                                                     simulatorUiBase={simulatorUiUrl()}
@@ -235,7 +237,6 @@ export default async function UseCaseDetailPage({
                             streams={streams}
                             simulatorUiBase={simulatorUiUrl()}
                             demoDataEntryId={demoData ? listing.id : undefined}
-                            removesCharts={supersetConfig() !== undefined}
                         />
                     )}
 

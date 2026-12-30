@@ -55,15 +55,7 @@ export async function installProposal(raw: unknown): Promise<InstallResult> {
     const entry = proposalToEntry(parsed.data)
     const request = buildInstallationRequest(entry)
 
-    const response = await fetch(`${process.env.API_BASE_URL}:${process.env.API_PORT}/v1/use-cases`, {
-        method: 'POST',
-        headers: {
-            Authorization: `Bearer ${await getAccessToken()}`,
-            'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(request),
-        cache: 'no-store',
-    })
+    const response = await portalFetch(await getAccessToken(), '/v1/use-cases', { method: 'POST', body: request })
     if (response.status !== 201) {
         const failure = describeInstallFailure(
             response.status,

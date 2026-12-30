@@ -11,7 +11,7 @@ import {
     type PackageMember,
     type UseCaseManifest,
 } from '@/lib/catalog/package-manifest'
-import type { BundledSimulation } from '@/lib/catalog/types'
+import type { BundledSimulation, Organisation } from '@/lib/catalog/types'
 import { neutralizeDashboard, type SharedDashboard } from '@/lib/export/dashboards'
 import { exportMetadataSchema, type ExportMetadata } from '@/lib/export/metadata'
 import type { InstanceSnapshot, SnapshotMapping } from '@/lib/export/portal-reader'

@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/lib/install-actions', () => ({ installEntry: vi.fn(), uninstallInstallation: vi.fn(), reimportDashboards: vi.fn() }))
+vi.mock('@/lib/install-actions', () => ({ installEntry: vi.fn(), uninstallInstallation: vi.fn() }))
 vi.mock('@/lib/simulator-actions', () => ({ startDemoData: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }))
 
@@ -30,9 +30,9 @@ const RESULT: InstallResult = {
 
 const overview = (actions?: boolean) =>
     createElement(InstallationFlow, {
-        installation: { id: 'i-1', dataSetId: 'ds-1', dataSetName: 'Verkehrszählung' },
-        dataset: { status: 'DRAFT', datapool: { id: 'dp-1', name: 'Verkehr' } } as never,
-        dashboards: [{ title: 'Verkehr im Blick', url: 'https://superset.example/superset/dashboard/verkehr-1/', slug: 'verkehr-1' }],
+        installation: { id: 'i-1', dataSets: [{ id: 'ds-1', name: 'Verkehrszählung' }] },
+        datasets: [{ id: 'ds-1', name: 'Verkehrszählung', overview: { status: 'DRAFT', datapool: { id: 'dp-1', name: 'Verkehr' } } }],
+        dashboards: [{ title: 'Verkehr im Blick', url: 'https://superset.example/superset/dashboard/verkehr-1/', id: 'dash-1', released: true }],
         streams: [],
         demoDataEntryId: 'urn:openurbanapps:usecase:verkehrszaehlung',
         actions,

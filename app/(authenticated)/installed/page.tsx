@@ -15,12 +15,12 @@ import {
     recordsArtifactActions,
 } from '@/lib/installation-list'
 import { loadInstallationView } from '@/lib/installation-view'
+import { dataSetOf } from '@/lib/installations'
 import { datasetHref } from '@/lib/portal-links'
 import { getAccessToken, requireSession } from '@/lib/session'
 import { isSimulatorConfigured, listSimulations, type SimulationStatus } from '@/lib/simulator/client'
 import { streamsOfInstallation } from '@/lib/simulator/registration'
 import { simulatorUiUrl } from '@/lib/simulator/ui-links'
-import { supersetConfig } from '@/lib/superset/client'
 import { uninstallSummary } from '@/lib/uninstall-summary'
 
 interface InstalledArtifactRow {
@@ -131,6 +131,7 @@ function InstallationCard({
     simulatorUiBase?: string
 }) {
     const showsActions = recordsArtifactActions(installation.artifacts)
+    const { dataSetId } = dataSetOf(installation)
 
     return (
         <div className="overflow-hidden rounded-xl border bg-card">
@@ -187,8 +188,8 @@ function InstallationCard({
                                     installationId={installation.id}
                                     summary={uninstallSummary({
                                         ...installation,
+                                        dataSetId,
                                         demoStreams: streamsOfInstallation(simulations, installation.id).length,
-                                        removesCharts: supersetConfig() !== undefined,
                                     })}
                                 />
                             </>
@@ -197,7 +198,7 @@ function InstallationCard({
                     {!installation.uninstalledAt && (
                         <UninstallNotice
                             className="sm:col-span-2"
-                            datasetHref={installation.dataSetId ? datasetHref(installation.dataSetId) : undefined}
+                            datasetHref={dataSetId ? datasetHref(dataSetId) : undefined}
                         />
                     )}
                 </div>
@@ -302,7 +303,7 @@ export default async function InstalledPage({
                     Backend antwortet mit {list.status} {list.statusText}
                     {list.status === 403 &&
                         '. Fehlt der Rolle die Berechtigung USECASE_READ?'}
-                </p>
+                </Notice>
             </div>
         )
     }
@@ -358,7 +359,6 @@ export default async function InstalledPage({
                             simulatorUiBase={simulatorUiBase}
                             demoDataEntryId={view.demoData ? view.packageId : undefined}
                             map={view.map}
-                            removesCharts={supersetConfig() !== undefined}
                         />
                     ) : (
                         <p className="text-sm text-muted-foreground">

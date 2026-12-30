@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-import { contactSchema, implementationSchema, mediaSchema } from '@/lib/catalog/schema'
+import { contactSchema, implementationSchema, mediaSchema, organisationCodeSchema, organisationSchema } from '@/lib/catalog/schema'
 import { PUBLISHER_PATTERN } from '@/lib/catalog/use-case-id'
 import { themeSchema } from '@/lib/catalog/vocabulary'
 import { compactName } from '@/lib/export/names'
@@ -112,6 +112,10 @@ const packageShape = {
     contact: contactSchema.optional(),
     media: z.array(mediaSchema).optional(),
     implementation: implementationSchema.optional(),
+    /** Code of the organisation `maintainer` names. */
+    maintainerOrg: organisationCodeSchema.optional(),
+    /** Organisations this share proposes for the catalogue's list; its entry adds them. */
+    organisations: z.array(organisationSchema).optional(),
 }
 
 const useCaseManifestSchema = z.object({

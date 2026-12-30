@@ -30,7 +30,7 @@ describe('„Das bekommen Sie“: what a person has once the package runs', () =
 
     it('counts a SensorThings store as an interface to the readings, not as a table', () => {
         const id = mockPackages.map((pkg) => pkg.manifest.id).find((candidate) => candidate.includes('luftqualitaet'))!
-        expect(outcomes(id.split(':').at(-1)!).map(({ kind }) => kind)).toEqual(['sensorthings', 'demo'])
+        expect(outcomes(id.split(':').at(-1)!).map(({ kind }) => kind)).toEqual(['dashboard', 'sensorthings', 'demo'])
     })
 
     it('says in plain words what each one is good for', () => {

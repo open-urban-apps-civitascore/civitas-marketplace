@@ -415,8 +415,8 @@ export function restoredBasics(initial: SteckbriefBasics, saved: Record<string, 
 
 export function startingBasics(
     source: Pick<ExportSource, 'name' | 'description' | 'catalog' | 'installedFrom' | 'domain'>,
-    defaults: { publisher: string; maintainer: string },
-    start: { fill?: Omit<FilledSteckbrief, 'from' | 'targetKey'>; version?: string } = {},
+    defaults: SteckbriefDefaults,
+    start: { fill?: Omit<FilledSteckbrief, 'from' | 'targetKey'>; address?: Pick<FilledSteckbrief, 'publisher' | 'slug' | 'domain'>; version?: string } = {},
 ): SteckbriefBasics {
     const { fill, version } = start
     // Without taking over its texts, a new version still keeps the package's address.
@@ -433,8 +433,9 @@ export function startingBasics(
         slug: of?.slug ?? address?.slug ?? slugify(source.name),
         publisher: of?.publisher ?? address?.publisher ?? defaults.publisher,
         version: version ?? (catalog ? nextPatch(catalog.version) : '1.0.0'),
-        domain: fill?.domain ?? source.domain ?? 'general',
-        maintainer: fill?.maintainer ?? catalog?.maintainer ?? defaults.maintainer,
+        domain: of?.domain ?? source.domain ?? 'general',
+        maintainer: who.maintainer,
+        maintainerOrg: who.maintainerOrg ?? '',
         license: fill?.license ?? catalog?.license ?? 'EUPL-1.2',
         keywords: fill?.keywords ?? catalog?.keywords.join(', ') ?? '',
         changeNote: '',

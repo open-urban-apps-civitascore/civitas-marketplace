@@ -15,6 +15,7 @@ import {
 import type { BundledMember, BundledSimulation, CatalogEntry, GeneratorSpec, UseCaseEntry } from '@/lib/catalog/types'
 import { isSqlSimulation } from '@/lib/catalog/types'
 import { isCoreUrn, logicalUrn, memberUrn } from '@/lib/export/urn'
+import { isRecord } from '@/lib/guards'
 
 /**
  * Turns a package document plus its member files into a CatalogEntry — the ONE

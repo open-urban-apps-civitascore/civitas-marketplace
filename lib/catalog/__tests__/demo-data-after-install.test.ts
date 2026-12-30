@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 
 // A static render calls no action and runs no router.
-vi.mock('@/lib/install-actions', () => ({ uninstallInstallation: vi.fn(), reimportDashboards: vi.fn() }))
+vi.mock('@/lib/install-actions', () => ({ uninstallInstallation: vi.fn() }))
 vi.mock('@/lib/simulator-actions', () => ({ startDemoData: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }))
 vi.mock('next/link', () => ({
@@ -22,8 +22,8 @@ const section = (streams: InstallationStream[] | null, demoDataEntryId?: string)
     text(
         renderToStaticMarkup(
             createElement(InstallationSection, {
-                installation: { id: 'inst-1' },
-                dataset: null,
+                installation: { id: 'inst-1', dataSets: [] },
+                datasets: [],
                 dashboards: [],
                 streams,
                 demoDataEntryId,

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 // A static render never submits the form and never refreshes the page.
 vi.mock('@/lib/install-actions', () => ({ uninstallInstallation: vi.fn() }))
+vi.mock('@/lib/simulator-actions', () => ({ startDemoData: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }))
 vi.mock('next/link', () => ({
     default: ({ href, children, ...rest }: { href: string; children: ReactNode }) => createElement('a', { href, ...rest }, children),
@@ -18,7 +19,7 @@ const DATASET = { id: 'ds-1', name: 'Pegel Rundlauf' }
 function render(overview: DatasetOverview | null): string {
     return renderToStaticMarkup(
         createElement(InstallationSection, {
-            installation: { id: 'uc-1', dataSets: [DATASET], hasDataSource: true },
+            installation: { id: 'uc-1', dataSets: [DATASET] },
             datasets: [{ ...DATASET, overview }],
             dashboards: [],
             streams: null,
@@ -28,7 +29,7 @@ function render(overview: DatasetOverview | null): string {
 
 /** The opening tag of the uninstall button. */
 function uninstallButton(html: string): string {
-    const button = (html.match(/<button[^>]*>/g) ?? []).find((tag) => tag.includes('type="submit"'))
+    const button = html.match(/(<button[^>]*>)(?:(?!<\/button>).)*Deinstallieren/)?.[1]
     if (!button) throw new Error('no uninstall button in the section')
     return button
 }

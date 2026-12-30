@@ -89,23 +89,23 @@ export function summarisePackage(entry: UseCaseEntry): PackageContents {
         })
 
     const apis = (bundle.apis ?? []).map((api) => ({
-        name: text(api.document.name) ?? 'API',
+        name: api.name,
         standard: text(api.document.standard) ?? 'CUSTOM',
-        description: text(api.document.description),
+        description: text(api.description),
     }))
     const demoStreams = bundle.simulations.flatMap((simulation) =>
         isSqlSimulation(simulation)
-            ? [simulation.label ?? simulation.sourceRef]
+            ? [simulation.label ?? fedSource(bundle, simulation)?.name ?? simulation.sourceRef]
             : simulation.streams.map((stream) => stream.label ?? stream.name),
     )
-    const namesOf = (type: PartType) => named.find((part) => part.type === type)?.names ?? []
+    const partNames = (type: PartType) => named.find((part) => part.type === type)?.names ?? []
     const sinks = (connectionType: string) =>
-        bundle.dataSinks.filter((sink) => sink.document.connectionType === connectionType).map((sink) => text(sink.document.title) ?? 'Datensenke')
+        bundle.dataSinks.filter((sink) => sink.document.connectionType === connectionType).map((sink) => sink.name)
     const served = (standard: string) => apis.filter((api) => api.standard === standard).map((api) => api.name)
     const readings = served('STA')
     const outcomes: PackageOutcome[] = [
-        { kind: 'map', names: namesOf('layer') },
-        { kind: 'dashboard', names: namesOf('dashboard') },
+        { kind: 'map', names: partNames('layer') },
+        { kind: 'dashboard', names: partNames('dashboard') },
         { kind: 'map-service', names: served('OWS') },
         { kind: 'sensorthings', names: readings.length > 0 ? readings : sinks('frost') },
         { kind: 'table', names: sinks('postgis') },
@@ -114,16 +114,10 @@ export function summarisePackage(entry: UseCaseEntry): PackageContents {
 
     return {
         parts,
-        apis: (bundle.apis ?? []).map((api) => ({
-            name: api.name,
-            standard: text(api.document.standard) ?? 'CUSTOM',
-            description: text(api.description),
-        })),
-        demoStreams: bundle.simulations.flatMap((simulation) =>
-            isSqlSimulation(simulation)
-                ? [simulation.label ?? fedSource(bundle, simulation)?.name ?? simulation.sourceRef]
-                : simulation.streams.map((stream) => stream.label ?? stream.name),
-        ),
+        apis,
+        demoStreams,
+        connection: connectionOf(bundle.dataSources),
+        outcomes: outcomes.filter((outcome) => outcome.names.length > 0),
     }
 }
 

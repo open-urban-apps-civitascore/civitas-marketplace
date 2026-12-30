@@ -337,7 +337,7 @@ describe('readUseCase', () => {
     it('finds the structure of a table whose output names no version', async () => {
         const routes = instanceRoutes()
         const [trees, moisture] = TABLES
-        routes[`/v1/datasets/${DATASET}/datasinks?size=100`] = sinksWithTables([{ ...trees, dataStructureVersion: null }, moisture])
+        routes[`/v1/datasets/${DATASET}/datasinks?size=200&page=0`] = sinksWithTables([{ ...trees, dataStructureVersion: null }, moisture])
         fakePortal(routes)
         const snapshot = await readUseCase('token', DATASET)
         expect(snapshot.warnings).toEqual([])
@@ -348,7 +348,7 @@ describe('readUseCase', () => {
         const routes = instanceRoutes()
         const [trees, moisture] = TABLES
         const { content } = sinksWithTables([trees, { ...moisture, status: 'SCHEDULED_FOR_DELETION' }])
-        routes[`/v1/datasets/${DATASET}/datasinks?size=100`] = {
+        routes[`/v1/datasets/${DATASET}/datasinks?size=200&page=0`] = {
             content: content.map((sink) => (sink.id === 'sink-sensordaten' ? { ...sink, status: 'SCHEDULED_FOR_DELETION' } : sink)),
             last: true,
         }
@@ -435,7 +435,7 @@ describe('readUseCase', () => {
         const routes = instanceRoutes()
         const unknown = structure('gibtesnicht')
         const [trees, moisture] = TABLES
-        routes[`/v1/datasets/${DATASET}/datasinks?size=100`] = sinksWithTables([trees, { ...moisture, element: unknown, dataStructureVersion: null }])
+        routes[`/v1/datasets/${DATASET}/datasinks?size=200&page=0`] = sinksWithTables([trees, { ...moisture, element: unknown, dataStructureVersion: null }])
         const path = `/v1/datasets/${DATASET}/pipelines/p-kataster-sensorik`
         const { model, ...pipeline } = routes[path] as { model: { nodes: Record<string, unknown>[] } }
         const nodes = model.nodes.map((node) => (node.kind === 'sink' ? { ...node, element: unknown } : node))

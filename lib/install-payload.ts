@@ -12,6 +12,7 @@ import {
     type CatalogEntry,
     type UseCaseEntry,
 } from '@/lib/catalog/types'
+import { isRecord } from '@/lib/guards'
 import { installedDataSets } from '@/lib/installation-dataset'
 
 /**
@@ -248,10 +249,6 @@ export interface InstallationRequest {
         title: string
         members: PackageMemberRequest[]
     }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /**
@@ -602,10 +599,10 @@ export function describeReleaseFailure(
             : (failure.detail ?? failure.reason ?? `${httpStatus} ${statusText}`.trim())
     const of = dataSetName ? ` von „${dataSetName}“` : ''
     if (artifact) {
-        return ` · Freigabe${of} NICHT gestartet, ${artifact.label} abgelehnt (${httpStatus}): ${said.replace(/\.+$/, '')}. Der Datensatz bleibt ein Entwurf, was noch fehlt, lässt sich im Portal freigeben`
+        return `Freigabe${of} NICHT gestartet, ${artifact.label} abgelehnt (${httpStatus}): ${said.replace(/\.+$/, '')}. Der Datensatz bleibt ein Entwurf, was noch fehlt, lässt sich im Portal freigeben`
     }
     const left = step === 'stage' ? 'Der Datensatz bleibt ein Entwurf' : 'Der Datensatz ist bereit zur Freigabe'
-    return ` · Freigabe${of} NICHT gestartet (${httpStatus}): ${said.replace(/\.+$/, '')}. ${left}, freigeben lässt er sich im Portal`
+    return `Freigabe${of} NICHT gestartet (${httpStatus}): ${said.replace(/\.+$/, '')}. ${left}, freigeben lässt er sich im Portal`
 }
 
 export function describeUninstallFailure(

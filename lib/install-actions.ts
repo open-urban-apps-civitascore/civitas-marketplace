@@ -7,6 +7,7 @@ import { resolveCatalogEntry } from '@/lib/catalog/source'
 import { isDataStructureEntry, type CatalogEntry, type UseCaseEntry } from '@/lib/catalog/types'
 import { DATAPOOL_NAME_MIN } from '@/lib/datapool-name'
 import { createDatapool, deleteDatapool, type DatapoolOption } from '@/lib/datapools'
+import { streamCount } from '@/lib/demo-data'
 import { installedDataSets } from '@/lib/installation-dataset'
 import {
     awaitRelease,
@@ -27,7 +28,7 @@ import {
     describeInstallFailure,
     describeReleaseFailure,
     describeUninstallFailure,
-    installSteps,
+    installStep,
     readFailure,
     resolveBrokerOverride,
     resolveDsnOverride,
@@ -44,6 +45,7 @@ import {
     type DashboardCreation,
     type InstalledDashboardLink,
 } from '@/lib/installed-dashboards'
+import { portalFetch } from '@/lib/portal/client'
 import { getAccessToken, requireSession } from '@/lib/session'
 import {
     deleteSimulation,
@@ -191,14 +193,13 @@ export async function installEntry(
               )?.shellId
     const title = dataSets.length === 1 ? (dataSets[0].name ?? entry.manifest.displayName) : entry.manifest.displayName
     const summary = summarizeInstallation(receipt, entry.manifest.displayName)
-    const poolSegment = createdPool ? ` · Datenpool „${createdPool.name}“ neu angelegt` : ''
     // Before the release: the platform reads a dataset's dashboards when its
     // saga starts, and for a dataset in draft that is the release saga. A
     // dashboard is published as its dataset is: a ticked release publishes
     // both (decision 2026-11-09). A refused dashboard is a remark in the
     // summary, never an install failure.
     const dashboardRefusals = isDataStructureEntry(effectiveEntry)
-        ? ''
+        ? []
         : await registerDashboards(effectiveEntry, dataSetIdOf, releaseRequested)
     // Then the release of each dataset, so the platform provisions while the demo data are
     // still being set up. Like them, a refusal is a remark in the summary.
@@ -217,21 +218,27 @@ export async function installEntry(
     const demo =
         dataSourceMode === 'demo' && !isDataStructureEntry(effectiveEntry)
             ? await activateDemoStreams(effectiveEntry, receipt)
-            : ''
+            : undefined
     // Last: the end of each saga, once the rest is set up.
-    const released: { completed: boolean; segment: string }[] = []
+    const released: { completed: boolean; remark: InstallRemark }[] = []
     for (const run of releases) released.push(await finishRelease(run))
-    const releaseSegment = released.map((run) => run.segment).join('')
     const releaseCompleted = released.length > 0 && released.every((run) => run.completed)
     // After the saga, because only then does the platform know where Superset
     // put each dashboard.
-    const dashboardSegment =
+    const dashboards =
         isDataStructureEntry(effectiveEntry) || (effectiveEntry.bundle.dashboards ?? []).length === 0
-            ? ''
-            : `${dashboardRefusals}${await reportDashboards(
+            ? []
+            : await reportDashboards(
                   [...new Set(effectiveEntry.bundle.dashboards?.map((dashboard) => dataSetIdOf(dashboard.dataSet)))],
                   releaseCompleted,
-              )}`
+              )
+    const remarks: InstallRemark[] = [
+        ...(createdPool ? [{ tone: 'success' as const, text: `Datenpool „${createdPool.name}“ neu angelegt` }] : []),
+        ...released.map((run) => run.remark),
+        ...(demo ? [demo] : []),
+        ...dashboardRefusals,
+        ...dashboards,
+    ]
     const installation = receipt.id ? ` · Installation ${receipt.id}` : ''
 
     // The catalogue badges and the provenance list all read from the install
@@ -242,20 +249,14 @@ export async function installEntry(
     revalidatePath('/installed')
     return {
         status: 'created',
-        detail: `${summary}${poolSegment}${releaseSegment}${demoSegment}${dashboardSegment}${installation}`,
+        detail: `${summary}${remarks.map(({ text }) => ` · ${text}`).join('')}${installation}`,
         httpStatus: 201,
         installationId: receipt.id,
         outcome: {
             title,
             version: entry.manifest.version,
             counts: artifactCounts(receipt),
-            steps: [
-                ...installSteps(poolSegment, true),
-                // The release step says NICHT where it did not go through, like the others.
-                ...installSteps(releaseSegment),
-                ...installSteps(demoSegment),
-                ...installSteps(dashboardSegment),
-            ],
+            steps: remarks.map(installStep),
         },
     }
 }
@@ -270,11 +271,7 @@ async function discardCreatedPool(pool: DatapoolOption): Promise<string> {
 /** The platform's API with the user's token, for the release chain. */
 function platformApi(accessToken: string): PlatformApi {
     const call = async (method: 'GET' | 'POST', path: string): Promise<PlatformAnswer> => {
-        const response = await fetch(`${process.env.API_BASE_URL}:${process.env.API_PORT}${path}`, {
-            method,
-            headers: { Authorization: `Bearer ${accessToken}` },
-            cache: 'no-store',
-        })
+        const response = await portalFetch(accessToken, path, { method })
         return { status: response.status, statusText: response.statusText, text: await response.text().catch(() => '') }
     }
     return { get: (path) => call('GET', path), post: (path) => call('POST', path) }
@@ -296,7 +293,7 @@ const reasonOf = (error: unknown) => (error instanceof Error ? error.message : S
 type ReleaseRun =
     // `sharedWith`: the dataset whose release took the shared structures and sources along.
     | { started: true; dataSetId: string; name: string; sharedWith?: string; released: ReleaseCounts }
-    | { started: false; segment: string }
+    | { started: false; remark: InstallRemark }
 
 /**
  * Releases what the install made, as the platform demands it (lib/release-chain.ts): each
@@ -327,9 +324,8 @@ async function startRelease(
     name = 'Datensatz',
     sharedWith?: string,
 ): Promise<ReleaseRun> {
-    if (!dataSetId) {
-        return { started: false, segment: ' · Freigabe NICHT gestartet: Antwort trägt keine Datensatz-ID' }
-    }
+    const refused = (text: string): ReleaseRun => ({ started: false, remark: { tone: 'warn', text } })
+    if (!dataSetId) return refused('Freigabe NICHT gestartet: Antwort trägt keine Datensatz-ID')
     // Outside the try block: a missing session ends in a redirect, which
     // travels as an exception and must not read as an unreachable backend.
     const accessToken = await getAccessToken()
@@ -345,11 +341,11 @@ async function startRelease(
         })
         if (start.state === 'refused') {
             const { status, statusText, text } = start.answer
-            return { started: false, segment: describeReleaseFailure(start.step, status, statusText, text, name) }
+            return refused(describeReleaseFailure(start.step, status, statusText, text, name))
         }
         return { started: true, dataSetId, name, ...(sharedWith ? { sharedWith } : {}), released: start.released }
     } catch (error) {
-        return { started: false, segment: ` · Freigabe von „${name}“ NICHT gestartet: Portal-Backend nicht erreichbar (${reasonOf(error)})` }
+        return refused(`Freigabe von „${name}“ NICHT gestartet: Portal-Backend nicht erreichbar (${reasonOf(error)})`)
     }
 }
 
@@ -357,15 +353,15 @@ async function startRelease(
  * Waits for the end of the saga a started release set off, and says how it ended: provisioned,
  * reverted by the platform, or still running at the time limit.
  */
-async function finishRelease(run: ReleaseRun): Promise<{ completed: boolean; segment: string }> {
-    if (!run.started) return { completed: false, segment: run.segment }
+async function finishRelease(run: ReleaseRun): Promise<{ completed: boolean; remark: InstallRemark }> {
+    if (!run.started) return { completed: false, remark: run.remark }
     const of = `von „${run.name}“`
     const accessToken = await getAccessToken()
     let outcome: SagaOutcome
     try {
         outcome = await awaitRelease(platformApi(accessToken), run.dataSetId, RELEASE_WAIT)
     } catch (error) {
-        return { completed: false, segment: ` · Freigabe ${of} gestartet, ihr Ende ließ sich NICHT abfragen (${reasonOf(error)})` }
+        return { completed: false, remark: { tone: 'warn', text: `Freigabe ${of} gestartet, ihr Ende ließ sich NICHT abfragen (${reasonOf(error)})` } }
     }
     const { versions, sources } = run.released
     // A later dataset finds the shared structures and sources already released with the first one.
@@ -374,16 +370,28 @@ async function finishRelease(run: ReleaseRun): Promise<{ completed: boolean; seg
         : `${versions} Strukturversion(en), ${sources} Quelle(n) und den Datensatz freigegeben`
     switch (outcome) {
         case 'completed':
-            return { completed: true, segment: ` · Freigabe ${of} abgeschlossen: ${released}, die Plattform hat Speicher, Pipelines und APIs eingerichtet` }
+            return {
+                completed: true,
+                remark: {
+                    tone: 'success',
+                    text: `Freigabe ${of} abgeschlossen: ${released}, die Plattform hat Speicher, Pipelines und APIs eingerichtet`,
+                },
+            }
         case 'failed':
             return {
                 completed: false,
-                segment: ` · Freigabe ${of} NICHT abgeschlossen: ${released}, aber die Plattform hat das Einrichten abgebrochen und den Datensatz zurückgesetzt (bereit zur Freigabe). Die Ursache steht im Log des Portal-Backends („Saga CREATE failed“)`,
+                remark: {
+                    tone: 'warn',
+                    text: `Freigabe ${of} NICHT abgeschlossen: ${released}, aber die Plattform hat das Einrichten abgebrochen und den Datensatz zurückgesetzt (bereit zur Freigabe). Die Ursache steht im Log des Portal-Backends („Saga CREATE failed“)`,
+                },
             }
         case 'pending':
             return {
                 completed: false,
-                segment: ` · Freigabe ${of} gestartet: ${released}. Nach ${RELEASE_WAIT.timeoutMs / 1000} s richtet die Plattform Speicher und Pipelines noch ein`,
+                remark: {
+                    tone: 'neutral',
+                    text: `Freigabe ${of} gestartet: ${released}. Nach ${RELEASE_WAIT.timeoutMs / 1000} s richtet die Plattform Speicher und Pipelines noch ein`,
+                },
             }
     }
 }
@@ -486,41 +494,37 @@ async function registerDashboards(
     entry: UseCaseEntry,
     dataSetIdOf: (key: string) => string | undefined,
     released: boolean,
-): Promise<string> {
+): Promise<InstallRemark[]> {
     const dashboards = entry.bundle.dashboards ?? []
-    if (dashboards.length === 0) return ''
+    if (dashboards.length === 0) return []
     // Outside the try blocks, as in startRelease: a missing session ends in a
     // redirect, which must not read as a refused dashboard.
     const accessToken = await getAccessToken()
-    let refusals = ''
+    const refusals: InstallRemark[] = []
+    const refuse = (text: string) => refusals.push({ tone: 'warn', text })
     for (const dashboard of dashboards) {
         const dataSetId = dataSetIdOf(dashboard.dataSet)
         if (!dataSetId) {
-            refusals += ` · Dashboard ${dashboard.key} NICHT angelegt: Antwort trägt keinen Datensatz „${dashboard.dataSet}“`
+            refuse(`Dashboard ${dashboard.key} NICHT angelegt: Antwort trägt keinen Datensatz „${dashboard.dataSet}“`)
             continue
         }
         let creation: DashboardCreation
         try {
             creation = dashboardCreation(dashboard, released)
         } catch (error) {
-            refusals += ` · Dashboard ${dashboard.key} NICHT angelegt: ${reasonOf(error)}`
+            refuse(`Dashboard ${dashboard.key} NICHT angelegt: ${reasonOf(error)}`)
             continue
         }
         try {
-            const response = await fetch(
-                `${process.env.API_BASE_URL}:${process.env.API_PORT}/v1/datasets/${encodeURIComponent(dataSetId)}/visualizations`,
-                {
-                    method: 'POST',
-                    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-                    body: JSON.stringify(creation),
-                    cache: 'no-store',
-                },
-            )
+            const response = await portalFetch(accessToken, `/v1/datasets/${encodeURIComponent(dataSetId)}/visualizations`, {
+                method: 'POST',
+                body: creation,
+            })
             if (response.ok) continue
             const { detail, reason } = readFailure(await response.text().catch(() => ''))
-            refusals += ` · Dashboard „${creation.name}“ NICHT angelegt: ${response.status} ${detail ?? reason ?? response.statusText}`
+            refuse(`Dashboard „${creation.name}“ NICHT angelegt: ${response.status} ${detail ?? reason ?? response.statusText}`)
         } catch (error) {
-            refusals += ` · Dashboard „${creation.name}“ NICHT angelegt: Portal-Backend nicht erreichbar (${reasonOf(error)})`
+            refuse(`Dashboard „${creation.name}“ NICHT angelegt: Portal-Backend nicht erreichbar (${reasonOf(error)})`)
         }
     }
     return refusals
@@ -531,25 +535,28 @@ async function registerDashboards(
  * from the platform: its Superset link once the saga has created it there, or
  * what it still waits for.
  */
-async function reportDashboards(dataSetIds: (string | undefined)[], releaseCompleted: boolean): Promise<string> {
+async function reportDashboards(dataSetIds: (string | undefined)[], releaseCompleted: boolean): Promise<InstallRemark[]> {
     const accessToken = await getAccessToken()
-    let steps = ''
+    const remarks: InstallRemark[] = []
     for (const dataSetId of dataSetIds) {
         if (!dataSetId) continue
         const dashboards = await fetchInstalledDashboards(dataSetId, accessToken)
-        steps += dashboards.map((dashboard) => ` · ${dashboardStep(dashboard, releaseCompleted)}`).join('')
+        remarks.push(...dashboards.map((dashboard) => dashboardRemark(dashboard, releaseCompleted)))
     }
-    return steps
+    return remarks
 }
 
-/** One dashboard as a step of the install summary (installSteps turns a URL into a link). */
-function dashboardStep({ title, externalId, url }: InstalledDashboardLink, releaseCompleted: boolean): string {
-    if (url) return `Dashboard „${title}“: ${url}`
-    if (externalId) return `Dashboard „${title}“ in Superset angelegt (ohne SUPERSET_PUBLIC_URL kein Link)`
+/** One dashboard as a remark of the install summary (installStep turns a URL into a link). */
+function dashboardRemark({ title, externalId, url }: InstalledDashboardLink, releaseCompleted: boolean): InstallRemark {
+    if (url) return { tone: 'success', text: `Dashboard „${title}“: ${url}` }
+    if (externalId) return { tone: 'success', text: `Dashboard „${title}“ in Superset angelegt (ohne SUPERSET_PUBLIC_URL kein Link)` }
     if (releaseCompleted) {
-        return `Dashboard „${title}“ NICHT in Superset angelegt, obwohl die Freigabe abgeschlossen ist. Die Ursache steht im Log des Config-Adapters`
+        return {
+            tone: 'warn',
+            text: `Dashboard „${title}“ NICHT in Superset angelegt, obwohl die Freigabe abgeschlossen ist. Die Ursache steht im Log des Config-Adapters`,
+        }
     }
-    return `Dashboard „${title}“ im Portal angelegt. Superset übernimmt es, sobald der Datensatz freigegeben ist`
+    return { tone: 'success', text: `Dashboard „${title}“ im Portal angelegt. Superset übernimmt es, sobald der Datensatz freigegeben ist` }
 }
 
 /**
@@ -576,18 +583,7 @@ type PostResult = { ok: true; response: Response } | { ok: false; failure: Insta
 async function postInstallation(body: InstallationRequest): Promise<PostResult> {
     const accessToken = await getAccessToken()
 
-    const response = await fetch(
-        `${process.env.API_BASE_URL}:${process.env.API_PORT}/v1/use-cases`,
-        {
-            method: 'POST',
-            headers: {
-                Authorization: `Bearer ${accessToken}`,
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify(body),
-            cache: 'no-store',
-        },
-    )
+    const response = await portalFetch(accessToken, '/v1/use-cases', { method: 'POST', body })
 
     if (response.status === 201) return { ok: true, response }
 
@@ -623,14 +619,7 @@ export async function uninstallInstallation(
     }
 
     const accessToken = await getAccessToken()
-    const response = await fetch(
-        `${process.env.API_BASE_URL}:${process.env.API_PORT}/v1/use-cases/${encodeURIComponent(installationId)}`,
-        {
-            method: 'DELETE',
-            headers: { Authorization: `Bearer ${accessToken}` },
-            cache: 'no-store',
-        },
-    )
+    const response = await portalFetch(accessToken, `/v1/use-cases/${encodeURIComponent(installationId)}`, { method: 'DELETE' })
 
     if (response.status === 204) {
         // Superset needs no sweep here. The platform removes a dataset's

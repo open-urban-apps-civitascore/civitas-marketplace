@@ -203,7 +203,11 @@ function parseForm(formData: FormData): ExportForm | string {
         targetKey,
         demoStreams,
         dashboards,
-        options: { publisher, slug, version, domain, displayName, description, maintainer, license, keywords, metadata: metadata.data },
+        options: {
+            publisher, slug, version, domain, displayName, description, maintainer, license, keywords, metadata: metadata.data,
+            ...(maintainerOrg ? { maintainerOrg } : {}),
+            ...(organisations.length ? { organisations } : {}),
+        },
         ...(follows ? { follows: { ...follows, note: changeNote } } : {}),
     }
 }

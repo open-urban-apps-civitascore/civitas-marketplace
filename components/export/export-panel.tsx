@@ -51,6 +51,9 @@ import { ListedShare, SubmittedShare, submittedRow } from '@/components/export/s
 import { useRereadOnReturn, useRereadWhileWaiting } from '@/components/export/listing-refresh'
 import { DiscardDraftDialog } from '@/components/export/delete-share-dialog'
 import { MetadataForm } from '@/components/export/metadata-form'
+import { OrganisationField } from '@/components/export/organisation-field'
+import type { Organisation } from '@/lib/catalog/types'
+import { withLeadDefault } from '@/lib/export/organisations'
 import { MoreDatasetDemo, PackageContents } from '@/components/export/package-contents'
 import { ShareSteps } from '@/components/export/share-steps'
 import { BusySentence, InProgressLink, ListingLine, StageNoticeView } from '@/components/export/source-picker'
@@ -326,7 +329,8 @@ function stamped(payload: ShareDraft, startedAt: { current: string | undefined }
     startedAt.current ??= at
     return { ...payload, savedAt: at, startedAt: startedAt.current }
 }
-function ExportEditor({ source, sources, targets, readiness, mayShare, catalogUrl, defaults, draftOwner, draft, step, blocked, listing, start, onNavigate, onFallBack, onProposed, onContentRead, onDiscarded }: PanelProps & {
+function ExportEditor({ source, sources, targets, readiness, mayShare, catalogUrl, defaults, organisations, draftOwner, person, draft, step, blocked, listing, start, onNavigate, onFallBack, onProposed, onSubmitted, onContentRead, onDiscarded }: PanelProps & {
+    person?: string
     source: ExportSource
     draft?: ShareDraft
     step: WizardStep
@@ -351,6 +355,7 @@ function ExportEditor({ source, sources, targets, readiness, mayShare, catalogUr
     const [inventoryAttempt, setInventoryAttempt] = useState(0)
     // Demo streams are taken along unless unticked, so a stream made in the meantime arrives ticked; drafts only on request.
     const [demoExcluded, setDemoExcluded] = useState<ReadonlySet<string>>(() => new Set(draft?.demoExcluded ?? []))
+    const [demoWanted, setDemoWanted] = useState<ReadonlySet<string>>(() => new Set(draft?.demoWanted ?? []))
     // Dashboards too: every one Superset has goes along unless unticked.
     const [dashboardExcluded, setDashboardExcluded] = useState<ReadonlySet<string>>(() => new Set())
     // Further datasets that travel in the same package, each as a dataset of its own. Not kept in a draft yet.
@@ -628,9 +633,11 @@ function ExportEditor({ source, sources, targets, readiness, mayShare, catalogUr
     const reloadInventory = () => { setInventory(null); setInventoryAttempt((n) => n + 1) }
     // The first dataset's demo data and those of every ticked further dataset.
     const demoInventories = [inventory, ...[...moreDatasetIds].map((id) => moreInventories[id])]
-    const demoChosen = demoInventories.flatMap((read) => read?.demo?.sources ?? []).filter((demoSource) => !demoSource.problem)
-        .flatMap((demoSource) => [...demoSource.streams.map((stream) => stream.id), ...(demoSource.generated ? [demoSource.generated.id] : [])])
-        .filter((id) => !demoExcluded.has(id))
+    const demoChosen = chosenDemo(demoInventories.flatMap((read) => read?.demo?.sources ?? []), demoExcluded, demoWanted)
+    const wantDemo = (id: string) => {
+        setDirty(true)
+        setDemoWanted((wanted) => new Set([...wanted, id]))
+    }
     const toggleDemo = (id: string) => {
         setDirty(true)
         setDemoExcluded((excluded) => {
@@ -710,7 +717,7 @@ function ExportEditor({ source, sources, targets, readiness, mayShare, catalogUr
                 : inventory.error ? <Notice tone="error" title="Der Inhalt ließ sich nicht lesen" live action={<Button onClick={reloadInventory}>Erneut laden</Button>}>{inventory.error}</Notice>
                 : <>
                     <PackageContents source={source} artifacts={inventory.artifacts} demo={inventory.demo}
-                        demoExcluded={demoExcluded} onToggleDemo={toggleDemo} onReloadDemo={reloadInventory}
+                        demoExcluded={demoExcluded} demoWanted={demoWanted} onToggleDemo={toggleDemo} onWantDemo={wantDemo} onReloadDemo={reloadInventory}
                         dashboards={inventory.dashboards} dashboardExcluded={dashboardExcluded} onToggleDashboard={toggleDashboard} />
                     {lacksStructure && <Notice tone="warn" title="Es fehlt eine eigene Datenstruktur">Ohne eigene Datenstruktur lässt sich das Paket nicht teilen - die Paketprüfung verlangt mindestens eine.</Notice>}
                     {!!inventory.warnings.length && <Notice tone="warn" title="Hinweise zum Inhalt"><NoticeList items={inventory.warnings} /></Notice>}
@@ -727,7 +734,7 @@ function ExportEditor({ source, sources, targets, readiness, mayShare, catalogUr
                                 </label>
                                 {ticked && (!read ? <Pending>Demo-Daten von „{other.name}“ werden gelesen …</Pending>
                                     : read.error ? <Notice tone="error" title={`„${other.name}“ ließ sich nicht lesen`} action={<Button onClick={() => reloadMore(other.id)}>Erneut laden</Button>}>{read.error}</Notice>
-                                    : read.demo && <MoreDatasetDemo source={other} demo={read.demo} excluded={demoExcluded} onToggle={toggleDemo} onReload={() => reloadMore(other.id)} />)}
+                                    : read.demo && <MoreDatasetDemo source={other} demo={read.demo} excluded={demoExcluded} wanted={demoWanted} onToggle={toggleDemo} onWant={wantDemo} onReload={() => reloadMore(other.id)} />)}
                             </div>
                         })}
                     </fieldset>}

@@ -4,7 +4,7 @@ import { installationTitle, readAllInstallations } from '@/lib/installation-list
 import { installationMapHref, isMapPreviewConfigured, packageMapOf } from '@/lib/installation-map'
 import type { DataSetLine } from '@/lib/installation-dataset'
 import { fetchInstalledDashboards, type InstalledDashboardLink } from '@/lib/installed-dashboards'
-import { dataSetOf, dataSetsOf, type ActiveInstallation } from '@/lib/installations'
+import { toActiveInstallation, type ActiveInstallation } from '@/lib/installations'
 import { getAccessToken } from '@/lib/session'
 import { isSimulatorConfigured, listSimulations } from '@/lib/simulator/client'
 import { streamsOfInstallation, type InstallationStream } from '@/lib/simulator/registration'
@@ -23,8 +23,8 @@ interface InstallationRow {
     packageId?: string
     packageVersion?: string
     uninstalledAt?: string | null
-    /** One line per artifact the install made; the `DATA_SET` line names the dataset (installedDataSet). */
-    artifacts?: DataSetLine[]
+    /** One line per artifact the install made; the `DATA_SET` lines name the datasets (installedDataSets). */
+    artifacts?: (InstallationPart & DataSetLine)[]
 }
 
 export interface InstallationView {
@@ -64,14 +64,9 @@ export async function loadInstallationView(installationId: string): Promise<Inst
     const row = list.rows.find((candidate) => candidate.id === installationId && !candidate.uninstalledAt)
     if (!row) return null
 
-    const installation: ActiveInstallation = {
-        id: row.id,
-        ...dataSetOf(row),
-        dataSets: dataSetsOf(row),
-        hasDataSource: (row.artifacts ?? []).some((artifact) => artifact.artifactType === 'DATA_SOURCE'),
-    }
+    const installation = toActiveInstallation(row)
     // A use case can have several datasets: each brings its own overview and dashboards.
-    const [datasets, dashboards, streams, packageMap] = await Promise.all([
+    const [datasets, dashboards, streams, packageMap, demoData] = await Promise.all([
         Promise.all(
             installation.dataSets.map(async (dataSet) => ({
                 ...dataSet,
@@ -85,6 +80,7 @@ export async function loadInstallationView(installationId: string): Promise<Inst
         row.packageId && installation.dataSets.length > 0 && isMapPreviewConfigured()
             ? packageMapOf(row.packageId)
             : Promise.resolve(null),
+        row.packageId ? packageHasDemoData(row.packageId) : Promise.resolve(false),
     ])
 
     return {

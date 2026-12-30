@@ -19,7 +19,7 @@
  */
 
 import type { DataSetDeclaration, InstallParameter } from '@/lib/catalog/package-manifest'
-import type { Contact, Curation, Implementation, MediaItem } from '@/lib/catalog/schema'
+import type { Contact, Curation, Implementation, MediaItem, Organisation } from '@/lib/catalog/schema'
 import type { Theme } from '@/lib/catalog/vocabulary'
 
 export type {

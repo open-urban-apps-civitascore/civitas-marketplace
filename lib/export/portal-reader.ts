@@ -167,9 +167,6 @@ async function getJson<T>(accessToken: string, path: string): Promise<T | undefi
     return (await response.json()) as T
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value)
-
 /**
  * The content of a mapping as a package carries it, from the platform's mapping output: title,
  * description, both structures and the rules. The output's own identities (`mappingId`,
@@ -184,6 +181,7 @@ function mappingDocument(output: Record<string, unknown>): Record<string, unknow
     return document
 }
 
+/** Every row of a list; one the platform answers with 404 is empty. */
 async function listPages<T>(accessToken: string, path: string): Promise<T[]> {
     const list = await reach(() => portalListAll<T>(accessToken, path))
     if (!list.ok) {
@@ -495,15 +493,12 @@ export async function readUseCase(accessToken: string, datasetId: string): Promi
     // Sources and tables that name their structure only by URN; they get their version once the search has found it.
     const byElement: { holder: { structureVersionId?: string }; ref: string; where: string }[] = []
 
-    const sinkPage = await getJson<Page<Record<string, unknown>>>(
-        accessToken,
-        `/v1/datasets/${datasetId}/datasinks?size=100`,
-    )
+    const sinkRows = await listPages<Record<string, unknown>>(accessToken, `/v1/datasets/${datasetId}/datasinks`)
     // What is scheduled for deletion is listed until the next release has removed it. It is no
     // part of the dataset any more, so it does not travel.
     const active = (rows: unknown): Record<string, unknown>[] =>
         (Array.isArray(rows) ? rows : []).filter(isRecord).filter((row) => row.status !== 'SCHEDULED_FOR_DELETION')
-    const sinks = active(sinkPage?.content).map((dto, index): SnapshotSink => {
+    const sinks = active(sinkRows).map((dto, index): SnapshotSink => {
         const name = optionalString(dto.name) ?? `Senke ${index + 1}`
         const tables = active(isRecord(dto.configuration) ? dto.configuration.tables : undefined).map((row): SnapshotTable => {
             const summary = versionSummary(row.dataStructureVersion)

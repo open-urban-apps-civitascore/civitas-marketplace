@@ -1,3 +1,4 @@
+import { installedDataSets, type DataSetLine } from '@/lib/installation-dataset'
 import { portalListAll, type PortalList } from '@/lib/portal/client'
 
 export type InstallationList<Row> = PortalList<Row>
@@ -9,43 +10,8 @@ export type InstallationList<Row> = PortalList<Row>
  * one page would hide the older ones. The catalogue badge and the page "Installiert" both read
  * through here, so that they cannot disagree about what is installed.
  */
-
-import { installedDataSets, type DataSetLine } from '@/lib/installation-dataset'
-
-const PAGE_SIZE = 200
-
-/** A guard against a platform that ignores `page`. Far beyond any instance today. */
-const MAX_PAGES = 25
-
-export type InstallationList<Row> =
-    | {
-          ok: true
-          rows: Row[]
-          /** False when the page guard stopped the read: the oldest rows are missing. */
-          isComplete: boolean
-      }
-    | { ok: false; status: number; statusText: string }
-
 export async function readAllInstallations<Row>(accessToken: string): Promise<InstallationList<Row>> {
-    const rows: Row[] = []
-    for (let page = 0; page < MAX_PAGES; page++) {
-        const res = await fetch(
-            `${process.env.API_BASE_URL}:${process.env.API_PORT}/v1/use-cases?size=${PAGE_SIZE}&page=${page}`,
-            {
-                headers: { Authorization: `Bearer ${accessToken}` },
-                cache: 'no-store',
-            },
-        )
-        if (!res.ok) return { ok: false, status: res.status, statusText: res.statusText }
-
-        const body = (await res.json()) as { content?: Row[] }
-        const content = body.content ?? []
-        rows.push(...content)
-        // A page that is not full is the last one. The rule needs no page
-        // metadata, so it holds for each shape the platform gives a page in.
-        if (content.length < PAGE_SIZE) return { ok: true, rows, isComplete: true }
-    }
-    return { ok: true, rows, isComplete: false }
+    return portalListAll<Row>(accessToken, '/v1/use-cases')
 }
 
 /**

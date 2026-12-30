@@ -13,6 +13,7 @@
 import { assembleCatalogEntry, CatalogIntegrityError } from '@/lib/catalog/assemble'
 import { fileOf, membersOf, readPackageManifest, type PackageManifest, type PackageMember } from '@/lib/catalog/package-manifest'
 import { logicalUrn } from '@/lib/export/urn'
+import { isRecord } from '@/lib/guards'
 
 const CORE = 'core-ir'
 const MANIFEST = `${CORE}/manifest.json`
@@ -37,9 +38,6 @@ const FIELDS_OF_STORAGE = new Map<unknown, string[]>([
     ['postgis', ['tableRef']],
     ['frost', ['port', 'element']],
 ])
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** Every '#/$defs/...' $ref inside a node, in document order. */
 function classRefs(node: unknown): string[] {

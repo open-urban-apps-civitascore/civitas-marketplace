@@ -10,6 +10,7 @@ import { InlineNotice } from '@/components/ui/notice'
 import { StatusPill } from '@/components/ui/status-pill'
 import { adjustDemoInSimulator, type DemoInventory, type InventoryArtifact } from '@/lib/export-actions'
 import type { DashboardChoice } from '@/lib/export/dashboards'
+import { chosenDemo, offeredDemo } from '@/lib/export/demo-choice'
 import type { DemoSource } from '@/lib/export/simulations'
 import type { ExportSource } from '@/lib/export/sources'
 import { newSimulationUiHref, simulationEditUiHref } from '@/lib/simulator/ui-links'
@@ -209,24 +210,28 @@ export function MoreDatasetDemo({
     source,
     demo,
     excluded,
+    wanted,
     onToggle,
+    onWant,
     onReload,
 }: {
     source: ExportSource
     demo: DemoInventory
     excluded: ReadonlySet<string>
+    wanted: ReadonlySet<string>
     onToggle: (streamId: string) => void
+    onWant: (id: string) => void
     onReload: () => void
 }) {
     const adjust = useAdjustInSimulator(source.id, onReload)
     return (
         <Flow>
-            <DemoGroup demo={demo} excluded={excluded} onToggle={onToggle} onReload={onReload} adjust={adjust} />
+            <DemoGroup demo={demo} excluded={excluded} wanted={wanted} onToggle={onToggle} onWant={onWant} onReload={onReload} adjust={adjust} />
         </Flow>
     )
 }
 
-/** Optional demo data: the simulator's streams that feed the dataset's sources, or drafts, ticked to take them along. */
+/** Optional demo data: the simulator's streams that feed the dataset's sources, or drafts made on request. */
 export function DemoGroup({
     demo,
     excluded,

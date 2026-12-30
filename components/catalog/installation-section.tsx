@@ -29,7 +29,8 @@ import { uninstallSummary } from '@/lib/uninstall-summary'
 
 interface InstallationParts {
     installation: ActiveInstallation
-    dataset: DatasetOverview | null
+    /** Every dataset of the use case, each with its overview (null when it could not be read). */
+    datasets: { id: string; name?: string; overview: DatasetOverview | null }[]
     dashboards: InstalledDashboardLink[]
     streams: InstallationStream[] | null
     simulatorUiBase?: string
@@ -56,18 +57,20 @@ interface InstallationParts {
  * Demo data is spoken of only for a package that brings some (`demoDataEntryId`).
  */
 export function InstallationSection({
-    removesCharts = false,
     ...parts
-}: InstallationParts & {
-    /** Superset is connected: an uninstall clears its charts too. */
-    removesCharts?: boolean
-}) {
-    const { installation, dataset, streams } = parts
-    const blocker = uninstallBlocker(dataset)
+}: InstallationParts) {
+    const { installation, datasets, streams } = parts
+    const overviews = datasets.flatMap(({ overview }) => (overview ? [overview] : []))
+    // The first dataset that stops an uninstall, with the link to it.
+    const blocked = datasets
+        .map((dataset) => ({ id: dataset.id, blocker: uninstallBlocker(dataset.overview) }))
+        .find((candidate) => candidate.blocker)
+    const blocker = blocked?.blocker
+    const portalDataset = blocked?.id ?? installation.dataSetId
 
     return (
         <section aria-labelledby="installation-heading" className="overflow-hidden rounded-md border bg-card">
-            <RefreshWhilePending pending={Boolean(dataset?.pendingOperation)} />
+            <RefreshWhilePending pending={overviews.some((overview) => Boolean(overview.pendingOperation))} />
             <div className="border-b px-6 py-4">
                 <h2 id="installation-heading" className="text-lg font-semibold text-foreground">
                     In dieser Instanz
@@ -87,11 +90,11 @@ export function InstallationSection({
                                 <InlineNotice tone="warn" id="uninstall-blocker">
                                     <span className="font-medium text-foreground">{blocker.reason}</span> {blocker.remedy}
                                     {blocker.warning && <> {blocker.warning}</>}
-                                    {installation.dataSetId && (
+                                    {blocked && (
                                         <>
                                             {' '}
                                             <a
-                                                href={datasetHref(installation.dataSetId)}
+                                                href={datasetHref(blocked.id)}
                                                 target="_blank"
                                                 rel="noreferrer"
                                                 className="inline-flex items-center gap-0.5 font-medium underline-offset-2 hover:underline"
@@ -114,19 +117,18 @@ export function InstallationSection({
                                 installationId={installation.id}
                                 summary={uninstallSummary({
                                     ...installation,
-                                    datapoolName: dataset?.datapool?.name,
+                                    datapoolName: overviews.find((overview) => overview.datapool)?.datapool?.name,
                                     demoStreams: streams?.length,
-                                    removesCharts,
-                                    statusKnown: dataset?.status !== undefined,
+                                    statusKnown: datasets.length > 0 && datasets.every(({ overview }) => overview?.status !== undefined),
                                 })}
                                 size="md"
-                                disabled={blocker !== null}
+                                disabled={Boolean(blocker)}
                                 describedBy={blocker ? 'uninstall-blocker' : undefined}
                             />
                         </div>
                     </div>
                     {/* Beneath the row, never inside it (design system §4.4). */}
-                    <UninstallNotice datasetHref={installation.dataSetId ? datasetHref(installation.dataSetId) : undefined} />
+                    <UninstallNotice datasetHref={portalDataset ? datasetHref(portalDataset) : undefined} />
                 </div>
             </UninstallScope>
         </section>
@@ -142,27 +144,10 @@ export function InstallationFlow({
     simulatorUiBase,
     demoDataEntryId,
     map,
-    removesCharts = false,
-}: {
-    installation: ActiveInstallation
-    /** Every dataset of the use case, each with its overview (null when it could not be read). */
-    datasets: { id: string; name?: string; overview: DatasetOverview | null }[]
-    dashboards: InstalledDashboardLink[]
-    streams: InstallationStream[] | null
-    simulatorUiBase?: string
-    /** The catalogue entry to start demo data from; absent when its package brings none. */
-    demoDataEntryId?: string
-    /** The map page, when the package publishes a layer. */
-    map?: { href: string; title: string } | null
-    /** Superset is connected: an uninstall clears its charts too. */
-    removesCharts?: boolean
-}) {
+    actions = true,
+    className,
+}: InstallationParts & { actions?: boolean; className?: string }) {
     const overviews = datasets.flatMap(({ overview }) => (overview ? [overview] : []))
-    // The first dataset that stops an uninstall, with the link to it.
-    const blocked = datasets
-        .map((dataset) => ({ id: dataset.id, blocker: uninstallBlocker(dataset.overview) }))
-        .find((candidate) => candidate.blocker)
-    const blocker = blocked?.blocker
     // A release sets AVAILABLE at once; its pipeline runs only once the
     // platform has provisioned it (the pending CREATE).
     const releasingOf = (overview: DatasetOverview | null) => overview?.pendingOperation === 'CREATE'
@@ -173,9 +158,8 @@ export function InstallationFlow({
     const awaitingRelease = overviews.some((overview) => overview.status !== undefined) && !released
     // The install puts every dataset of a use case into one pool.
     const datapool = overviews.find((overview) => overview.datapool)?.datapool
-    // The restart case of the installed page: a reachable simulator without
-    // streams for an installation that could have them.
-    const demoMissing = streams !== null && streams.length === 0 && installation.hasDataSource
+    // A reachable simulator runs none of the demo data the package brings.
+    const demoMissing = actions && streams !== null && streams.length === 0 && demoDataEntryId !== undefined
 
     // Keyed elements: `Flow` puts the arrows between them.
     const groups: React.ReactNode[] = []
@@ -304,74 +288,7 @@ export function InstallationFlow({
         )
     }
 
-    return (
-        <section aria-labelledby="installation-heading" className="overflow-hidden rounded-md border bg-card">
-            <RefreshWhilePending pending={overviews.some((overview) => Boolean(overview.pendingOperation))} />
-            <div className="border-b px-6 py-4">
-                <h2 id="installation-heading" className="text-lg font-semibold text-foreground">
-                    In dieser Instanz
-                </h2>
-                <p className="mt-0.5 text-sm text-muted-foreground">
-                    Was die Installation angelegt hat, in der Reihenfolge, in der die Daten fließen.
-                </p>
-            </div>
-
-            {groups.length > 0 && <Flow className="px-6 py-5">{groups}</Flow>}
-
-            <div className="flex flex-col gap-3 border-t bg-muted/20 px-6 py-4 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0 flex-1 text-xs leading-relaxed">
-                    {blocker ? (
-                        <div id="uninstall-blocker" role="note" className="flex gap-2 text-warn">
-                            <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-                            <p>
-                                <span className="font-medium">{blocker.reason}</span> {blocker.remedy}
-                                {blocker.warning && <> {blocker.warning}</>}
-                                {blocked && (
-                                    <>
-                                        {' '}
-                                        <a
-                                            href={datasetHref(blocked.id)}
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            className="inline-flex items-center gap-0.5 font-medium underline-offset-2 hover:underline"
-                                        >
-                                            Datensatz im Portal öffnen
-                                            <ArrowUpRight aria-hidden className="size-3.5" />
-                                        </a>
-                                    </>
-                                )}
-                            </p>
-                        </div>
-                        <div className="sm:shrink-0">
-                            <UninstallButton
-                                installationId={installation.id}
-                                summary={uninstallSummary({
-                                    ...installation,
-                                    datapoolName: dataset?.datapool?.name,
-                                    demoStreams: streams?.length,
-                                    removesCharts,
-                                    statusKnown: dataset?.status !== undefined,
-                                })}
-                                size="md"
-                                disabled={blocker !== null}
-                                describedBy={blocker ? 'uninstall-blocker' : undefined}
-                            />
-                        </div>
-                    </div>
-                    {/* Beneath the row, never inside it (design system §4.4). */}
-                    <UninstallNotice datasetHref={installation.dataSetId ? datasetHref(installation.dataSetId) : undefined} />
-                </div>
-                <div className="sm:max-w-xs sm:shrink-0">
-                    <UninstallButton
-                        installationId={installation.id}
-                        size="md"
-                        disabled={Boolean(blocker)}
-                        describedBy={blocker ? 'uninstall-blocker' : undefined}
-                    />
-                </div>
-            </div>
-        </section>
-    )
+    return groups.length > 0 ? <Flow className={className}>{groups}</Flow> : null
 }
 
 /**

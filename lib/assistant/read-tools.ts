@@ -8,6 +8,7 @@ import type { InstallationReceipt } from '@/lib/install-payload'
 import { portalListAll } from '@/lib/portal/client'
 import { getAccessToken } from '@/lib/session'
 import { tableNames } from '@/lib/ui/table-names'
+import { isRecord } from '@/lib/guards'
 
 /**
  * What the assistant may look up before it answers: catalogue content, and

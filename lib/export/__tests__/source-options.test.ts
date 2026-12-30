@@ -95,14 +95,14 @@ describe('the further datasets for the same package', () => {
     it('puts those of the same installed package first and says so, then the others by name', () => {
         expect(alongsideOptions(luft, [amseln, luft, abfall, baeume])).toEqual([
             { source: baeume, detail: 'Freigegeben · aus demselben Paket installiert · Datenpool „Umwelt“' },
-            { source: abfall, detail: 'Entwurf · hier angelegt · Datenpool „Umwelt“' },
+            { source: abfall, detail: 'Entwurf · Datenpool „Umwelt“' },
             { source: amseln, detail: 'Freigegeben · aus dem Katalog installiert · Datenpool „Test“' },
         ])
     })
 
     it('takes two datasets made here for no package', () => {
         expect(alongsideOptions(abfall, [abfall, { id: 'b', name: 'B', installed: false }])).toEqual([
-            { source: { id: 'b', name: 'B', installed: false }, detail: 'hier angelegt' },
+            { source: { id: 'b', name: 'B', installed: false } },
         ])
     })
 })

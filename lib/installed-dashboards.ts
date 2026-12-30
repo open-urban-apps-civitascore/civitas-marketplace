@@ -1,4 +1,6 @@
 import type { BundledDashboard } from '@/lib/catalog/types'
+import { isRecord } from '@/lib/guards'
+import { portalFetch } from '@/lib/portal/client'
 import { dashboardTitle, readDashboardDocument } from '@/lib/superset/bundle'
 import { dashboardUrl, supersetPublicUrl } from '@/lib/superset/client'
 
@@ -57,10 +59,6 @@ export interface InstalledDashboardLink {
     url?: string
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 function idOf(value: unknown): string | undefined {
     if (typeof value === 'number') return String(value)
     return typeof value === 'string' && value.trim() ? value.trim() : undefined
@@ -102,10 +100,7 @@ export async function fetchInstalledDashboards(
 ): Promise<InstalledDashboardLink[]> {
     if (!dataSetId) return []
     try {
-        const response = await fetch(
-            `${process.env.API_BASE_URL}:${process.env.API_PORT}/v1/datasets/${encodeURIComponent(dataSetId)}/visualizations?size=${PAGE_SIZE}`,
-            { headers: { Authorization: `Bearer ${accessToken}` }, cache: 'no-store' },
-        )
+        const response = await portalFetch(accessToken, `/v1/datasets/${encodeURIComponent(dataSetId)}/visualizations?size=${PAGE_SIZE}`)
         if (!response.ok) return []
         const page = (await response.json()) as { content?: unknown[] }
         return dashboardLinks(page.content ?? [], supersetPublicUrl())

@@ -412,15 +412,17 @@ function Choice({
     children?: ReactNode
 }) {
     return (
-        <div className="flex flex-col gap-2">
-            <label
-                className={cn(
-                    'flex cursor-pointer items-start gap-2.5 rounded-md border p-3 text-sm has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60',
-                    featured
-                        ? 'border-emerald-300 bg-emerald-50/60 has-[:checked]:border-emerald-500 has-[:checked]:bg-emerald-50 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:has-[:checked]:border-emerald-600 dark:has-[:checked]:bg-emerald-950/60'
-                        : 'has-[:checked]:border-primary has-[:checked]:bg-primary/5',
-                )}
-            >
+        <div
+            className={cn(
+                'rounded-md border text-sm',
+                featured
+                    ? 'border-emerald-300 bg-emerald-50/60 dark:border-emerald-900/60 dark:bg-emerald-950/30'
+                    : checked && 'border-primary bg-primary/5',
+                featured && checked && 'border-emerald-500 bg-emerald-50 dark:border-emerald-600 dark:bg-emerald-950/60',
+                disabled && 'opacity-60',
+            )}
+        >
+            <label className={cn('flex items-start gap-2.5 p-3', disabled ? 'cursor-not-allowed' : 'cursor-pointer')}>
                 <input
                     type="radio"
                     name={name}
