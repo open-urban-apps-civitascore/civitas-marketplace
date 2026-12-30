@@ -7,7 +7,7 @@ import { FILL_REQUEST_FAILED, requestNewVersionFill } from '@/lib/export/fill-re
 import type { NewVersionFill } from '@/lib/export/new-version-fill'
 import type { ExportReadiness, ExportTarget } from '@/lib/export/config'
 import type { ExportSource } from '@/lib/export/sources'
-import { draftStart, draftStartedOn, draftStepAt, draftTime, type ShareDraft } from '@/lib/export/share-drafts'
+import { draftStart, draftStartedOn, draftStepAt, draftTime, resumableDatasets, type ShareDraft } from '@/lib/export/share-drafts'
 import { alongsideOptions, busyOptions, sourceOptions, type ListingState } from '@/lib/export/source-options'
 import { reasonWords, removalDeclineShown } from '@/lib/export/declines'
 import {
@@ -357,11 +357,13 @@ function ExportEditor({ source, sources, targets, readiness, mayShare, catalogUr
     const [demoExcluded, setDemoExcluded] = useState<ReadonlySet<string>>(() => new Set(draft?.demoExcluded ?? []))
     const [demoWanted, setDemoWanted] = useState<ReadonlySet<string>>(() => new Set(draft?.demoWanted ?? []))
     // Dashboards too: every one Superset has goes along unless unticked.
-    const [dashboardExcluded, setDashboardExcluded] = useState<ReadonlySet<string>>(() => new Set())
-    // Further datasets that travel in the same package, each as a dataset of its own. Not kept in a draft yet.
-    const [moreDatasetIds, setMoreDatasetIds] = useState<ReadonlySet<string>>(() => new Set())
+    const [dashboardExcluded, setDashboardExcluded] = useState<ReadonlySet<string>>(() => new Set(draft?.dashboardExcluded ?? []))
+    // Further datasets that travel in the same package, each as a dataset of its own.
     const furtherDatasets = alongsideOptions(source, sources)
+    const [moreDatasetIds, setMoreDatasetIds] = useState<ReadonlySet<string>>(() =>
+        new Set(resumableDatasets(draft, furtherDatasets.map((further) => further.source.id))))
     const toggleMoreDataset = (id: string) => {
+        setDirty(true)
         setMoreDatasetIds((chosen) => {
             const next = new Set(chosen)
             if (next.has(id)) next.delete(id)
@@ -593,6 +595,7 @@ function ExportEditor({ source, sources, targets, readiness, mayShare, catalogUr
         const payload: ShareDraft = {
             datasetId: source.id, datasetName: source.name, savedAt: '', step: resumeAt,
             basics, metadata, targetKey, demoExcluded: [...demoExcluded], demoWanted: [...demoWanted],
+            dashboardExcluded: [...dashboardExcluded], moreDatasetIds: [...moreDatasetIds],
             ...(proposals.length ? { organisations: proposals } : {}),
         }
         unsaved.current = payload
@@ -605,7 +608,7 @@ function ExportEditor({ source, sources, targets, readiness, mayShare, catalogUr
             unsaved.current = null
         }, 600)
         return () => window.clearTimeout(timer)
-    }, [dirty, step, basics, metadata, targetKey, demoExcluded, demoWanted, proposals, source.id, source.name, saveDraft])
+    }, [dirty, step, basics, metadata, targetKey, demoExcluded, demoWanted, dashboardExcluded, moreDatasetIds, proposals, source.id, source.name, saveDraft])
     // Leaving before the timer fires writes the last edits at once.
     useEffect(() => {
         const flush = () => {
@@ -631,6 +634,14 @@ function ExportEditor({ source, sources, targets, readiness, mayShare, catalogUr
         return () => window.removeEventListener('beforeunload', warn)
     }, [pending])
     const reloadInventory = () => { setInventory(null); setInventoryAttempt((n) => n + 1) }
+    // The content of every dataset in the package: the preview waits for it, and is not made without it.
+    const contentRead = inventory !== null && !unreadMore
+    const unreadableMore = [...moreDatasetIds].filter((id) => moreInventories[id]?.error)
+    const contentError = inventory?.error ?? unreadableMore.map((id) => moreInventories[id].error)[0]
+    const reloadContent = () => {
+        if (inventory?.error) reloadInventory()
+        unreadableMore.forEach(reloadMore)
+    }
     // The first dataset's demo data and those of every ticked further dataset.
     const demoInventories = [inventory, ...[...moreDatasetIds].map((id) => moreInventories[id])]
     const demoChosen = chosenDemo(demoInventories.flatMap((read) => read?.demo?.sources ?? []), demoExcluded, demoWanted)
@@ -651,6 +662,7 @@ function ExportEditor({ source, sources, targets, readiness, mayShare, catalogUr
         .filter((dashboard) => dashboard.inSuperset && !dashboardExcluded.has(dashboard.id))
         .map((dashboard) => dashboard.id)
     const toggleDashboard = (id: string) => {
+        setDirty(true)
         setDashboardExcluded((excluded) => {
             const next = new Set(excluded)
             if (next.has(id)) next.delete(id)
@@ -685,7 +697,7 @@ function ExportEditor({ source, sources, targets, readiness, mayShare, catalogUr
     useEffect(() => {
         if (lacksStructure && step > 1) latest.current.onFallBack(1)
     }, [lacksStructure, step])
-    // No preview on arrival (reload, link): remade once the content is read, as it needs the demo streams.
+    // No preview on arrival (reload, link): remade once the content of every dataset is read, as it needs the demo streams.
     // Once per arrival: a failed answer and the address after it land in two renders.
     const remade = useRef(false)
     useEffect(() => {
@@ -693,11 +705,11 @@ function ExportEditor({ source, sources, targets, readiness, mayShare, catalogUr
             remade.current = false
             return
         }
-        if (preview || pending || !inventory || remade.current) return
+        if (preview || pending || !contentRead || remade.current) return
         remade.current = true
-        if (inventory.error) latest.current.onFallBack(2)
+        if (contentError) latest.current.onFallBack(2)
         else latest.current.run('preview')
-    }, [step, preview, pending, inventory])
+    }, [step, preview, pending, contentRead, contentError])
     return <div className="flex flex-col gap-6">
         {/* First thing on the step: nothing can be submitted beside another proposal. */}
         {step >= 2 && busyNotice && <StageNoticeView notice={busyNotice} />}
@@ -766,7 +778,7 @@ function ExportEditor({ source, sources, targets, readiness, mayShare, catalogUr
                 </div></div>
             <fieldset disabled={pending} className="flex flex-col gap-6 disabled:opacity-60">
                 <SteckbriefLayout parts={[...(change ? [change] : []), facts, ...voluntary, addressPart]}
-                    action={!inventory?.error && <Button type="submit" icon={Eye} pending={pending || !inventory}>Vorschau erstellen</Button>}>
+                    action={!contentError && <Button type="submit" icon={Eye} pending={pending || !contentRead}>Vorschau erstellen</Button>}>
                     {whatChanged && change && <PartPanel part={change}>
                         <div className="flex flex-col gap-2 md:col-span-2">
                             <label htmlFor="was-geaendert" className="text-sm">Was hast du geändert? *</label>
@@ -800,11 +812,11 @@ function ExportEditor({ source, sources, targets, readiness, mayShare, catalogUr
                     </PartPanel>
                 </SteckbriefLayout>
                 {/* The preview needs the demo streams, so it waits for the content rather than going without. */}
-                {inventory?.error && <InlineNotice tone="warn" id="inhalt-fehlt">Der Inhalt ließ sich nicht lesen ({inventory.error}). Ohne ihn fehlen dem Paket die Demo-Daten - bitte erst neu laden.</InlineNotice>}
+                {contentError && <InlineNotice tone="warn" id="inhalt-fehlt">Der Inhalt ließ sich nicht lesen ({contentError}). Ohne ihn fehlen dem Paket die Demo-Daten - bitte erst neu laden.</InlineNotice>}
                 <div className="flex flex-wrap gap-2"><Button onClick={backToChoice}>Zurück zur Auswahl</Button>
-                    {inventory?.error && <Button onClick={reloadInventory}>Inhalt neu laden</Button>}
-                    <Button type="submit" variant="primary" icon={Eye} pending={pending || !inventory} disabled={Boolean(inventory?.error)}
-                        aria-describedby={inventory?.error ? 'inhalt-fehlt' : undefined}>Vorschau erstellen</Button></div>
+                    {contentError && <Button onClick={reloadContent}>Inhalt neu laden</Button>}
+                    <Button type="submit" variant="primary" icon={Eye} pending={pending || !contentRead} disabled={Boolean(contentError)}
+                        aria-describedby={contentError ? 'inhalt-fehlt' : undefined}>Vorschau erstellen</Button></div>
             </fieldset>
         </form>}
         {step === 3 && <>

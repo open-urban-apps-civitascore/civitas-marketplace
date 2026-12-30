@@ -48,6 +48,10 @@ export interface ShareDraft {
     demoExcluded: string[]
     /** Drafted demo data the person asked for. */
     demoWanted?: string[]
+    /** Dashboards unticked there. */
+    dashboardExcluded?: string[]
+    /** Further datasets that travel in the same package (read them with `resumableDatasets`). */
+    moreDatasetIds?: string[]
     /** New organisations proposed in this share. */
     organisations?: Organisation[]
 }
@@ -135,11 +139,22 @@ export function parseDraft(raw: string | null): ShareDraft | undefined {
         typeof draft.targetKey !== 'string' ||
         !isStringArray(draft.demoExcluded) ||
         (draft.demoWanted !== undefined && !isStringArray(draft.demoWanted)) ||
+        (draft.dashboardExcluded !== undefined && !isStringArray(draft.dashboardExcluded)) ||
+        (draft.moreDatasetIds !== undefined && !isStringArray(draft.moreDatasetIds)) ||
         (draft.organisations !== undefined && !Array.isArray(draft.organisations))
     ) {
         return undefined
     }
     return { ...draft, step } as unknown as ShareDraft
+}
+
+/**
+ * The further datasets of a draft that are still offered. One that is gone, or
+ * that the person may no longer read, is left out: the form does not list it,
+ * so nobody could untick it, and the package cannot be built with it.
+ */
+export function resumableDatasets(draft: ShareDraft | undefined, offered: readonly string[]): string[] {
+    return (draft?.moreDatasetIds ?? []).filter((id) => offered.includes(id))
 }
 
 /**

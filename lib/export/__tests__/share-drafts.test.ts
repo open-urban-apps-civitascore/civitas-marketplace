@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { metadataDraft } from '@/lib/export/metadata'
-import { draftKey, draftOwnerTag, draftStartedOn, draftStepAt, draftTime, parseDraft, readDrafts, removeDraft, writeDraft, type DraftStorage, type ShareDraft } from '@/lib/export/share-drafts'
+import { draftKey, draftOwnerTag, draftStartedOn, draftStepAt, draftTime, parseDraft, readDrafts, removeDraft, resumableDatasets, writeDraft, type DraftStorage, type ShareDraft } from '@/lib/export/share-drafts'
 
 /** The Web Storage API over a Map, as a browser offers it. */
 function memoryStorage(): DraftStorage & { map: Map<string, string> } {
@@ -129,5 +129,20 @@ describe('share drafts', () => {
         expect(draftStartedOn({ ...saved, startedAt: '2026-10-11T22:30:00.000Z' })).toBe('12.10.')
         expect(draftStartedOn(saved)).toBe('16.10.')
         expect(parseDraft(JSON.stringify({ ...saved, steps: 3, startedAt: '2026-10-12T08:00:00.000Z' }))?.startedAt).toBe('2026-10-12T08:00:00.000Z')
+    })
+
+    it('drops a draft whose further datasets or unticked dashboards are damaged, and reads an older one without them', () => {
+        const stored = (extra: object) => parseDraft(JSON.stringify({ ...draft('a', '2026-10-16T10:00:00.000Z'), steps: 3, ...extra }))
+        expect(stored({ moreDatasetIds: 'b' })).toBeUndefined()
+        expect(stored({ dashboardExcluded: [7] })).toBeUndefined()
+        expect(stored({})?.datasetId).toBe('a')
+    })
+
+    it('takes a further dataset along again only while it is still offered', () => {
+        // The form does not list a dataset that is gone, so nobody could untick it, and the package fails with it.
+        const saved = { ...draft('a', '2026-10-16T10:00:00.000Z'), moreDatasetIds: ['b', 'gone'] }
+        expect(resumableDatasets(saved, ['b', 'c'])).toEqual(['b'])
+        expect(resumableDatasets(draft('a', '2026-10-16T10:00:00.000Z'), ['b'])).toEqual([])
+        expect(resumableDatasets(undefined, ['b'])).toEqual([])
     })
 })
