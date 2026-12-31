@@ -1,11 +1,12 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 
-import { inputClass } from '@/components/export/metadata-form'
+import { inputClass, ProblemText, useChecks } from '@/components/export/form-field'
 import { Button } from '@/components/ui/button'
 import { InlineNotice } from '@/components/ui/notice'
 import type { Organisation } from '@/lib/catalog/types'
+import { asLink } from '@/lib/export/links'
 import {
     composeLead,
     isFollowing,
@@ -56,11 +57,8 @@ export function OrganisationField({
     const proposal = proposals.find((organisation) => organisation.id === value.code)
     const unlinked = Boolean(value.name.trim()) && !value.code
     const similar = unlinked ? similarOrganisation(value.name, listed) : undefined
-    const input = useRef<HTMLInputElement>(null)
-    useEffect(() => {
-        const linked = Boolean(value.code) || !value.name.trim() || !required
-        input.current?.setCustomValidity(linked ? '' : 'Bitte eine Organisation aus der Liste wählen oder neu vorschlagen.')
-    }, [value.code, value.name, required])
+    const { shown, leave } = useChecks()
+    const wrong = shown.has(id)
 
     const pick = (organisation: Organisation) => onChange({ name: organisation.name, code: organisation.id })
     const type = (text: string) => {
@@ -70,8 +68,14 @@ export function OrganisationField({
 
     return (
         <div className="flex flex-col gap-1 text-sm">
-            <label htmlFor={id}>{label}</label>
-            <input ref={input} id={id} className={inputClass} list={`${id}-liste`} value={value.name} required={required} autoComplete="off" onChange={(event) => type(event.target.value)} />
+            <label htmlFor={id}>
+                {label}
+                {required && ' *'}
+            </label>
+            <input id={id} className={inputClass} list={`${id}-liste`} value={value.name} required={required} autoComplete="off"
+                aria-invalid={wrong || undefined} aria-describedby={wrong ? `${id}-fehler` : undefined}
+                onChange={(event) => type(event.target.value)} onBlur={() => leave(id)} />
+            <ProblemText id={id} />
             <datalist id={`${id}-liste`}>
                 {known.map((organisation) => (
                     <option key={organisation.id} value={organisation.name}>
@@ -109,7 +113,7 @@ function NewOrganisation({ name, listed, onPropose, onPick }: { name: string; li
     const taken = listed.find((organisation) => organisation.id === code)
 
     const propose = () => {
-        const organisation: Organisation = { id: code, name, ...(website ? { website } : {}), contact: { email } }
+        const organisation: Organisation = { id: code, name, ...(website ? { website: asLink(website) } : {}), contact: { email } }
         // The same rules the server and the catalogue check, so a proposal shown here is one they take.
         const found = taken ? `das Kürzel hat schon „${taken.name}“` : !email ? 'bitte eine Team-E-Mail angeben, keine persönliche Adresse' : organisationProblem(organisation)
         setProblem(found && `${found[0].toUpperCase()}${found.slice(1)}.`)
@@ -128,7 +132,7 @@ function NewOrganisation({ name, listed, onPropose, onPick }: { name: string; li
                 </label>
                 <label className="flex flex-col gap-1 text-xs">
                     Website
-                    <input className={inputClass} type="url" placeholder="https://" value={website} onChange={(event) => setWebsite(event.target.value.trim())} />
+                    <input className={inputClass} type="url" placeholder="www.musterhausen.de" value={website} onChange={(event) => setWebsite(event.target.value.trim())} />
                 </label>
                 <label className="flex flex-col gap-1 text-xs">
                     Team-E-Mail
@@ -161,6 +165,8 @@ export function LeadOrganisationField({
     operatorOrg,
     publisher,
     follows: mayFollow,
+    unticked = false,
+    onUntick,
     options,
     onChange,
 }: {
@@ -169,14 +175,15 @@ export function LeadOrganisationField({
     publisher: OrganisationChoice
     /** Only in a share: in „Texte ändern“ an empty field stays empty. */
     follows: boolean
+    /** Unticked by hand stays unticked while the field is empty, also before a Herausgeber is chosen. */
+    unticked?: boolean
+    onUntick?: (unticked: boolean) => void
     options: OrganisationOptions
     onChange: (next: { operator: string; operatorOrg: string }) => void
 }) {
-    // Unticked by hand stays unticked while the field is empty, also before a Herausgeber is chosen.
-    const [untickedByHand, setUntickedByHand] = useState(false)
     // The department as typed, spaces included; the lead itself holds it trimmed.
     const [typed, setTyped] = useState<string>()
-    const following = isFollowing(mayFollow, untickedByHand, { operator, operatorOrg })
+    const following = isFollowing(mayFollow, unticked, { operator, operatorOrg })
     const known = [...options.listed, ...options.proposals]
     const name = known.find((organisation) => organisation.id === operatorOrg)?.name
     const department = shownDepartment(operator, name, typed)
@@ -190,7 +197,7 @@ export function LeadOrganisationField({
                         type="checkbox"
                         checked={following}
                         onChange={(event) => {
-                            setUntickedByHand(!event.target.checked)
+                            onUntick?.(!event.target.checked)
                             onChange(event.target.checked ? { operator: '', operatorOrg: '' } : { operator: publisher.name, operatorOrg: publisher.code })
                         }}
                     />
@@ -200,11 +207,10 @@ export function LeadOrganisationField({
             {!following && (
                 <div className="grid gap-3 md:grid-cols-2">
                     <OrganisationField
-                        id="federfuehrende-organisation"
+                        id="implementation.operator"
                         label="Organisation"
                         value={{ name: name ?? operator, code: operatorOrg }}
                         options={options}
-                        required={mayFollow}
                         onChange={(choice) => onChange(leadAfterPick({ operatorOrg, department }, choice))}
                     />
                     <label className="flex flex-col gap-1 text-sm">

@@ -16,10 +16,8 @@ const html = renderToStaticMarkup(
     }),
 )
 
-describe('a picture in the Steckbrief', () => {
-    it('is removed by a delete icon that names which picture it removes', () => {
-        const button = html.match(/<button[^>]*aria-label="Bild 1 entfernen"[^>]*>([\s\S]*?)<\/button>/)
-        expect(button?.[1]).toMatch(/^<svg[^>]*lucide-trash/)
-        expect(button?.[1].replace(/<svg[\s\S]*<\/svg>/, '')).toBe('')
+describe('pictures in the Steckbrief', () => {
+    it('are not asked for: the detail page does not show them yet', () => {
+        expect(html).not.toMatch(/Bild|HTTPS|lucide-trash/)
     })
 })

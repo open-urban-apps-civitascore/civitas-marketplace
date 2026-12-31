@@ -162,28 +162,8 @@ export const FIELD_LABELS = {
 } as const
 
 export const LOGIC_MODEL_STEPS = [
-    {
-        key: 'input',
-        label: 'Input',
-        gloss: 'Was hineingeht',
-        hint: 'Geräte, Infrastruktur, Personal und Geld, die eingesetzt wurden.',
-    },
-    {
-        key: 'output',
-        label: 'Output',
-        gloss: 'Was entsteht',
-        hint: 'Das unmittelbare Ergebnis - das Produkt, das man öffnen kann.',
-    },
-    {
-        key: 'outcome',
-        label: 'Outcome',
-        gloss: 'Was sich ändert',
-        hint: 'Wie sich die Arbeit der beteiligten Stellen dadurch ändert.',
-    },
-    {
-        key: 'impact',
-        label: 'Impact',
-        gloss: 'Was es bewirkt',
-        hint: 'Welche längerfristige Wirkung in der Kommune entsteht.',
-    },
+    { key: 'input', term: 'Input', question: 'Was wurde eingesetzt?', example: '12 Regenmesser, LoRaWAN-Netz der Stadtwerke, 20.000 Euro Förderung' },
+    { key: 'output', term: 'Output', question: 'Was ist entstanden?', example: 'Dashboard mit den Regenmengen, öffentliche Karte' },
+    { key: 'outcome', term: 'Outcome', question: 'Was hat sich dadurch geändert?', example: 'Der Bauhof sperrt Unterführungen, bevor sie volllaufen' },
+    { key: 'impact', term: 'Impact', question: 'Was soll es langfristig bewirken?', example: 'Weniger Schäden bei Starkregen' },
 ] as const

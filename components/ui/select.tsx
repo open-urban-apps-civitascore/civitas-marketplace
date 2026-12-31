@@ -29,19 +29,24 @@ interface SelectProps {
     noneLabel?: string
     disabled?: boolean
     className?: string
+    /** For a `label` and for the jump to a field that is wrong. */
+    id?: string
     'aria-label'?: string
+    'aria-invalid'?: boolean
+    'aria-describedby'?: string
 }
 
-export function Select({ value, onValueChange, options, placeholder, noneLabel, disabled, className, ...aria }: SelectProps) {
+export function Select({ value, onValueChange, options, placeholder, noneLabel, disabled, className, id, ...aria }: SelectProps) {
     // Without a "none" item, '' must reach Radix as undefined so the placeholder shows.
     const current = value === '' ? (noneLabel ? NONE : undefined) : value
     return <SelectPrimitive.Root value={current} onValueChange={(next) => onValueChange(next === NONE ? '' : next)} disabled={disabled}>
         <SelectPrimitive.Trigger
-            aria-label={aria['aria-label']}
+            id={id}
+            {...aria}
             className={cn(
                 'flex w-full items-center justify-between gap-2 rounded-md border bg-background px-3 py-2 text-left text-sm text-foreground',
                 'focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50',
-                'data-[placeholder]:text-muted-foreground [&>span]:line-clamp-1',
+                'data-[placeholder]:text-muted-foreground [&>span]:line-clamp-1 aria-invalid:border-amber-600 dark:aria-invalid:border-warn',
                 className,
             )}
         >
