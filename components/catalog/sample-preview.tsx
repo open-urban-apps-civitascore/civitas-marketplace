@@ -3,6 +3,8 @@
 import { useId, useRef, useState, useTransition } from 'react'
 import { FlaskConical, Loader2, X } from 'lucide-react'
 
+import { DataTable } from '@/components/ui/data-table'
+import { sampleTable } from '@/lib/sample-table'
 import { fetchSamplePreview, type SamplePreviewResult } from '@/lib/preview-actions'
 
 /** Preview the simulator's sample records from a use-case detail page. */
@@ -72,9 +74,7 @@ export function SamplePreview({ entryId, displayName }: { entryId: string; displ
                                 <p className="mb-3 text-sm text-muted-foreground">
                                     Nachrichten, wie sie die Station „{result.streamName}“ senden würde:
                                 </p>
-                                <pre className="overflow-x-auto rounded-md border bg-muted/40 p-4 font-mono text-xs leading-relaxed">
-                                    {JSON.stringify(result.records, null, 2)}
-                                </pre>
+                                <DataTable caption={`Beispieldaten der Station „${result.streamName}“`} {...sampleTable(result.records)} />
                             </>
                         ) : result ? (
                             <div role={result.status === 'error' ? 'alert' : 'status'}>
