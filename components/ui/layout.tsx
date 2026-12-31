@@ -169,10 +169,13 @@ export function Eyebrow({ children, className }: { children: ReactNode; classNam
  */
 export function FieldList({
     layout = 'stacked',
+    size = 'default',
     className,
     children,
 }: {
     layout?: 'stacked' | 'columns'
+    /** `small`: small print at the end of a page - values at label size, rows closer. */
+    size?: 'default' | 'small'
     className?: string
     children: ReactNode
 }) {
@@ -180,6 +183,7 @@ export function FieldList({
         <dl
             className={cn(
                 layout === 'stacked' ? 'flex flex-col gap-3' : 'grid gap-x-6 gap-y-3 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]',
+                size === 'small' && 'gap-y-1.5 [&_dd]:text-xs',
                 className,
             )}
         >
@@ -235,11 +239,30 @@ export function Field({
     return (
         <div className="flex flex-col gap-0.5">
             {term}
-            <dd className="min-w-0 break-words text-sm font-medium text-foreground">
+            <dd className="min-w-0 break-words text-sm text-foreground">
                 {children}
-                {hint && <span className="mt-0.5 block text-xs font-normal leading-relaxed text-muted-foreground">{hint}</span>}
+                {hint && <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">{hint}</span>}
             </dd>
         </div>
+    )
+}
+
+/** A box of facts beside the content („Auf einen Blick“): a title, then groups split by a rule. */
+export function InfoBox({ title, label, children }: { title: string; label: string; children: ReactNode }) {
+    return (
+        <aside aria-label={label} className="rounded-lg border bg-card p-5">
+            <h2 className="mb-4 text-sm font-semibold text-foreground">{title}</h2>
+            {children}
+        </aside>
+    )
+}
+
+/** One group of an InfoBox. Its name is for screen readers: the rule and the field labels carry it on screen. */
+export function InfoGroup({ label, children }: { label: string; children: ReactNode }) {
+    return (
+        <section aria-label={label} className="mt-4 border-t pt-4 first-of-type:mt-0 first-of-type:border-t-0 first-of-type:pt-0">
+            <FieldList>{children}</FieldList>
+        </section>
     )
 }
 

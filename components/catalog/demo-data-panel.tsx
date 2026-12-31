@@ -46,7 +46,7 @@ function streamsText(streams: string[]): string {
 
 function Point({ icon: Icon, label }: { icon: typeof PlayCircle; label: string }) {
     return (
-        <li className="flex items-center gap-2 rounded-md bg-muted/60 px-3 py-2 text-xs font-medium text-muted-foreground">
+        <li className="flex items-center gap-2 text-xs text-muted-foreground">
             <Icon aria-hidden className="size-4 shrink-0" />
             {label}
         </li>

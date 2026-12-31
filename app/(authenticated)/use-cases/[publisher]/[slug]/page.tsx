@@ -5,16 +5,14 @@ import { BackToUseCases } from '@/components/catalog/back-to-use-cases'
 import { CatalogIllustration } from '@/components/catalog/catalog-illustration'
 import { CurationTierBadge } from '@/components/catalog/curation-tier'
 import { DemoDataPanel } from '@/components/catalog/demo-data-panel'
+import { HowItWorks } from '@/components/catalog/how-it-works'
 import { InstallDialog } from '@/components/catalog/install-dialog'
 import { InstallationFlow, InstallationSection } from '@/components/catalog/installation-section'
 import { LogicModel } from '@/components/catalog/logic-model'
-import { PackageOutcomes } from '@/components/catalog/package-outcomes'
-import { PackageInterfaces, PackageParts } from '@/components/catalog/package-parts'
 import { SamplePreview } from '@/components/catalog/sample-preview'
 import { TechnicalFacts } from '@/components/catalog/technical-facts'
 import { UseCaseGallery } from '@/components/catalog/use-case-gallery'
 import { UseCaseInfobox } from '@/components/catalog/use-case-infobox'
-import { Section } from '@/components/ui/layout'
 import { leadOrganisationHref } from '@/lib/catalog/organisations'
 import { readPackageContents } from '@/lib/catalog/package-contents'
 import { findUseCaseByPath, getOrganisations } from '@/lib/catalog/source'
@@ -23,6 +21,7 @@ import { fetchCanCreateDatapool, fetchDatapools, type DatapoolListing } from '@/
 import { fetchDatasetOverview, type DatasetOverview } from '@/lib/datapool-of-dataset'
 import { demoDataState } from '@/lib/demo-data'
 import { fetchInstalledDashboards, type InstalledDashboardLink } from '@/lib/installed-dashboards'
+import { installationMapHref, isMapPreviewConfigured, packageMapOf, type PackageMap } from '@/lib/installation-map'
 import { fetchActiveInstallation } from '@/lib/installations'
 import { getAccessToken, requireSession } from '@/lib/session'
 import { buildUseCaseListing } from '@/lib/use-case-catalog/listing'
@@ -46,10 +45,9 @@ import { supersetConfig } from '@/lib/superset/client'
  * maintenance, removal) moves into its own section below, so the two concerns
  * never share one row of buttons.
  *
- * Laid out as the clickdummy's detail page (redesign 2026-09-22): a reading
- * column with the pitch, the screenshots and the Wirkungslogik beside a sticky
- * Steckbrief, then the technical details full width, in a muted zone that
- * belongs to a different audience.
+ * Laid out as the clickdummy's detail page: a reading column with the pitch,
+ * how it works, the screenshots and what it changes beside a sticky
+ * Steckbrief. The technical facts close the page, quietly.
  */
 export default async function UseCaseDetailPage({
     params,
@@ -83,10 +81,11 @@ export default async function UseCaseDetailPage({
     // together. The dataset gives the pool for the link into the portal (read
     // from the dataset, not from the install record: a dataset can be moved to
     // another pool later) and the release status.
-    const [dataset, dashboards, streams]: [
+    const [dataset, dashboards, streams, packageMap]: [
         DatasetOverview | null,
         InstalledDashboardLink[],
         InstallationStream[] | null,
+        PackageMap | null,
     ] = installation
         ? await Promise.all([
               installation.dataSetId
@@ -94,8 +93,11 @@ export default async function UseCaseDetailPage({
                   : Promise.resolve(null),
               fetchInstalledDashboards(listing.id, installation.id),
               readInstallationStreams(installation.id),
+              installation.dataSetId && isMapPreviewConfigured() ? packageMapOf(listing.id) : Promise.resolve(null),
           ])
-        : [null, [], null]
+        : [null, [], null, null]
+    // The map page, as on „Installiert“: the big buttons lead there when the package brings a map.
+    const map = installation && packageMap ? { href: installationMapHref(installation.id), title: packageMap.layerTitle } : null
     // Demo data by the one rule (lib/demo-data): the package brings it, the instance runs it.
     const simulatorConfigured = isSimulatorConfigured()
     const demoData = (contents?.demoStreams.length ?? 0) > 0
@@ -178,6 +180,7 @@ export default async function UseCaseDetailPage({
                                                     dashboards={dashboards}
                                                     streams={streams}
                                                     simulatorUiBase={simulatorUiUrl()}
+                                                    map={map}
                                                     actions={false}
                                                 />
                                             )
@@ -214,7 +217,7 @@ export default async function UseCaseDetailPage({
                         </div>
                     </section>
 
-                    <PackageOutcomes outcomes={contents?.outcomes ?? []} />
+                    <HowItWorks contents={contents} />
 
                     <UseCaseGallery
                         media={listing.media}
@@ -230,6 +233,7 @@ export default async function UseCaseDetailPage({
                             dashboards={dashboards}
                             streams={streams}
                             simulatorUiBase={simulatorUiUrl()}
+                            map={map}
                             demoDataEntryId={demoData ? listing.id : undefined}
                             removesCharts={supersetConfig() !== undefined}
                         />
@@ -255,12 +259,7 @@ export default async function UseCaseDetailPage({
                 </div>
             </div>
 
-            {/* The technical zone, for IT and data roles: muted, because it belongs to another audience. */}
-            <Section title="Technische Details" tone="muted">
-                <PackageInterfaces apis={contents?.apis ?? []} />
-                <PackageParts parts={contents?.parts ?? []} />
-                <TechnicalFacts entry={summary} />
-            </Section>
+            <TechnicalFacts entry={summary} contents={contents} />
 
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <Globe className="size-3.5" />

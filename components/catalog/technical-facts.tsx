@@ -1,94 +1,80 @@
-import { Cpu, ExternalLink } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { ExternalLink } from 'lucide-react'
 
-import { Chips } from '@/components/catalog/chip'
-import { Code } from '@/components/catalog/code'
-import { IconTile } from '@/components/ui/icon-tile'
-import { Field, FieldList, Panel } from '@/components/ui/layout'
+import { Field, FieldList } from '@/components/ui/layout'
+import type { PackageContents } from '@/lib/catalog/package-contents'
 import type { CatalogSummary } from '@/lib/catalog/types'
 import { FIELD_LABELS } from '@/lib/catalog/vocabulary'
 
 const DATE = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeZone: 'Europe/Berlin' })
 
+/** What the standards are, for a reader who does not know the abbreviation. */
+const STANDARD_GLOSS: Record<string, string> = {
+    OWS: 'Kartendienst',
+    STA: 'SensorThings API',
+}
+
 /**
- * The technical and formal facts of an entry, the clickdummy's
- * `TechnicalFacts`: one panel with a two-column field list, so every value
- * sits on one axis across the full width.
- *
- * "Quelle" names the release a reader recognises and links the repository;
- * what an install fetches is the commit behind it. Without a pin the row goes:
- * an entry with no fixed state is not installable at all.
+ * The technical and formal facts: small print at the very end of the page,
+ * for those who look for them. The package's parts and interfaces are rows
+ * here, named as the portal will name them.
  */
-export function TechnicalFacts({ entry }: { entry: CatalogSummary }) {
-    const stack = entry.implementation?.stack ?? []
+export function TechnicalFacts({ entry, contents }: { entry: CatalogSummary; contents?: Pick<PackageContents, 'parts' | 'apis'> | null }) {
     const reference = entry.implementation?.reference
     const pin = entry.deploymentRef
     const curation = entry.curation
     // "v1.1.3" under Quelle already says "1.1.3"; the version gets its own row only when it says something else.
     const versionInSource = pin?.releaseTag === entry.version || pin?.releaseTag === `v${entry.version}`
+    const apis = contents?.apis.map(({ name, standard }) => `${name} (${STANDARD_GLOSS[standard] ?? standard})`).join(', ')
+    // Interfaces have their own row, with what they are.
+    const parts = (contents?.parts ?? []).filter(({ type }) => type !== 'api')
+
+    const facts: [label: string, value: ReactNode][] = [
+        [FIELD_LABELS.stack, entry.implementation?.stack?.join(', ')],
+        ...parts.map(({ label, names }): [string, ReactNode] => [label, names.join(', ')]),
+        ['Schnittstellen', apis],
+        ['Lizenz', entry.license],
+        ['Gelistete Version', versionInSource ? undefined : entry.version],
+        [
+            'Quelle',
+            pin &&
+                // The mock catalogue's fixtures have no repository to link.
+                (pin.url.startsWith('https://') ? (
+                    <SourceLink href={pin.url}>{pin.releaseTag ?? pin.ref.slice(0, 12)}</SourceLink>
+                ) : (
+                    (pin.releaseTag ?? pin.ref)
+                )),
+        ],
+        [FIELD_LABELS.reference, reference && <SourceLink href={reference.url}>{reference.source ?? 'Zur Quelle'}</SourceLink>],
+        ['Geprüft von', curation && `${curation.reviewedBy} (${formatDate(curation.reviewedAt)})`],
+        ['Katalog-ID', <span key="id" className="break-all font-mono">{entry.id}</span>],
+        [FIELD_LABELS.keywords, entry.keywords.join(', ')],
+    ]
 
     return (
-        <Panel title="Technische Eckdaten" icon={<IconTile icon={Cpu} tone="usecase" />}>
-            <FieldList layout="columns">
-                {stack.length > 0 && (
-                    <Field layout="columns" label={FIELD_LABELS.stack}>
-                        <Chips items={stack} />
-                    </Field>
-                )}
-                <Field layout="columns" label="Lizenz">
-                    <span className="font-mono text-xs">{entry.license}</span>
-                </Field>
-                {!versionInSource && (
-                    <Field layout="columns" label="Gelistete Version">
-                        <span className="font-mono text-xs">{entry.version}</span>
-                    </Field>
-                )}
-                {pin && (
-                    <Field layout="columns" label="Quelle">
-                        {/* The mock catalogue's fixtures have no repository to link. */}
-                        {pin.url.startsWith('https://') ? (
-                            <a
-                                href={pin.url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 font-mono text-xs text-primary hover:underline"
-                            >
-                                {pin.releaseTag ?? pin.ref.slice(0, 12)}
-                                <ExternalLink aria-hidden className="size-3" />
-                            </a>
-                        ) : (
-                            <span className="font-mono text-xs">{pin.releaseTag ?? pin.ref}</span>
-                        )}
-                    </Field>
-                )}
-                {reference && (
-                    <Field layout="columns" label={FIELD_LABELS.reference}>
-                        <a
-                            href={reference.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline"
-                        >
-                            {reference.source ?? 'Zur Quelle'}
-                            <ExternalLink aria-hidden className="size-3" />
-                        </a>
-                    </Field>
-                )}
-                {curation && (
-                    <Field layout="columns" label="Geprüft von">
-                        {curation.reviewedBy}
-                        <span className="ml-1 text-xs text-muted-foreground">({formatDate(curation.reviewedAt)})</span>
-                    </Field>
-                )}
-                <Field layout="columns" label="Katalog-ID">
-                    <Code>{entry.id}</Code>
-                </Field>
-                {entry.keywords.length > 0 && (
-                    <Field layout="columns" label={FIELD_LABELS.keywords}>
-                        <Chips items={entry.keywords} />
-                    </Field>
+        <section aria-labelledby="eckdaten-title" className="border-t pt-4">
+            <h2 id="eckdaten-title" className="mb-3 text-xs font-medium text-muted-foreground">
+                Technische Eckdaten
+            </h2>
+            <FieldList layout="columns" size="small">
+                {facts.map(([label, value]) =>
+                    value ? (
+                        <Field key={label} layout="columns" label={label}>
+                            {value}
+                        </Field>
+                    ) : null,
                 )}
             </FieldList>
-        </Panel>
+        </section>
+    )
+}
+
+function SourceLink({ href, children }: { href: string; children: ReactNode }) {
+    return (
+        <a href={href} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline">
+            {children}
+            <ExternalLink aria-hidden className="size-3" />
+        </a>
     )
 }
 
