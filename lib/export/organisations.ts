@@ -8,7 +8,7 @@ import { compactLetters } from '@/lib/export/names'
 const PROBLEMS: Record<string, string> = {
     id: 'das Kürzel braucht 2 bis 40 Kleinbuchstaben oder Ziffern',
     name: 'der Name fehlt',
-    website: 'die Website braucht eine https-Adresse',
+    website: 'die Website ist kein Link, zum Beispiel: www.musterhausen.de',
     email: 'die Team-E-Mail ist ungültig',
 }
 
