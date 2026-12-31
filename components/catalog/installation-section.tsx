@@ -10,6 +10,7 @@ import {
     Radio,
 } from 'lucide-react'
 
+import { InstalledDestinations } from '@/components/catalog/installed-destinations'
 import { RefreshWhilePending } from '@/components/catalog/refresh-while-pending'
 import { SupersetMark } from '@/components/icons/superset-mark'
 import { StartDemoDataForm } from '@/components/installed/start-demo-data'
@@ -19,6 +20,7 @@ import { InlineNotice } from '@/components/ui/notice'
 import { StatusPill } from '@/components/ui/status-pill'
 import type { DatasetOverview } from '@/lib/datapool-of-dataset'
 import type { InstalledDashboardLink } from '@/lib/installed-dashboards'
+import { destinations } from '@/lib/installed-destinations'
 import type { ActiveInstallation } from '@/lib/installations'
 import { datapoolHref, datasetHref } from '@/lib/portal-links'
 import type { InstallationStream } from '@/lib/simulator/registration'
@@ -26,6 +28,7 @@ import { simulationUiHref } from '@/lib/simulator/ui-links'
 import { datasetStatusLabel } from '@/lib/ui/dataset-status'
 import { uninstallBlocker } from '@/lib/uninstall-blocker'
 import { uninstallSummary } from '@/lib/uninstall-summary'
+import { cn } from '@/lib/utils'
 
 interface InstallationParts {
     installation: ActiveInstallation
@@ -135,7 +138,7 @@ export function InstallationSection({
     )
 }
 
-/** The things an installation made, with the way to each; `actions`: with what maintains them. */
+/** The ways on as big buttons, then the things an installation made, with the way to each; `actions`: with what maintains them. */
 export function InstallationFlow({
     installation,
     datasets,
@@ -288,7 +291,14 @@ export function InstallationFlow({
         )
     }
 
-    return groups.length > 0 ? <Flow className={className}>{groups}</Flow> : null
+    const ways = destinations({ datasets, dashboards, streams, simulatorUiBase, map })
+    if (groups.length === 0 && ways.length === 0) return null
+    return (
+        <div className={cn('flex flex-col gap-5', className)}>
+            <InstalledDestinations destinations={ways} />
+            {groups.length > 0 && <Flow>{groups}</Flow>}
+        </div>
+    )
 }
 
 /**
