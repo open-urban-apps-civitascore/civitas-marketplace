@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
-import { PackageOutcomes } from '@/components/catalog/package-outcomes'
+import { HowItWorks } from '@/components/catalog/how-it-works'
 import { assembleCatalogEntry } from '@/lib/catalog/assemble'
 import { summarisePackage } from '@/lib/catalog/package-contents'
 import { isDataStructureEntry } from '@/lib/catalog/types'
@@ -10,14 +10,15 @@ import { mockPackages } from '@/lib/mock-catalog'
 
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
 
-function outcomes(name: string) {
+function contents(name: string) {
     const pkg = mockPackages.find((candidate) => candidate.manifest.id === `urn:openurbanapps:usecase:${name}`)!
     const entry = assembleCatalogEntry(pkg.manifest, (file) => pkg.files[file]!)
     if (isDataStructureEntry(entry)) throw new Error('not a use case')
-    return summarisePackage(entry).outcomes
+    return summarisePackage(entry)
 }
+const outcomes = (name: string) => contents(name).outcomes
 
-describe('„Das bekommen Sie“: what a person has once the package runs', () => {
+describe('what a person has once the package runs', () => {
     it('reads it from the package, what can be looked at first', () => {
         expect(outcomes('kiez-baumkataster')).toEqual([
             { kind: 'map', names: ['Kiez-Bäume'] },
@@ -33,21 +34,23 @@ describe('„Das bekommen Sie“: what a person has once the package runs', () =
         expect(outcomes(id.split(':').at(-1)!).map(({ kind }) => kind)).toEqual(['dashboard', 'sensorthings', 'demo'])
     })
 
-    it('says in plain words what each one is good for', () => {
-        const said = text(renderToStaticMarkup(createElement(PackageOutcomes, { outcomes: outcomes('kiez-baumkataster') })))
-        expect(said).toContain('Das bekommen Sie')
-        expect(said).toContain('Karte „Kiez-Bäume“')
-        expect(said).toContain('Kartendienst')
-        expect(said).toContain('Datentabelle')
-        expect(said).not.toMatch(/PostGIS|OWS|Datensenke|Layer|—/)
+    it('is shown as the way of the data, in plain words, without technical names', () => {
+        const html = renderToStaticMarkup(createElement(HowItWorks, { contents: contents('kiez-baumkataster') }))
+        const said = text(html)
+        expect(said).toContain('So funktioniert es')
+        expect(said).toMatch(/Gespeichert als Tabelle in der Datenbank „Kiez-Bäume-Tabelle“/)
+        expect(said).toMatch(/Zu sehen als Karte und Kartendienst „Kiez-Bäume“ und „Kiez-Bäume Karte“/)
+        expect(said).not.toMatch(/PostGIS|OWS|Datensenke|Layer|—|Das bekommen Sie/)
+        expect(html).toContain('lucide-workflow')
     })
 
     it('says that the platform does not take a dashboard over yet', () => {
-        const said = text(renderToStaticMarkup(createElement(PackageOutcomes, { outcomes: outcomes('verkehrszaehlung') })))
-        expect(said).toContain('Diese Version der Plattform übernimmt sie noch nicht.')
+        const said = text(renderToStaticMarkup(createElement(HowItWorks, { contents: contents('verkehrszaehlung') })))
+        expect(said).toContain('Diese Version der Plattform übernimmt Dashboards noch nicht.')
     })
 
-    it('shows nothing for a package that says nothing', () => {
-        expect(renderToStaticMarkup(createElement(PackageOutcomes, { outcomes: [] }))).toBe('')
+    it('shows nothing where the package says too little for a way', () => {
+        expect(renderToStaticMarkup(createElement(HowItWorks, { contents: null }))).toBe('')
+        expect(renderToStaticMarkup(createElement(HowItWorks, { contents: { parts: [], outcomes: [], connection: 'other' } }))).toBe('')
     })
 })
