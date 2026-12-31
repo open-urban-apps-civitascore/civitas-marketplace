@@ -33,7 +33,7 @@ describe('organisations a share proposes', () => {
         expect(parseOrganisationProposals('')).toEqual([])
         expect(parseOrganisationProposals(JSON.stringify([LEIPZIG]))).toEqual([LEIPZIG])
         expect(parseOrganisationProposals(JSON.stringify([{ ...LEIPZIG, contact: { email: 'kein-at' } }]))).toBe('Neue Organisation: die Team-E-Mail ist ungültig.')
-        expect(parseOrganisationProposals(JSON.stringify([{ ...LEIPZIG, website: 'http://leipzig.example' }]))).toBe('Neue Organisation: die Website braucht eine https-Adresse.')
+        expect(parseOrganisationProposals(JSON.stringify([{ ...LEIPZIG, website: 'http://leipzig.example' }]))).toBe('Neue Organisation: die Website ist kein Link, zum Beispiel: www.musterhausen.de.')
         expect(parseOrganisationProposals(JSON.stringify([{ ...LEIPZIG, id: 'Stadt Leipzig' }]))).toBe('Neue Organisation: das Kürzel braucht 2 bis 40 Kleinbuchstaben oder Ziffern.')
         expect(parseOrganisationProposals('{kaputt')).toMatch(/^Neue Organisation: die Angaben sind ungültig/)
         // Only a missing name is called one.
@@ -45,7 +45,7 @@ describe('organisations a share proposes', () => {
     it('checks a proposal in the form by the same rules as the server and the catalogue', () => {
         expect(organisationProblem(LEIPZIG)).toBeUndefined()
         expect(organisationProblem({ ...LEIPZIG, contact: { email: 'team@stadt.d' } })).toBe('die Team-E-Mail ist ungültig')
-        expect(organisationProblem({ ...LEIPZIG, website: 'https://stadt leipzig.de' })).toBe('die Website braucht eine https-Adresse')
+        expect(organisationProblem({ ...LEIPZIG, website: 'https://stadt leipzig.de' })).toBe('die Website ist kein Link, zum Beispiel: www.musterhausen.de')
     })
 
     it('holds a code to the name beside it, as the catalogue’s check does, and keeps only proposals in use', () => {
