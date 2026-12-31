@@ -43,7 +43,7 @@ const READINGS: { key: string; label: string; of: (draft: TextDraft) => string }
     { key: 'description', label: 'Kurzbeschreibung', of: (draft) => draft.description.trim() },
     { key: 'keywords', label: 'Schlagworte', of: (draft) => parseKeywords(draft.keywords).join(', ') },
     { key: 'themes', label: 'Themengebiete', of: (draft) => draft.metadata.themes.map((theme) => THEME_LABELS[theme as Theme] ?? theme).sort().join(', ') },
-    ...METADATA_GROUPS.flatMap((group) => group.fields).map((field) => ({
+    ...METADATA_GROUPS.flatMap((group) => group.fields).filter((field) => field.kind !== 'kept').map((field) => ({
         key: field.path,
         label: field.label,
         of: (draft: TextDraft) => fieldValue(field, draft.metadata.fields[field.path]),

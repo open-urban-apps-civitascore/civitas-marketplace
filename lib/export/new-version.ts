@@ -4,7 +4,7 @@ import { parseBundleBranch, parseCatalogBranch, parseRemovalBranch, parseTextBra
 import { declinedBy, declinedProposal, declineOf, mayBeWithdrawn, sinceStart, startedOver, type Decline } from '@/lib/export/declines'
 import type { MergeRequestRef } from '@/lib/export/gitlab'
 import { inProgressHref, mayProposeEntry } from '@/lib/export/in-progress-items'
-import type { ExportMetadata } from '@/lib/export/metadata'
+import { METADATA_GROUPS, type ExportMetadata } from '@/lib/export/metadata'
 import { shareSourceOf, withdrawalMarkIn } from '@/lib/export/merge-request-text'
 import { slugify } from '@/lib/export/names'
 import { organisationNamed } from '@/lib/export/organisations'
@@ -536,12 +536,14 @@ export function proposedHere(requests: readonly MergeRequestRef[], slug: string,
 
 const sentenceOf = (text: string) => (/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`)
 
+const SECTIONS = new Intl.ListFormat('de', { type: 'conjunction' })
+
 export function filledNotice(steckbrief: Pick<FilledSteckbrief, 'from' | 'full' | 'elsewhere'>): string {
     const { from } = steckbrief
     if (steckbrief.full) return `Die Angaben sind aus Version ${from} übernommen.`
     const whose = steckbrief.elsewhere ? ', und das ist eine andere als deine' : ' - welche das war, ist nicht bekannt'
     return (
-        `Die Angaben sind aus Version ${from} übernommen - bis auf Umsetzung, Kontakt, Kosten, Wirkungslogik, Kooperation und Bilder. ` +
+        `Die Angaben sind aus Version ${from} übernommen - bis auf ${SECTIONS.format(METADATA_GROUPS.map(({ title }) => `„${title}“`))}. ` +
         `Diese Abschnitte gehören zu der Instanz, die Version ${from} geteilt hat${whose}. Ergänze sie für deine Instanz, soweit du sie kennst.`
     )
 }

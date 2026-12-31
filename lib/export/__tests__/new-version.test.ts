@@ -614,7 +614,7 @@ describe('the Steckbrief a new version starts with', () => {
     it('says where the fields came from, and why some stay empty or none could be taken', () => {
         expect(filledNotice({ from: '1.0.1', full: true })).toBe('Die Angaben sind aus Version 1.0.1 übernommen.')
         expect(filledNotice({ from: '1.0.1', full: false })).toBe(
-            'Die Angaben sind aus Version 1.0.1 übernommen - bis auf Umsetzung, Kontakt, Kosten, Wirkungslogik, Kooperation und Bilder. ' +
+            'Die Angaben sind aus Version 1.0.1 übernommen - bis auf „Was die Lösung bewirkt“, „Kosten & Ressourcen“, „Umsetzung & Beteiligte“, „Kontakt“ und „Kooperation & mehr Informationen“. ' +
                 'Diese Abschnitte gehören zu der Instanz, die Version 1.0.1 geteilt hat - welche das war, ist nicht bekannt. Ergänze sie für deine Instanz, soweit du sie kennst.',
         )
         expect(filledNotice({ from: '1.0.1', full: false, elsewhere: true })).toContain(

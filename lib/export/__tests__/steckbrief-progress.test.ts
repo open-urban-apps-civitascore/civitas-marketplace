@@ -2,9 +2,11 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 
+import { checksOf, FieldChecksProvider } from '@/components/export/form-field'
 import { MetadataForm } from '@/components/export/metadata-form'
 import { PartPanel, SteckbriefLayout } from '@/components/export/steckbrief-layout'
 import { METADATA_GROUPS } from '@/lib/export/metadata'
+import type { FieldProblem } from '@/lib/export/field-checks'
 import { groupMarks, requiredMarks, voluntaryParts, type SteckbriefPart } from '@/lib/export/steckbrief-progress'
 
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
@@ -24,7 +26,7 @@ describe('what counts as filled in', () => {
 
     it('counts a version only when it is one, and „Was hast du geändert?“ only where it is asked', () => {
         expect(requiredMarks({ ...basics, version: '1.0' }, false).find((mark) => mark.label === 'Version')?.filled).toBe(false)
-        expect(requiredMarks(basics, true)[0]).toMatchObject({ label: 'Änderung', filled: false })
+        expect(requiredMarks(basics, true).at(-1)).toMatchObject({ label: 'Änderung', filled: false })
     })
 
     it('counts a Herausgeber only from the list, as the form does', () => {
@@ -46,20 +48,26 @@ const part = (filled: boolean[], more: Partial<SteckbriefPart> = {}): Steckbrief
 })
 const missingLicence: SteckbriefPart = { id: 'pflichtangaben', title: 'Pflichtangaben', group: 'required', marks: requiredMarks(basics, false) }
 
-describe('a part of the form', () => {
-    const panel = (one: SteckbriefPart) => renderToStaticMarkup(createElement(PartPanel, { part: one } as Parameters<typeof PartPanel>[0], 'Inhalt'))
+/** The form's checks, as the Steckbrief gives them to its parts: `refused` shows every message. */
+const withChecks = (problems: FieldProblem[], element: ReturnType<typeof createElement>) =>
+    createElement(FieldChecksProvider, { value: { ...checksOf(problems, new Set(), true), refused: true, leave: () => {}, passes: () => false } }, element)
+const problem = (id: string, label: string): FieldProblem => ({ id, label, text: 'Bitte ausfüllen.', missing: true })
 
-    it('is headed like its line in the list: the same mark and name, nothing else', () => {
+describe('a part of the form', () => {
+    const panel = (one: SteckbriefPart, problems: FieldProblem[] = []) =>
+        renderToStaticMarkup(withChecks(problems, createElement(PartPanel, { part: one } as Parameters<typeof PartPanel>[0], 'Inhalt')))
+
+    it('is headed like its line in the list: the same name and mark, with how far it is', () => {
         const some = part([true, false])
         const html = panel(some)
         expect(html).toMatch(/<h3[^>]*>Kontakt<\/h3>/)
-        expect(text(html)).toBe('Kontakt Inhalt')
-        const markIn = (markup: string) => markup.match(/lucide-circle-dot[^"]*/)?.[0]
+        expect(text(html)).toBe('Kontakt 1 von 2 ausgefüllt Inhalt')
+        const markIn = (markup: string) => markup.match(/lucide-circle-check[^"]*/)?.[0]
         const list = renderToStaticMarkup(createElement(SteckbriefLayout, { parts: [some] } as Parameters<typeof SteckbriefLayout>[0], 'Formular'))
         expect(markIn(html)).toBeTruthy()
         expect(markIn(html)).toBe(markIn(list))
-        // Nothing to unfold: everything is in view.
-        expect(html).not.toMatch(/aria-expanded|inert/)
+        // Nothing to unfold, and no empty circle that looks like something to tick.
+        expect(html).not.toMatch(/aria-expanded|inert|lucide-circle /)
     })
 
     it('gets a green frame and a tick once complete, and never marks an empty voluntary part as a problem', () => {
@@ -70,8 +78,8 @@ describe('a part of the form', () => {
         expect(all).toContain('border-success/40 bg-success/5')
     })
 
-    it('shows a warning sign where something in it is wrong', () => {
-        const html = panel(part([true], { wrong: true }))
+    it('shows a warning sign where a field in it shows its message', () => {
+        const html = panel(part([true]), [problem('feld-0', 'Feld 0')])
         expect(html).toContain('lucide-triangle-alert')
         expect(html).not.toContain('border-success')
     })
@@ -88,8 +96,9 @@ describe('the list beside the form', () => {
     })
 
     it('names the required fields still missing, each a way to its field', () => {
-        const html = layout([missingLicence, part([false])], 'Vorschau erstellen')
-        expect(text(html)).toContain('Es fehlen noch: Lizenz , Kurzbeschreibung')
+        const open = [problem('lizenz', 'Lizenz'), problem('kurzbeschreibung', 'Kurzbeschreibung')]
+        const html = renderToStaticMarkup(withChecks(open, createElement(SteckbriefLayout, { parts: [missingLicence, part([false])], action: 'Vorschau erstellen' } as Parameters<typeof SteckbriefLayout>[0], 'Formular')))
+        expect(text(html)).toContain('2 Angaben fehlen noch: Lizenz , Kurzbeschreibung')
         expect(html).toMatch(/<button type="button"[^>]*>Lizenz<\/button>/)
         expect(text(html)).not.toContain('Vorschau erstellen')
     })
@@ -101,8 +110,10 @@ describe('the list beside the form', () => {
     })
 
     it('does not call it done while the address is wrong', () => {
-        const said = text(layout([full, part([true], { id: 'adresse', title: 'Adresse und Ablageort', group: 'prefilled', wrong: true })], 'Vorschau erstellen'))
-        expect(said).toContain('Es fehlen noch: Adresse und Ablageort')
+        const address = part([true], { id: 'adresse', title: 'Adresse und Ablageort', group: 'prefilled' })
+        const wrongAddress = { ...problem('adresse-name', 'Kurzname'), text: 'Nur Kleinbuchstaben und Ziffern.', missing: false }
+        const said = text(renderToStaticMarkup(withChecks([wrongAddress], createElement(SteckbriefLayout, { parts: [full, address], action: 'Vorschau erstellen' } as Parameters<typeof SteckbriefLayout>[0], 'Formular'))))
+        expect(said).toContain('Eine Angabe fehlt noch: Kurzname')
         expect(said).not.toContain('Vorschau erstellen')
     })
 })
@@ -113,7 +124,7 @@ describe('the voluntary part', () => {
     const html = (later: boolean) => renderToStaticMarkup(createElement(MetadataForm, { value: draft, onChange: () => {}, keywords: 'baum, karte', onKeywordsChange: () => {}, parts, later }))
 
     it('leads with what helps others decide, each part under its name', () => {
-        const titles = ['Themen & Schlagworte', 'Wirkungslogik', 'Kosten & Ressourcen', 'Umsetzung & Beteiligte', 'Kontakt', 'Kooperation & Referenz', 'Bilder & Screenshots']
+        const titles = ['Themen & Schlagworte', ...METADATA_GROUPS.map(({ title }) => title)]
         expect(parts.map(({ title }) => title)).toEqual(titles)
         expect([...html(true).matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map((match) => match[1].replace('&amp;', '&'))).toEqual(titles)
         expect(html(true)).toContain('value="baum, karte"')

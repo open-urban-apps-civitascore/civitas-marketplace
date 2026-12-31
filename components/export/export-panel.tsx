@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from 'react'
 import { Eye } from 'lucide-react'
 import { exportAction, inspectExportSource, type ExportActionResult, type ExportIntent } from '@/lib/export-actions'
 import { FILL_REQUEST_FAILED, requestNewVersionFill } from '@/lib/export/fill-request'
+import { licenseOptions } from '@/lib/export/licenses'
 import type { NewVersionFill } from '@/lib/export/new-version-fill'
 import type { ExportReadiness, ExportTarget } from '@/lib/export/config'
 import type { ExportSource } from '@/lib/export/sources'
@@ -42,19 +43,21 @@ import { mergeRequestRef, rememberShareResult, reviewChangeBelow, shareKey, take
 import { draftMetadata, metadataDraft, METADATA_GROUPS, type MetadataDraft } from '@/lib/export/metadata'
 import { reachableStep, type SubmittedVersion, type WizardStep } from '@/lib/export/wizard-address'
 import { chosenDemo } from '@/lib/export/demo-choice'
-import { requiredMarks, voluntaryParts, type SteckbriefPart } from '@/lib/export/steckbrief-progress'
-import { useCaseSlugPattern } from '@/lib/catalog/use-case-id'
+import { addressChecks, basicsChecks, metadataProblems, problemsOf } from '@/lib/export/field-checks'
+import { marksOf, requiredMarks, voluntaryParts, type SteckbriefPart } from '@/lib/export/steckbrief-progress'
 import { THEME_LABELS, type Theme } from '@/lib/catalog/vocabulary'
 import { useCatalogProposal } from '@/components/export/catalog-proposal'
 import { PartPanel, SteckbriefLayout } from '@/components/export/steckbrief-layout'
 import { ListedShare, SubmittedShare, submittedRow } from '@/components/export/submitted-share'
 import { useRereadOnReturn, useRereadWhileWaiting } from '@/components/export/listing-refresh'
+import { FieldChecksProvider, OpenFields, SelectField, TextField, useFieldChecks } from '@/components/export/form-field'
 import { DiscardDraftDialog } from '@/components/export/delete-share-dialog'
 import { MetadataForm } from '@/components/export/metadata-form'
 import { OrganisationField } from '@/components/export/organisation-field'
 import type { Organisation } from '@/lib/catalog/types'
 import { withLeadDefault } from '@/lib/export/organisations'
 import { PackageContents } from '@/components/export/package-contents'
+import { MissingParts, PackageChecklist } from '@/components/export/package-checklist'
 import { ShareSteps } from '@/components/export/share-steps'
 import { BusySentence, InProgressLink, ListingLine, StageNoticeView } from '@/components/export/source-picker'
 import { useShareListingReload, useShareView } from '@/components/export/share-listing-provider'
@@ -68,10 +71,7 @@ import { rowProgress } from '@/lib/export/share-tabs'
 import { resultTone } from '@/lib/export/result-tone'
 import { Select } from '@/components/ui/select'
 
-const inputClass = 'w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40'
 const STEPS = ['Auswählen', 'Steckbrief ergänzen', 'Vorschau & Teilen']
-/** Must match `parseForm`'s rule for the address fields. */
-const SEGMENT = /^[a-z0-9]{2,40}$/
 const IDENTITY_KINDS: Record<string, string> = { datastructure: 'Datenstruktur', mapping: 'Mapping', datasource: 'Datenquelle', datasink: 'Datensenke' }
 interface PanelProps {
     sources: ExportSource[]
@@ -312,9 +312,9 @@ function SubmittedStep({ shared, datasetId, view, catalogUrl }: { shared: Submit
 const NO_CATALOGUE = 'Der Katalog ist auf dieser Instanz noch nicht eingerichtet - das richtet der Betrieb ein.'
 
 const ADDRESS_FIELDS: { key: 'publisher' | 'slug' | 'domain'; label: string; hint: string }[] = [
-    { key: 'publisher', label: 'Herausgeber-Kürzel *', hint: 'Steht vorn in der Adresse, zum Beispiel openurbanapps. 2 bis 40 Kleinbuchstaben oder Ziffern.' },
-    { key: 'slug', label: 'Kurzname *', hint: 'Steht hinten in der Adresse, zum Beispiel baumkataster-mitte. 2 bis 60 Kleinbuchstaben, Ziffern oder Bindestriche, nicht am Anfang oder Ende.' },
-    { key: 'domain', label: 'Fachgebiet *', hint: 'Auf Englisch, zum Beispiel environment, mobility oder general - es steht in den Kennungen der Bausteine. 2 bis 40 Kleinbuchstaben oder Ziffern.' },
+    { key: 'publisher', label: 'Herausgeber-Kürzel', hint: 'Steht vorn in der Adresse, zum Beispiel openurbanapps. 2 bis 40 Kleinbuchstaben oder Ziffern.' },
+    { key: 'slug', label: 'Kurzname', hint: 'Steht hinten in der Adresse, zum Beispiel baumkataster-mitte. 2 bis 60 Kleinbuchstaben, Ziffern oder Bindestriche, nicht am Anfang oder Ende.' },
+    { key: 'domain', label: 'Fachgebiet', hint: 'Auf Englisch, zum Beispiel environment, mobility oder general - es steht in den Kennungen der Bausteine. 2 bis 40 Kleinbuchstaben oder Ziffern.' },
 ]
 
 function draftTitle(draft: ShareDraft): string {
@@ -542,20 +542,16 @@ function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaul
         setDirty(true)
         setUntouched(false)
     }
-    const addressInvalid = !SEGMENT.test(basics.publisher.trim().toLowerCase()) || !useCaseSlugPattern.test(basics.slug.trim().toLowerCase())
-        || !SEGMENT.test(basics.domain.trim().toLowerCase())
     // Valid values as `catalogEntryHref` spells them; wrong ones not tidied, so they show as typed.
     const addressHref = `/use-cases/${basics.publisher.trim().toLowerCase()}/${basics.slug.trim().toLowerCase()}`
     const voluntary = voluntaryParts(metadata, basics.keywords, Boolean(basics.maintainer.trim()))
     const facts: SteckbriefPart = { id: 'pflichtangaben', title: 'Pflichtangaben', group: 'required', marks: requiredMarks(basics, false) }
     const change: SteckbriefPart | undefined = whatChanged && {
-        id: 'geaendert', title: 'Änderung', group: 'required', marks: requiredMarks(basics, true).slice(0, 1),
+        id: 'geaendert', title: 'Änderung', group: 'required', marks: requiredMarks(basics, true).slice(-1),
     }
-    const addressPart: SteckbriefPart = {
-        id: 'adresse', title: 'Adresse und Ablageort', group: 'prefilled', wrong: addressInvalid,
-        said: 'schon ausgefüllt',
-        marks: ADDRESS_FIELDS.map(({ key, label }) => ({ id: `adresse-${key}`, label, filled: Boolean(basics[key].trim()) })),
-    }
+    const address = addressChecks(basics)
+    const addressPart: SteckbriefPart = { id: 'adresse', title: 'Adresse und Ablageort', group: 'prefilled', said: 'schon ausgefüllt', marks: marksOf(address) }
+    const checks = useFieldChecks([...problemsOf(basicsChecks(basics, Boolean(whatChanged))), ...metadataProblems(metadata, true), ...problemsOf(address)])
     const editMetadata = (next: MetadataDraft) => { setMetadata(next); setDirty(true); setUntouched(false) }
     const chooseTarget = (key: string) => { setTargetKey(key); setDirty(true); setUntouched(false) }
     useEffect(() => {
@@ -626,6 +622,10 @@ function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaul
         ? 'Teilen ist auf dieser Instanz noch nicht eingerichtet - das richtet der Betrieb ein. Die Vorschau geht trotzdem.'
         : mayShare ? undefined : 'Einreichen darf hier nur, wer Datenstrukturen anlegen und Datensätze bearbeiten darf, zum Beispiel Data Owner, Data Architect oder Data Steward.'
     const backToChoice = () => onNavigate(1)
+    const draftLine = savedAt && <span className="text-xs text-muted-foreground">Zwischenstand gespeichert, {draftTime(savedAt)} ·{' '}
+        <Button variant="ghost" className="text-xs" disabled={pending} onClick={() => setDiscarding({ savedAt, startedAt: startedAt.current })}>Verwerfen</Button></span>
+    const contents = (read: NonNullable<typeof inventory>) => <PackageContents source={source} artifacts={read.artifacts} demo={read.demo}
+        demoExcluded={demoExcluded} demoWanted={demoWanted} onToggleDemo={toggleDemo} onWantDemo={wantDemo} onReloadDemo={reloadInventory} />
     const answerAction = (answer: ExportActionResult) =>
         answer.busy ? <InProgressLink />
             : answer.mrUrl && answer.mrUrl !== known.bundle?.mrUrl && answer.mrUrl !== known.catalog?.mrUrl ? <ExternalAnchor href={answer.mrUrl}>In GitLab ansehen</ExternalAnchor>
@@ -659,82 +659,77 @@ function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaul
     }, [step, preview, pending, inventory])
     return <div className="flex flex-col gap-6">
         {/* First thing on the step: nothing can be submitted beside another proposal. */}
-        {step >= 2 && busyNotice && <StageNoticeView notice={busyNotice} />}
-        {step >= 2 && <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm"><span className="text-muted-foreground">Datensatz: </span><strong>{source.name}</strong></p>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                {savedAt && <span className="text-xs text-muted-foreground">Zwischenstand gespeichert, {draftTime(savedAt)} ·{' '}
-                    <Button variant="ghost" className="text-xs" disabled={pending} onClick={() => setDiscarding({ savedAt, startedAt: startedAt.current })}>Verwerfen</Button></span>}
-                {step === 3 && <Button variant="ghost" disabled={pending} onClick={backToChoice}>Zurück zur Auswahl</Button>}
-            </div>
-        </div>}
+        {step === 3 && busyNotice && <StageNoticeView notice={busyNotice} />}
         {discarding && <DiscardDraftDialog title={basics.displayName.trim() || source.name} draft={discarding}
             onCancel={() => setDiscarding(undefined)} onConfirm={() => { setDiscarding(undefined); forgetDraft(); onDiscarded() }} />}
         {step === 1 && !blocked && <Section title="Was kommt ins Paket?"
             lead={<>Das gehört zum Datensatz „{source.name}“ - in der Reihenfolge, in der die Daten fließen.</>}>
             {!inventory ? <Pending>Inhalt wird gelesen …</Pending>
                 : inventory.error ? <Notice tone="error" title="Der Inhalt ließ sich nicht lesen" live action={<Button onClick={reloadInventory}>Erneut laden</Button>}>{inventory.error}</Notice>
-                : <>
-                    <PackageContents source={source} artifacts={inventory.artifacts} demo={inventory.demo}
-                        demoExcluded={demoExcluded} demoWanted={demoWanted} onToggleDemo={toggleDemo} onWantDemo={wantDemo} onReloadDemo={reloadInventory} />
-                    {lacksStructure && <Notice tone="warn" title="Es fehlt eine eigene Datenstruktur">Ohne eigene Datenstruktur lässt sich das Paket nicht teilen - die Paketprüfung verlangt mindestens eine.</Notice>}
+                : lacksStructure ? <>
+                    <PackageChecklist artifacts={inventory.artifacts} portalHref={inventory.portalHref} onReload={reloadInventory} />
+                    {inventory.artifacts.length > 0 && contents(inventory)}
+                </> : <>
+                    {contents(inventory)}
+                    <MissingParts artifacts={inventory.artifacts} />
                     {!!inventory.warnings.length && <Notice tone="warn" title="Hinweise zum Inhalt"><NoticeList items={inventory.warnings} /></Notice>}
                     <div className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
                         <p className="text-xs text-muted-foreground">Nicht im Paket: gespeicherte Daten, der Datenpool und Zugangsdaten.</p>
-                        <div className="flex flex-wrap items-center gap-3">
-                            {lacksStructure && <InlineNotice tone="warn" id="steckbrief-gesperrt">Geht erst mit einer eigenen Datenstruktur.</InlineNotice>}
-                            <Button variant="primary" disabled={lacksStructure} aria-describedby={lacksStructure ? 'steckbrief-gesperrt' : undefined} onClick={() => onNavigate(2)}>Weiter zum Steckbrief</Button>
-                        </div>
+                        <Button variant="primary" onClick={() => onNavigate(2)}>Weiter zum Steckbrief</Button>
                     </div>
                 </>}
         </Section>}
         {/* Announced, as focus stays in the dropdown. */}
         {step === 1 && !blocked && <p role="status" className="sr-only">{inventory && !inventory.error ? `Inhalt von „${source.name}“ gelesen` : ''}</p>}
-        {step === 2 && <form className="flex flex-col gap-6" onSubmit={(event) => { event.preventDefault(); run('preview') }}>
-            <div><h2 ref={stepHeading} tabIndex={-1} className="scroll-mt-20 text-xl font-semibold focus:outline-none">Steckbrief ergänzen</h2><p className="mt-1 text-sm text-muted-foreground">Für die Vorschau reichen die Pflichtangaben. Alles andere kannst du ergänzen, soweit du es weißt.</p>
+        {step === 2 && <FieldChecksProvider value={checks}><form noValidate className="flex flex-col gap-6" onSubmit={(event) => { event.preventDefault(); if (checks.passes()) run('preview') }}>
+            <div><h2 ref={stepHeading} tabIndex={-1} className="scroll-mt-20 text-xl font-semibold focus:outline-none">Steckbrief ergänzen</h2><p className="mt-1 text-sm text-muted-foreground">Für den Datensatz „{source.name}“. Für die Vorschau reichen die Pflichtangaben, alles andere ergänzt du, soweit du es weißt.</p>
                 <div className="mt-3 flex flex-col gap-2 empty:hidden">
-                    {nameNotice && <StageNoticeView notice={nameNotice} />}
                     {source.notice && !filledFrom && <Notice tone="neutral">{source.notice}</Notice>}
                     {filledFrom && <Notice tone="neutral">{filledNotice(filledFrom)}</Notice>}
                     {offered && <Notice tone="neutral" title={offerNotice(offered.from, !untouched).title} action={<Button onClick={() => takeOver(offered)}>Angaben übernehmen</Button>}>
                         {offerNotice(offered.from, !untouched).text}
                     </Notice>}
                     {fillNotice}
-                    {known.bundle?.state === 'mr-open' && <Notice tone="neutral">Für Version {basics.version} ist schon ein Vorschlag in Prüfung{mergeRequestRef(known.bundle.mrUrl) ? ` (${mergeRequestRef(known.bundle.mrUrl)})` : ''}. Er enthält den vorherigen Stand - Änderungen gehen erst, wenn er angenommen oder zurückgezogen ist, dann mit einer neuen Version.</Notice>}
-                    {known.bundle?.state === 'on-base' && <Notice tone="neutral">Version {basics.version} ist schon angenommen. Änderungen am Steckbrief gehen jetzt nur noch mit einer neuen Version.</Notice>}
-                    {takenOut}
-                    {reviewChange}
                 </div></div>
             <fieldset disabled={pending} className="flex flex-col gap-6 disabled:opacity-60">
-                <SteckbriefLayout parts={[...(change ? [change] : []), facts, ...voluntary, addressPart]}
+                <SteckbriefLayout parts={[facts, ...(change ? [change] : []), ...voluntary, addressPart]}
                     action={!inventory?.error && <Button type="submit" icon={Eye} pending={pending || !inventory}>Vorschau erstellen</Button>}>
+                    <PartPanel part={facts}>
+                        <TextField id="name-im-katalog" label="Name im Katalog" required value={basics.displayName} onChange={(text) => editBasics('displayName', text)} />
+                        <OrganisationField id="herausgeber" label="Herausgeber" required value={{ name: basics.maintainer, code: basics.maintainerOrg }} options={organisationOptions}
+                            onChange={(choice) => { setBasics({ ...basics, maintainer: choice.name, maintainerOrg: choice.code }); setDirty(true); setUntouched(false) }} />
+                        {/* Under the field it follows: above the form it would move the form while typing. */}
+                        {nameNotice && <div className="md:col-span-2"><StageNoticeView notice={nameNotice} /></div>}
+                        <SelectField id="lizenz" label="Lizenz" required value={basics.license} options={licenseOptions(basics.license)} onChange={(choice) => editBasics('license', choice)}
+                            hint="Unter welchen Bedingungen andere die Lösung nachnutzen dürfen." />
+                        <TextField id="version" label="Version" required value={basics.version} onChange={(text) => editBasics('version', text)}
+                            hint="Drei Zahlen mit Punkt, zum Beispiel 1.0.0. Eine neue Version muss höher sein als die letzte." />
+                        <div className="flex flex-col gap-2 empty:hidden md:col-span-2">
+                            {busyNotice && <StageNoticeView notice={busyNotice} />}
+                            {known.bundle?.state === 'mr-open' && <Notice tone="neutral">Für Version {basics.version} ist schon ein Vorschlag in Prüfung{mergeRequestRef(known.bundle.mrUrl) ? ` (${mergeRequestRef(known.bundle.mrUrl)})` : ''}. Er enthält den vorherigen Stand - Änderungen gehen erst, wenn er angenommen oder zurückgezogen ist, dann mit einer neuen Version.</Notice>}
+                            {known.bundle?.state === 'on-base' && <Notice tone="neutral">Version {basics.version} ist schon angenommen. Änderungen am Steckbrief gehen jetzt nur noch mit einer neuen Version.</Notice>}
+                            {takenOut}
+                            {reviewChange}
+                        </div>
+                        <TextField id="kurzbeschreibung" label="Kurzbeschreibung" required rows={4} wide value={basics.description} onChange={(text) => editBasics('description', text)}
+                            hint="Zwei oder drei Sätze: Was zeigt die Lösung, und wem hilft sie?" />
+                    </PartPanel>
                     {whatChanged && change && <PartPanel part={change}>
                         <div className="flex flex-col gap-2 md:col-span-2">
-                            <label htmlFor="was-geaendert" className="text-sm">Was hast du geändert? *</label>
                             <p id="was-geaendert-warum" className="text-sm text-muted-foreground">{whatChangedLead(whatChanged)}</p>
                             <p id="was-geaendert-grund" className="break-words text-sm text-foreground">{reasonWords(whatChanged.decline)}{' '}
                                 <ExternalAnchor href={whatChanged.decline.mrUrl}>Vorschlag ansehen</ExternalAnchor></p>
-                            <textarea id="was-geaendert" rows={3} maxLength={CHANGE_NOTE_MAX} required className={inputClass} value={basics.changeNote}
-                                aria-describedby="was-geaendert-warum was-geaendert-grund was-geaendert-hinweis" onChange={(event) => editBasics('changeNote', event.target.value)} />
-                            <span id="was-geaendert-hinweis" className="text-xs text-muted-foreground">1 bis {CHANGE_NOTE_MAX} Zeichen. Das Katalog-Team liest den Text im öffentlichen Vorschlag bei GitLab.</span>
+                            <TextField id="was-geaendert" label="Was hast du geändert?" required rows={3} maxLength={CHANGE_NOTE_MAX} value={basics.changeNote} onChange={(text) => editBasics('changeNote', text)}
+                                describedBy="was-geaendert-warum was-geaendert-grund" hint={`1 bis ${CHANGE_NOTE_MAX} Zeichen. Das Katalog-Team liest den Text im öffentlichen Vorschlag bei GitLab.`} />
                         </div>
                     </PartPanel>}
-                    <PartPanel part={facts}>
-                        <label className="flex flex-col gap-1 text-sm"><span>Name im Katalog *</span><input id="name-im-katalog" className={inputClass} value={basics.displayName} required onChange={(event) => editBasics('displayName', event.target.value)} /></label>
-                        <OrganisationField id="herausgeber" label="Herausgeber *" required value={{ name: basics.maintainer, code: basics.maintainerOrg }} options={organisationOptions}
-                            onChange={(choice) => { setBasics({ ...basics, maintainer: choice.name, maintainerOrg: choice.code }); setDirty(true); setUntouched(false) }} />
-                        <label className="flex flex-col gap-1 text-sm"><span>Lizenz *</span><input id="lizenz" className={inputClass} value={basics.license} required onChange={(event) => editBasics('license', event.target.value)} /></label>
-                        <label className="flex flex-col gap-1 text-sm"><span>Version *</span><input id="version" className={inputClass} value={basics.version} required onChange={(event) => editBasics('version', event.target.value)} />
-                            <span className="text-xs text-muted-foreground">Drei Zahlen mit Punkt, zum Beispiel 1.0.0. Eine neue Version muss höher sein als die letzte.</span></label>
-                        <label className="flex flex-col gap-1 text-sm md:col-span-2"><span>Kurzbeschreibung *</span><textarea id="kurzbeschreibung" rows={4} className={inputClass} value={basics.description} required onChange={(event) => editBasics('description', event.target.value)} /></label>
-                    </PartPanel>
                     <MetadataForm value={metadata} onChange={editMetadata} keywords={basics.keywords} onKeywordsChange={(keywords) => editBasics('keywords', keywords)} parts={voluntary} later
                         organisations={{ ...organisationOptions, publisher: { name: basics.maintainer, code: basics.maintainerOrg }, follows: true }} />
                     <PartPanel part={addressPart}>
                         <p className="text-sm text-muted-foreground md:col-span-2">{catalog || filled ? 'Die Adresse ist die der bisherigen Version. Für eine eigenständige Variante kannst du sie ändern.' : 'Die Adresse ist aus dem Namen des Datensatzes gebildet. Ändern musst du sie nur, wenn sie anders lauten soll.'}</p>
                         <p className="text-sm md:col-span-2"><span className="text-muted-foreground">Adresse im Katalog: </span><span className="break-all">{addressHref}</span></p>
                         {ADDRESS_FIELDS.map(({ key, label, hint }) =>
-                            <label key={key} className="flex flex-col gap-1 text-sm"><span>{label}</span><input id={`adresse-${key}`} className={inputClass} value={basics[key]} required onChange={(event) => editBasics(key, event.target.value)} /><span className="text-xs text-muted-foreground">{hint}</span></label>)}
+                            <TextField key={key} id={`adresse-${key}`} label={label} required value={basics[key]} onChange={(text) => editBasics(key, text)} hint={hint} />)}
                         <label className="flex flex-col gap-1 text-sm md:col-span-2"><span>Ablageort</span><Select value={targetKey} onValueChange={chooseTarget} disabled={!targets.length} placeholder="Nicht eingerichtet - die Vorschau geht trotzdem"
                             options={targets.map((target) => ({ value: target.key, label: target.label }))} />
                             <span className="text-xs text-muted-foreground">Wo das Paket bei GitLab abgelegt wird.</span></label>
@@ -742,15 +737,17 @@ function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaul
                 </SteckbriefLayout>
                 {/* The preview needs the demo streams, so it waits for the content rather than going without. */}
                 {inventory?.error && <InlineNotice tone="warn" id="inhalt-fehlt">Der Inhalt ließ sich nicht lesen ({inventory.error}). Ohne ihn fehlen dem Paket die Demo-Daten - bitte erst neu laden.</InlineNotice>}
-                <div className="flex flex-wrap gap-2"><Button onClick={backToChoice}>Zurück zur Auswahl</Button>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><Button onClick={backToChoice}>Zurück zur Auswahl</Button>
                     {inventory?.error && <Button onClick={reloadInventory}>Inhalt neu laden</Button>}
                     <Button type="submit" variant="primary" icon={Eye} pending={pending || !inventory} disabled={Boolean(inventory?.error)}
-                        aria-describedby={inventory?.error ? 'inhalt-fehlt' : undefined}>Vorschau erstellen</Button></div>
+                        aria-describedby={inventory?.error ? 'inhalt-fehlt' : undefined}>Vorschau erstellen</Button>
+                    {draftLine}</div>
+                {checks.refused && <Notice tone="warn"><OpenFields open={checks.open} /></Notice>}
             </fieldset>
-        </form>}
+        </form></FieldChecksProvider>}
         {step === 3 && <>
             <div className="flex flex-wrap items-start justify-between gap-3">
-                <div><h2 ref={stepHeading} tabIndex={-1} className="scroll-mt-20 text-xl font-semibold focus:outline-none">Vorschau & Teilen</h2><p className="mt-1 text-sm text-muted-foreground">Prüfe Steckbrief und Paket. Nach dem Einreichen prüft das Katalog-Team.</p></div>
+                <div><h2 ref={stepHeading} tabIndex={-1} className="scroll-mt-20 text-xl font-semibold focus:outline-none">Vorschau & Teilen</h2><p className="mt-1 text-sm text-muted-foreground">Für den Datensatz „{source.name}“. Prüfe Steckbrief und Paket, dann reichst du sie ein.</p></div>
                 <Button variant="ghost" disabled={pending} onClick={() => onNavigate(2)}>Steckbrief bearbeiten</Button>
             </div>
             {/* The same heading while the preview is made again, so focus stays on it when the preview arrives. */}
@@ -791,6 +788,10 @@ function ExportEditor({ source, targets, readiness, mayShare, catalogUrl, defaul
                 </section>
                 <Preview preview={preview} />
             </>}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t pt-4">
+                <Button variant="ghost" disabled={pending} onClick={backToChoice}>Zurück zur Auswahl</Button>
+                {draftLine}
+            </div>
         </>}
         {pending && step !== 3 && <Pending>Anfrage wird verarbeitet …</Pending>}
         {result && !refused && step !== 3 && <Notice tone={resultTone(result.status)} live action={answerAction(result)}>

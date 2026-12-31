@@ -4,7 +4,8 @@ import { useEffect, useRef, useState, useTransition, type FormEvent, type ReactN
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 
-import { inputClass, MetadataForm } from '@/components/export/metadata-form'
+import { FieldChecksProvider, OpenFields, TextField, useFieldChecks } from '@/components/export/form-field'
+import { MetadataForm } from '@/components/export/metadata-form'
 import { PartPanel, SteckbriefLayout } from '@/components/export/steckbrief-layout'
 import type { Organisation } from '@/lib/catalog/types'
 import { useShareListingReload, useSharePerson } from '@/components/export/share-listing-provider'
@@ -12,6 +13,7 @@ import { Button, ExternalAnchor } from '@/components/ui/button'
 import { Section } from '@/components/ui/layout'
 import { Notice, type NoticeTone } from '@/components/ui/notice'
 import { draftMetadata, parseExportMetadata } from '@/lib/export/metadata'
+import { metadataProblems, type FieldProblem } from '@/lib/export/field-checks'
 import { proposerLine } from '@/lib/export/proposer'
 import type { FilledSteckbrief } from '@/lib/export/new-version'
 import { voluntaryParts, type SteckbriefPart } from '@/lib/export/steckbrief-progress'
@@ -109,9 +111,14 @@ export function TextEditForm({ edit, steckbrief, organisations }: { edit: TextEd
         ],
     }
     const voluntary = voluntaryParts(draft.metadata, draft.keywords, false)
+    const checks = useFieldChecks([
+        ...texts.marks.filter((mark) => !mark.filled).map(({ id, label }): FieldProblem => ({ id, label, text: 'Bitte ausfüllen.', missing: true })),
+        ...metadataProblems(draft.metadata, false),
+    ])
 
     const showPreview = (event: FormEvent) => {
         event.preventDefault()
+        if (!checks.passes()) return
         const metadata = parseExportMetadata(JSON.stringify(draftMetadata(draft.metadata)))
         setResult(metadata.error === undefined ? undefined : { status: 'invalid', detail: metadata.error })
         if (metadata.error !== undefined) return
@@ -158,21 +165,15 @@ export function TextEditForm({ edit, steckbrief, organisations }: { edit: TextEd
     }
 
     return (
-        <form className="flex flex-col gap-6" onSubmit={showPreview}>
+        <FieldChecksProvider value={checks}><form noValidate className="flex flex-col gap-6" onSubmit={showPreview}>
             <Notice tone="neutral">
                 Das Paket bleibt unverändert (Version {edit.version}), ebenso Herausgeber ({steckbrief.maintainer}) und Lizenz ({steckbrief.license}).
                 Wer es installiert, bekommt dasselbe wie bisher. Das Katalog-Team prüft die neuen Texte, bevor sie im Katalog erscheinen.
             </Notice>
             <SteckbriefLayout parts={[texts, ...voluntary]}>
                 <PartPanel part={texts} titleAs="h2">
-                    <label className="flex flex-col gap-1 text-sm md:col-span-2">
-                        <span>Name im Katalog *</span>
-                        <input id="name-im-katalog" className={inputClass} value={draft.displayName} required onChange={(event) => basics('displayName', event.target.value)} />
-                    </label>
-                    <label className="flex flex-col gap-1 text-sm md:col-span-2">
-                        <span>Kurzbeschreibung *</span>
-                        <textarea id="kurzbeschreibung" rows={4} className={inputClass} value={draft.description} required onChange={(event) => basics('description', event.target.value)} />
-                    </label>
+                    <TextField id="name-im-katalog" label="Name im Katalog" required wide value={draft.displayName} onChange={(text) => basics('displayName', text)} />
+                    <TextField id="kurzbeschreibung" label="Kurzbeschreibung" required rows={4} wide value={draft.description} onChange={(text) => basics('description', text)} />
                 </PartPanel>
                 {/* Only listed organisations: a new one comes with a share, whose entry adds it. */}
                 <MetadataForm value={draft.metadata} onChange={(metadata) => setDraft({ ...draft, metadata })} parts={voluntary} titleAs="h2"
@@ -185,6 +186,7 @@ export function TextEditForm({ edit, steckbrief, organisations }: { edit: TextEd
                 <Button type="submit" variant="primary" disabled={changes.length === 0}>Änderungen ansehen</Button>
                 {changes.length === 0 && <span className="text-xs text-muted-foreground">Noch nichts geändert.</span>}
             </div>
-        </form>
+            {checks.refused && <Notice tone="warn"><OpenFields open={checks.open} /></Notice>}
+        </form></FieldChecksProvider>
     )
 }
