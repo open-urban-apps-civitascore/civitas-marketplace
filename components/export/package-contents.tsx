@@ -89,7 +89,6 @@ export function PackageContents({
                         ))}
                     </Fragment>
                 ))}
-                {artifacts.length === 0 && <FlowNote>Keine verbundenen Bausteine gefunden.</FlowNote>}
             </FlowGroup>
             {map.length > 0 && (
                 <FlowGroup key="map" icon={MapIcon} tone="neutral" title="Karte" subtitle={standards.length ? `API: ${standards.join(', ')}` : undefined}>
@@ -197,16 +196,18 @@ export function DemoGroup({
             subtitle="Simulator - freiwillig"
             meta={ids.length > 0 ? `${chosen} von ${ids.length} ausgewählt` : undefined}
             footer={
-                <div className="flex flex-col items-start gap-1 pb-1">
-                    {ids.length > 0 && (
-                        <p className="text-xs leading-relaxed text-muted-foreground">
-                            Angehakte Demo-Daten kommen ins Paket. Eine Installation startet sie für ihre eigenen Datenquellen.
+                // Reading again helps only where the simulator or the portal may have changed.
+                (demo.sources.length > 0 || demo.problem) && (
+                    <div className="flex flex-col items-start gap-1 pb-1 text-xs leading-relaxed text-muted-foreground">
+                        {ids.length > 0 && <p>Angehakte Demo-Daten kommen ins Paket. Eine Installation startet sie für ihre eigenen Datenquellen.</p>}
+                        <p className="flex flex-wrap items-center gap-x-2">
+                            Im Simulator oder im Portal etwas geändert?
+                            <Button variant="ghost" className="text-xs" onClick={onReload}>
+                                Neu laden
+                            </Button>
                         </p>
-                    )}
-                    <Button variant="ghost" className="text-xs" onClick={onReload}>
-                        Erneut prüfen
-                    </Button>
-                </div>
+                    </div>
+                )
             }
         >
             {demo.problem && (
@@ -219,7 +220,7 @@ export function DemoGroup({
             )}
             {suggestible && <FlowNote>Mit Demo-Daten können andere dein Paket sofort ausprobieren, ohne eigene Datenquelle.</FlowNote>}
             {demo.sources.length === 0 ? (
-                !demo.problem && <FlowNote>Dieser Datensatz hat keine MQTT- oder SQL-Quelle, für die der Simulator Daten erzeugen könnte.</FlowNote>
+                !demo.problem && <FlowNote>Für diesen Datensatz kann der Simulator keine Demo-Daten erzeugen. Teilen geht trotzdem.</FlowNote>
             ) : (
                 demo.sources.map((source) => (
                     <DemoSourceRows
