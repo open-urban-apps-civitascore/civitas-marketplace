@@ -78,7 +78,7 @@ import {
 } from '@/lib/export/status'
 import { isUnnamedMapping, mappingTitle, transformSnapshots, type ExportedPackage, type ExportOptions } from '@/lib/export/transform'
 import { collectSharedDashboards, dashboardChoices, type DashboardChoice } from '@/lib/export/dashboards'
-import { datasourceHref } from '@/lib/portal-links'
+import { datasetHref, datasourceHref } from '@/lib/portal-links'
 import { demoSources, draftFor, draftRegistrations, isGeneratedId, simulationMembersOf, type DemoSource } from '@/lib/export/simulations'
 import {
     deleteSimulation,
@@ -1053,7 +1053,7 @@ export interface DemoInventory {
 }
 
 export async function inspectExportSource(datasetId: string): Promise<{
-    artifacts: InventoryArtifact[]; warnings: string[]; error?: string; demo?: DemoInventory; dashboards?: DashboardChoice[]
+    artifacts: InventoryArtifact[]; warnings: string[]; error?: string; demo?: DemoInventory; dashboards?: DashboardChoice[]; portalHref?: string
 }> {
     await requireSession()
     if (!datasetId) return { artifacts: [], warnings: [], error: 'Ungültige Auswahl.' }
@@ -1078,6 +1078,7 @@ export async function inspectExportSource(datasetId: string): Promise<{
             warnings: snapshot.warnings,
             demo: await demoInventory(snapshot),
             dashboards: await dashboardChoices(snapshot.dataset.id, accessToken),
+            portalHref: datasetHref(datasetId),
         }
     } catch (error) {
         if (error instanceof PortalReadError) return { artifacts: [], warnings: [], error: error.message }
