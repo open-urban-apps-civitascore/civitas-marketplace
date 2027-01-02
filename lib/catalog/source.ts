@@ -6,6 +6,7 @@ import {
 } from '@/lib/assistant/store'
 import { assembleCatalogEntry } from '@/lib/catalog/assemble'
 import { fetchCatalogEntry } from '@/lib/catalog/bundle'
+import { withMockMark } from '@/lib/catalog/mock-mark'
 import {
     adoptRepoListIfNewer,
     findRepoListSummary,
@@ -24,7 +25,7 @@ import type {
     Organisation,
     PackageManifest,
 } from '@/lib/catalog/types'
-import { mockOrganisations, mockPackages } from '@/lib/mock-catalog'
+import { mockOrganisations, mockPackages, type MockPackage } from '@/lib/mock-catalog'
 import { resolveEntryPath } from '@/lib/use-case-catalog/path'
 
 /**
@@ -56,14 +57,19 @@ export const FIXTURE_PIN: DeploymentRef = {
     path: '.',
 }
 
-function mockSummary(manifest: PackageManifest): CatalogSummary {
-    return { ...manifest, deploymentRef: FIXTURE_PIN }
+/** The manifest of a fixture as the catalogue shows it: with the mark in front of its name. */
+function mockManifest({ manifest }: MockPackage): PackageManifest {
+    return { ...manifest, displayName: withMockMark(manifest.displayName) }
+}
+
+function mockSummary(pkg: MockPackage): CatalogSummary {
+    return { ...mockManifest(pkg), deploymentRef: FIXTURE_PIN }
 }
 
 function mockSummaries(type: 'usecase' | 'datastructure'): CatalogSummary[] {
     return mockPackages
         .filter((pkg) => pkg.manifest.type === type)
-        .map((pkg) => mockSummary(pkg.manifest))
+        .map(mockSummary)
 }
 
 /** Serves `indexJson`, the catalogue's own index read elsewhere, if it is newer. Never in mock mode: there the fixtures are the catalogue. */
@@ -87,7 +93,7 @@ export async function getCatalogSummaries(
 export async function getCatalogSummary(id: string): Promise<CatalogSummary | undefined> {
     if (isMockCatalog()) {
         const pkg = mockPackages.find((candidate) => candidate.manifest.id === id)
-        return pkg && mockSummary(pkg.manifest)
+        return pkg && mockSummary(pkg)
     }
     return findRepoListSummary(id)
 }
@@ -119,7 +125,7 @@ export async function resolveCatalogEntry(id: string, options: { retryFailed?: b
     if (isMockCatalog()) {
         const pkg = mockPackages.find((candidate) => candidate.manifest.id === id)
         if (!pkg) return undefined
-        return assembleCatalogEntry(pkg.manifest, (file) => {
+        return assembleCatalogEntry(mockManifest(pkg), (file) => {
             const content = pkg.files[file]
             if (!content) throw new Error(`mock package ${id} has no fixture file '${file}'`)
             return content

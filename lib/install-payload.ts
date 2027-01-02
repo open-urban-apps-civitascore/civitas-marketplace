@@ -5,6 +5,7 @@
  */
 
 import type { NoticeTone } from '@/components/ui/notice'
+import { withoutMockMark } from '@/lib/catalog/mock-mark'
 import {
     isDataStructureEntry,
     type BundledDataSetMember,
@@ -320,7 +321,7 @@ export function buildInstallationRequest(
         return {
             package: {
                 ...header,
-                members: [shared('datastructure', { urn: id, name: displayName, description }, entry.artifact)],
+                members: [shared('datastructure', { urn: id, name: withoutMockMark(displayName), description }, entry.artifact)],
             },
         }
     }

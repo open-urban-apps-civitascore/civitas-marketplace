@@ -18,8 +18,8 @@ export function CatalogFreshness({ meta }: { meta: CatalogMeta }) {
         return (
             <p className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
                 <FlaskConical className="size-3.5 shrink-0" />
-                Demo-Katalog aus lokalen Fixtures — keine Katalog-Quelle konfiguriert
-                (REPO_LIST_URL).
+                Demo-Katalog aus lokalen Fixtures, im Namen mit [M] markiert — keine Katalog-Quelle
+                konfiguriert (REPO_LIST_URL).
             </p>
         )
     }

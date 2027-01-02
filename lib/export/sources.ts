@@ -1,3 +1,4 @@
+import { withoutMockMark } from '@/lib/catalog/mock-mark'
 import type { CatalogSummary } from '@/lib/catalog/types'
 import type { DatasetListing } from '@/lib/export/portal-reader'
 import { exportMetadataSchema, type ExportMetadata } from '@/lib/export/metadata'
@@ -55,7 +56,7 @@ export function exportSources(datasets: DatasetListing[], installations: ExportI
         const entry = catalog.find((row) => ids.has(row.id) && !row.revoked)
         if (!entry) return { ...dataset, ...known, ...from, ...(matches.length ? { notice: 'Der ursprüngliche Katalogeintrag ist nicht verfügbar.' } : {}) }
         const { id, displayName, description, version, maintainer, maintainerOrg, license, keywords, themes } = entry
-        return { ...dataset, ...known, ...from, catalog: { id, displayName, description, version, maintainer, ...(maintainerOrg ? { maintainerOrg } : {}), license, keywords,
+        return { ...dataset, ...known, ...from, catalog: { id, displayName: withoutMockMark(displayName), description, version, maintainer, ...(maintainerOrg ? { maintainerOrg } : {}), license, keywords,
             // `contact`, `media` and `implementation` are the previous operator's
             // own account of their deployment and start empty — see above.
             metadata: exportMetadataSchema.parse({ themes }),
